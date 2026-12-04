@@ -5,6 +5,10 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
 import { ApprovalStore } from './approvals';
+import { ApplyStore, ReviewPayload } from './apply-queue';
+import { LearnedAnswerStore } from './learned-answers';
+import { ApplyAgent } from './apply-agent';
+import { ProfileData } from './field-mapping';
 import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
 import { startMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
@@ -12,8 +16,12 @@ import { registerJobPondHandlers } from '../jobpond/ipc.js';
 let store: ChatStore | null = null;
 let resumeStore: ResumeStore | null = null;
 let approvals: ApprovalStore | null = null;
+let applyStore: ApplyStore | null = null;
+let learned: LearnedAnswerStore | null = null;
+let agent: ApplyAgent | null = null;
 let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
+let lastReview: ReviewPayload | null = null;
 
 /** The locally parsed resume feeds both slice #3 IPC and slice #4 ranking. */
 function getParsedResumeLite(): ParsedResumeLite | null {
@@ -37,11 +45,43 @@ async function searchJobPond(params: { keywords: string[] }): Promise<{ jobs: un
   return { jobs: rankJobs(parsedResume, jobs) };
 }
 
+/** Local resume + parsed profile → what the field mapper consumes. */
+function getProfileData(): ProfileData | null {
+  const p = resumeStore!.get();
+  if (!p) return null;
+  return {
+    title: p.title,
+    skills: p.skills,
+    summary: p.summary,
+    // slice #3 stores the original upload next to the db so the agent can
+    // attach it to file inputs
+    resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined
+  };
+}
+
 async function initStore(): Promise<void> {
   const userData = app.getPath('userData');
   store = await ChatStore.create(path.join(userData, 'jobly.db'));
   resumeStore = await ResumeStore.create(path.join(userData, 'resume.db'));
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
+  applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
+  learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
+  agent = new ApplyAgent({
+    applyStore,
+    getProfile: getProfileData,
+    learnedLookup: (q) => learned!.lookup(q),
+    onReview: (payload) => {
+      lastReview = payload;
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
+      }
+    },
+    onStateChange: () => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+    }
+  });
   if (process.env.JOBLY_JOBPOND_MOCK === '1') {
     mockPond = await startMockJobPond();
     process.env.JOBLY_JOBPOND_URL = mockPond.url;
@@ -145,6 +185,36 @@ function registerIpc(): void {
     approvals!.remove(jobId);
     return { ok: true };
   });
+
+  // ── Slice #5: apply-er ────────────────────────────────────────────────
+  ipcMain.handle('apply:start', async () => {
+    // Move slice #4 approvals into the apply queue (one job at a time).
+    for (const a of approvals!.list()) {
+      applyStore!.enqueue({
+        id: a.job_id,
+        title: a.title,
+        company: a.company,
+        url: a.url,
+        source: a.source
+      });
+    }
+    const next = applyStore!.queued()[0];
+    if (next) void agent!.processJob(next.job_id);
+    return { ok: true, started: !!next };
+  });
+
+  ipcMain.handle('apply:queue', () => applyStore!.list());
+
+  ipcMain.handle('apply:submit', (_e, jobId: string) => {
+    return agent!.submit(jobId);
+  });
+
+  ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
+    learned!.save(question, answer);
+    return { ok: true };
+  });
+
+  ipcMain.handle('apply:answers', () => learned!.list());
 }
 
 app.whenReady().then(async () => {
@@ -161,6 +231,9 @@ app.on('window-all-closed', () => {
   store?.close();
   resumeStore?.close();
   approvals?.close();
+  applyStore?.close();
+  learned?.close();
+  void agent?.close();
   if (mockPond) void mockPond.close();
   if (process.platform !== 'darwin') app.quit();
 });

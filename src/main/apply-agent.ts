@@ -1,0 +1,232 @@
+import { BrowserWindow } from 'electron';
+import {
+  FormField,
+  ProfileData,
+  mapForm,
+  greenhouseLabel
+} from './field-mapping';
+import { ApplyStore, ReviewPayload } from './apply-queue';
+
+/**
+ * Apply-er v1 agent (issue #17): uses Electron's own Chromium — a hidden
+ * BrowserWindow with a persistent partition so logins survive restarts — to
+ * open the job's application page, scrape the form, fill what it can, and
+ * pause for user review before anything is submitted.
+ *
+ * Anti-bot honesty: v1 makes no attempt to evade detection (default Electron
+ * user agent, no fingerprint masking). Noted in README.
+ */
+
+export const APPLY_PARTITION = 'persist:apply';
+
+/** Script executed in the page via executeJavaScript to enumerate form fields. */
+const SCRAPE_SCRIPT = `
+(() => {
+  const form = document.querySelector('form');
+  if (!form) return { ok: false, error: 'no form found on page' };
+  const controls = Array.from(
+    form.querySelectorAll('input, textarea, select')
+  );
+  const fields = [];
+  for (const el of controls) {
+    const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
+    if (typeAttr === 'hidden' || typeAttr === 'submit' || typeAttr === 'button') continue;
+    let type = 'text';
+    if (typeAttr === 'textarea') type = 'textarea';
+    else if (el.tagName === 'SELECT') type = 'select';
+    else if (typeAttr === 'checkbox' || typeAttr === 'radio') type = 'checkbox';
+    else if (typeAttr === 'file') type = 'file';
+    else if (typeAttr === 'email') type = 'email';
+    else if (typeAttr === 'tel') type = 'tel';
+    else if (typeAttr === 'url') type = 'url';
+    const labelFor = el.id ? document.querySelector('label[for="' + CSS.escape(el.id) + '"]') : null;
+    const label = labelFor
+      ? labelFor.textContent.trim()
+      : (el.closest('label') ? el.closest('label').textContent.trim() : '');
+    fields.push({
+      id: el.name || el.id || ('field_' + fields.length),
+      label: label,
+      nameAttr: el.name || '',
+      type: type,
+      required: el.required || !!el.getAttribute('aria-required'),
+      options: el.tagName === 'SELECT'
+        ? Array.from(el.options).map((o) => o.textContent.trim())
+        : undefined
+    });
+  }
+  return { ok: true, fields: fields, submitText:
+    (form.querySelector('[type=submit], button') || {}).textContent || '' };
+})();
+`;
+
+/** Script that sets values on the already-scraped fields. */
+function fillScript(fills: { id: string; value: string }[]): string {
+  const payload = JSON.stringify(fills);
+  return `
+(() => {
+  const fills = ${payload};
+  const results = [];
+  const form = document.querySelector('form');
+  if (!form) return { ok: false, error: 'no form found on page' };
+  for (const f of fills) {
+    const el = form.querySelector('[name="' + CSS.escape(f.id) + '"], #' + CSS.escape(f.id));
+    if (!el) { results.push({ id: f.id, ok: false }); continue; }
+    if (el.tagName === 'SELECT') {
+      const opts = Array.from(el.options);
+      const match = opts.find((o) => o.textContent.trim() === f.value)
+        || opts.find((o) => o.textContent.trim().toLowerCase() === f.value.toLowerCase())
+        || opts.find((o) => o.value === f.value);
+      if (match) { el.value = match.value; }
+      else { results.push({ id: f.id, ok: false, reason: 'no matching option' }); continue; }
+    } else if (el.type === 'file') {
+      results.push({ id: f.id, ok: false, reason: 'file inputs must be attached natively' });
+      continue;
+    } else {
+      el.value = f.value;
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    results.push({ id: f.id, ok: true });
+  }
+  return { ok: results.some((r) => r.ok), results: results };
+})();
+`;
+}
+
+export interface AgentDeps {
+  applyStore: ApplyStore;
+  getProfile: () => ProfileData | null;
+  learnedLookup: (question: string) => string | null;
+  /** Called when the agent pauses for review (per-job). */
+  onReview: (payload: ReviewPayload) => void;
+  /** Called on queue state changes so the UI can update. */
+  onStateChange: () => void;
+}
+
+export class ApplyAgent {
+  private deps: AgentDeps;
+  private win: BrowserWindow | null = null;
+
+  constructor(deps: AgentDeps) {
+    this.deps = deps;
+  }
+
+  private async window(): Promise<BrowserWindow> {
+    if (this.win && !this.win.isDestroyed()) return this.win;
+    this.win = new BrowserWindow({
+      show: false,
+      width: 1100,
+      height: 900,
+      webPreferences: {
+        // persistent partition — logins/cookies survive restarts (scope item 2)
+        partition: APPLY_PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false
+      }
+    });
+    return this.win;
+  }
+
+  async close(): Promise<void> {
+    if (this.win && !this.win.isDestroyed()) await this.win.destroy();
+    this.win = null;
+  }
+
+  /** Process one queued job end-to-end up to the review pause. */
+  async processJob(jobId: string): Promise<void> {
+    const { applyStore } = this.deps;
+    const row = applyStore.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    try {
+      applyStore.setState(jobId, 'filling');
+      this.deps.onStateChange();
+
+      const win = await this.window();
+      await win.loadURL(row.url);
+
+      const scrape = (await win.webContents.executeJavaScript(SCRAPE_SCRIPT, true)) as
+        | { ok: true; fields: FormField[]; submitText: string }
+        | { ok: false; error: string };
+      if (!scrape.ok) {
+        applyStore.setState(jobId, 'failed', scrape.error);
+        this.deps.onStateChange();
+        return;
+      }
+
+      const profile = this.deps.getProfile();
+      if (!profile) {
+        applyStore.setState(jobId, 'failed', 'no resume/profile uploaded');
+        this.deps.onStateChange();
+        return;
+      }
+
+      const { mapped, unmapped } = mapForm(scrape.fields, profile, this.deps.learnedLookup);
+      const fills = mapped
+        .filter((m) => m.value !== null && m.field.type !== 'file')
+        .map((m) => ({ id: m.field.id, value: m.value as string }));
+
+      let fillOk = false;
+      if (fills.length > 0) {
+        const result = (await win.webContents.executeJavaScript(fillScript(fills), true)) as
+          | { ok: boolean; results?: { id: string; ok: boolean }[] }
+          | { ok: false; error: string };
+        fillOk = 'results' in result ? result.ok : false;
+      }
+
+      const screenshot = await win.webContents.capturePage();
+      const payload: ReviewPayload = {
+        jobId,
+        fields: mapped.map((m) => ({
+          key: m.field.id,
+          label: greenhouseLabel(m.field),
+          value: m.value ?? ''
+        })),
+        unmapped: unmapped.map((f) => ({
+          id: f.id,
+          label: greenhouseLabel(f) || f.id
+        })),
+        screenshot: screenshot ? screenshot.toDataURL() : null
+      };
+      if (unmapped.length > 0 && !fillOk) {
+        applyStore.setState(jobId, 'failed', 'could not fill any fields');
+        this.deps.onStateChange();
+        return;
+      }
+      applyStore.setState(jobId, 'awaiting-review');
+      this.deps.onStateChange();
+      this.deps.onReview(payload);
+    } catch (err) {
+      applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
+      this.deps.onStateChange();
+    }
+  }
+
+  /** User approved — click submit. Called from the review panel approve button. */
+  async submit(jobId: string): Promise<void> {
+    const { applyStore } = this.deps;
+    const row = applyStore.getByJobId(jobId);
+    if (!row || row.state !== 'awaiting-review') {
+      throw new Error(`job ${jobId} is not awaiting review`);
+    }
+    const win = await this.window();
+    const clicked = (await win.webContents.executeJavaScript(
+      `(() => {
+         const form = document.querySelector('form');
+         if (!form) return { ok: false, error: 'no form' };
+         const btn = form.querySelector('[type=submit], button');
+         if (!btn) return { ok: false, error: 'no submit button' };
+         btn.click();
+         return { ok: true };
+       })()`,
+      true
+    )) as { ok: boolean; error?: string };
+    if (!clicked.ok) {
+      applyStore.setState(jobId, 'failed', clicked.error ?? 'submit click failed');
+      this.deps.onStateChange();
+      return;
+    }
+    applyStore.setState(jobId, 'submitted');
+    this.deps.onStateChange();
+  }
+}

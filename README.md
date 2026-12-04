@@ -47,6 +47,10 @@ RAG knowledge bases, image/video generation, themes, and white-labeling — per 
 - Storing resumes or answers on the VPS
 - Changing the LLM provider or making it user-configurable
 
+## Automation honesty
+
+The apply-er v1 makes **no attempt to evade anti-bot detection**. It drives Electron's own Chromium with a default user agent and no fingerprint masking — a site can tell it's automated. It fills Greenhouse structured application forms, pauses for your review before submitting, and stores everything (resume, learned answers, application history) locally on your machine.
+
 ## Protected areas
 
 The following are **out of bounds for ordinary PRs** — changes here require explicit approval:

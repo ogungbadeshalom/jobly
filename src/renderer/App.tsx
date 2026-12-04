@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
+import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
 
 declare global {
   interface Window {
@@ -41,6 +42,8 @@ export default function App(): React.ReactElement {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
+  const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
+  const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const refreshConversations = async () => {
@@ -74,16 +77,41 @@ export default function App(): React.ReactElement {
       await window.jobly.approveJob(job);
     }
     setJobsOpen(false);
+    // slice #5: approvals feed the apply queue — show progress immediately
+    await window.jobly.startApply();
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
+  const startApply = async () => {
+    await window.jobly.startApply();
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
+  const submitApplication = async (jobId: string) => {
+    await window.jobly.submitApplication(jobId);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+    setApplyReview(null);
+  };
+
+  const learnAnswer = async (question: string, answer: string) => {
+    await window.jobly.learnAnswer(question, answer);
   };
 
   useEffect(() => {
     refreshResume();
     refreshConversations();
+    window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as { jobs?: Job[] } | null;
       setJobs(r?.jobs ?? []);
       setJobsBusy(false);
       setJobsOpen(true);
+    });
+    const unsubQueue = window.jobly.onApplyQueue((rows) => {
+      setApplyQueue(rows as ApplicationRowView[]);
+    });
+    const unsubReview = window.jobly.onApplyReview((payload) => {
+      setApplyReview(payload as ReviewPayloadView);
     });
     const unsub = window.jobly.onDelta((convId, delta) => {
       if (convId !== activeId) return;
@@ -98,6 +126,8 @@ export default function App(): React.ReactElement {
     return () => {
       unsub();
       unsubJobs();
+      unsubQueue();
+      unsubReview();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -229,6 +259,13 @@ export default function App(): React.ReactElement {
         busy={jobsBusy}
         onClose={() => setJobsOpen(false)}
         onApprove={approveJobs}
+      />
+      <ApplyPanel
+        queue={applyQueue}
+        review={applyReview}
+        onStart={startApply}
+        onSubmit={submitApplication}
+        onLearn={learnAnswer}
       />
     </div>
   );

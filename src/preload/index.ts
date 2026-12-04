@@ -22,7 +22,24 @@ const api = {
   getLatestJobs: () => ipcRenderer.invoke('jobs:latest'),
   approveJob: (job: unknown) => ipcRenderer.invoke('jobs:approve', job),
   listApprovals: () => ipcRenderer.invoke('jobs:approvals'),
-  unapproveJob: (jobId: string) => ipcRenderer.invoke('jobs:unapprove', jobId)
+  unapproveJob: (jobId: string) => ipcRenderer.invoke('jobs:unapprove', jobId),
+  // slice #5: apply-er
+  startApply: () => ipcRenderer.invoke('apply:start'),
+  getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
+  submitApplication: (jobId: string) => ipcRenderer.invoke('apply:submit', jobId),
+  learnAnswer: (question: string, answer: string) =>
+    ipcRenderer.invoke('apply:learn', question, answer),
+  listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),
+  onApplyQueue: (cb: (rows: unknown) => void) => {
+    const listener = (_e: unknown, rows: unknown) => cb(rows);
+    ipcRenderer.on('apply:queue', listener);
+    return () => ipcRenderer.removeListener('apply:queue', listener);
+  },
+  onApplyReview: (cb: (payload: unknown) => void) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload);
+    ipcRenderer.on('apply:review', listener);
+    return () => ipcRenderer.removeListener('apply:review', listener);
+  }
 };
 
 export type JoblyApi = typeof api;
