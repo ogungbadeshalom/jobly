@@ -10,7 +10,7 @@ import { LearnedAnswerStore } from './learned-answers';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData } from './field-mapping';
 import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
-import { startMockJobPond, MockJobPond } from './mock-jobpond';
+import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 
 let store: ChatStore | null = null;
@@ -82,7 +82,10 @@ async function initStore(): Promise<void> {
       }
     }
   });
-  if (process.env.JOBLY_JOBPOND_MOCK === '1') {
+  // QA blocker #4: mock mode is the default when no JobPond URL is configured,
+  // so a fresh install works offline. Explicit JOBLY_JOBPOND_MOCK=0 opts out
+  // (e.g. when JOBLY_JOBPOND_URL will be injected later at runtime).
+  if (shouldUseMockJobPond(process.env)) {
     mockPond = await startMockJobPond();
     process.env.JOBLY_JOBPOND_URL = mockPond.url;
   }
@@ -90,12 +93,14 @@ async function initStore(): Promise<void> {
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
+
     width: 1100,
     height: 750,
     title: 'Jobly',
     webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
+      // electron-vite emits the preload as ESM (.mjs); a .js path here makes
+      // Electron reject it under "type": "module" → blank window (QA bug 1)
+      preload: path.join(__dirname, '../preload/index.mjs'),      contextIsolation: true,
       nodeIntegration: false,
       sandbox: false
     }
@@ -105,6 +110,9 @@ function createWindow(): BrowserWindow {
   } else {
     win.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
+  // QA blocker #2: register the main window so the apply agent can never
+  // navigate it — the agent only ever touches its own hidden BrowserWindow.
+  agent?.setForbiddenWindowIds([win.id]);
   return win;
 }
 

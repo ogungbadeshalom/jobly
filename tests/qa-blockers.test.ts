@@ -1,0 +1,132 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  shouldUseMockJobPond,
+  buildMockJobs,
+  mockAtsFormHtml,
+  MOCK_EXPERIENCE_QUESTION,
+  startMockJobPond
+} from '../src/main/mock-jobpond';
+import { assertAgentWindowIsolated } from '../src/main/apply-agent';
+
+/**
+ * QA-blocker regression tests (docs/qa-report.md, first-run QA 2026-12-04).
+ */
+
+describe('QA blocker 1: preload path matches built output', () => {
+  it('src/main/index.ts references ../preload/index.mjs (what electron-vite emits)', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+    expect(src).toContain("../preload/index.mjs");
+    expect(src).not.toMatch(/preload[^\n]*index\.js['"]/);
+  });
+
+  it('the built preload exists as .mjs and the built main references it', () => {
+    // `npm run build` must have run (npm test / CI does). Assert the actual
+    // emitted artifacts rather than trusting the config.
+    const outMain = join(__dirname, '..', 'out', 'main', 'index.js');
+    const outPreloadMjs = join(__dirname, '..', 'out', 'preload', 'index.mjs');
+    expect(existsSync(outPreloadMjs)).toBe(true);
+    const main = readFileSync(outMain, 'utf8');
+    expect(main).toContain('../preload/index.mjs');
+    expect(main).not.toMatch(/preload[^\n]*index\.js['"]/);
+  });
+});
+
+describe('QA blocker 2: agent never touches the main window', () => {
+  it('throws when handed a main-window id', () => {
+    expect(() => assertAgentWindowIsolated({ id: 1 }, [1])).toThrow(/refusing/);
+  });
+
+  it('allows the agent own hidden window', () => {
+    expect(() =>
+      assertAgentWindowIsolated({ id: 2, isVisible: () => false }, [1])
+    ).not.toThrow();
+  });
+
+  it('rejects a visible (non-hidden) window', () => {
+    expect(() => assertAgentWindowIsolated({ id: 2, isVisible: () => true }, [])).toThrow(
+      /must be hidden/
+    );
+  });
+
+  it('ApplyAgent wires its own window with show:false and a dedicated partition', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
+    expect(src).toMatch(/assertAgentWindowIsolated\(this\.win/);
+    expect(src).toContain("partition: APPLY_PARTITION");
+    // every navigation goes through this.win — never a global window lookup
+    expect(src).not.toMatch(/BrowserWindow\.getAllWindows/);
+  });
+
+  it('main index registers the main window id as forbidden for the agent', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+    expect(src).toContain('setForbiddenWindowIds([win.id])');
+  });
+});
+
+describe('QA blocker 4: mock mode defaults on without JOBLY_JOBPOND_URL', () => {
+  it('defaults on when no URL is set', () => {
+    expect(shouldUseMockJobPond({})).toBe(true);
+  });
+
+  it('stays on with explicit MOCK=1 even when a URL is set', () => {
+    expect(
+      shouldUseMockJobPond({ JOBLY_JOBPOND_MOCK: '1', JOBLY_JOBPOND_URL: 'http://vps:8787' })
+    ).toBe(true);
+  });
+
+  it('MOCK=0 opts out', () => {
+    expect(shouldUseMockJobPond({ JOBLY_JOBPOND_MOCK: '0' })).toBe(false);
+  });
+
+  it('a configured URL disables the mock default', () => {
+    expect(shouldUseMockJobPond({ JOBLY_JOBPOND_URL: 'http://vps:8787' })).toBe(false);
+  });
+});
+
+describe('QA blocker 3: offline mock apply flow', () => {
+  it('fixture job URLs are loopback http, not unroutable fake domains', () => {
+    const jobs = buildMockJobs(12345);
+    for (const j of jobs) {
+      expect(j.url).toMatch(/^http:\/\/127\.0\.0\.1:12345\/ats\//);
+    }
+  });
+
+  it('serves a Greenhouse-style form per job from the mock server', async () => {
+    const mock = await startMockJobPond();
+    try {
+      const jobs = buildMockJobs(Number(new URL(mock.url).port));
+      const res = await fetch(`${mock.url}/ats/${jobs[0].id}`);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      // Greenhouse-style structured names the field mapper understands
+      expect(html).toContain('job_application[first_name]');
+      expect(html).toContain('job_application[email]');
+      expect(html).toContain(MOCK_EXPERIENCE_QUESTION);
+      expect(html).toContain('type="file"'); // resume upload field
+      expect(html).toMatch(/<form[\s\S]*<\/form>/);
+      expect(html).toContain('Submit Application');
+      // search API still works
+      const search = await fetch(`${mock.url}/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keywords: ['engineer'] })
+      });
+      const data = (await search.json()) as { jobs: { id: string }[] };
+      expect(data.jobs.length).toBeGreaterThan(0);
+      // unknown job 404s
+      expect((await fetch(`${mock.url}/ats/nope`)).status).toBe(404);
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it('form HTML maps onto the field-mapping heuristics end-to-end', () => {
+    const html = mockAtsFormHtml({ title: 'Senior Software Engineer', company: 'Acme', location: 'Remote' });
+    // the labels the SCRAPE_SCRIPT pairs with `label[for=...]`
+    expect(html).toContain('<label for="first_name">First Name</label>');
+    expect(html).toContain('<label for="last_name">Last Name</label>');
+    expect(html).toContain('<label for="email">Email Address</label>');
+    expect(html).toContain(`<label for="question_experience">${MOCK_EXPERIENCE_QUESTION}</label>`);
+  });
+});
