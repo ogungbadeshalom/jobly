@@ -19,6 +19,27 @@ import { ApplyStore, ReviewPayload } from './apply-queue';
 
 export const APPLY_PARTITION = 'persist:apply';
 
+/**
+ * QA blocker #2 (main-window hijack): the apply agent must never load a page
+ * into (or otherwise touch) the main Jobly window. This guard runs before
+ * every navigation the agent performs and throws if the target window is one
+ * of the forbidden ids (the main window(s) reported by the app shell).
+ * Pure over a minimal structural type so it is testable without Electron.
+ */
+export function assertAgentWindowIsolated(
+  win: { id?: number; isVisible?: () => boolean },
+  forbiddenWindowIds: number[]
+): void {
+  if (win.id !== undefined && forbiddenWindowIds.includes(win.id)) {
+    throw new Error(
+      `apply agent attempted to use window ${win.id} which is a main app window — refusing`
+    );
+  }
+  if (typeof win.isVisible === 'function' && win.isVisible()) {
+    throw new Error('apply agent window must be hidden (show: false)');
+  }
+}
+
 /** Script executed in the page via executeJavaScript to enumerate form fields. */
 const SCRAPE_SCRIPT = `
 (() => {
@@ -106,9 +127,16 @@ export interface AgentDeps {
 export class ApplyAgent {
   private deps: AgentDeps;
   private win: BrowserWindow | null = null;
+  /** Ids of main app windows the agent must never touch (set by the shell). */
+  private mainWindowIds: number[] = [];
 
   constructor(deps: AgentDeps) {
     this.deps = deps;
+  }
+
+  /** Register main-window ids that the agent is forbidden from using. */
+  setForbiddenWindowIds(ids: number[]): void {
+    this.mainWindowIds = [...ids];
   }
 
   private async window(): Promise<BrowserWindow> {
@@ -125,6 +153,7 @@ export class ApplyAgent {
         sandbox: false
       }
     });
+    assertAgentWindowIsolated(this.win, this.mainWindowIds);
     return this.win;
   }
 
