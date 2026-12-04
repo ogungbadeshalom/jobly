@@ -42,6 +42,19 @@ export interface MappedField {
   source: 'profile' | 'learned' | null;
 }
 
+/**
+ * Derive first/last name from the profile: prefer explicit firstName/lastName,
+ * else split `name` on the first space ("First Last" convention).
+ */
+export function deriveFirstLastName(
+  profile: ProfileData
+): { firstName: string; lastName: string } {
+  const first = profile.firstName?.trim() || (profile.name ?? '').trim().split(/\s+/)[0] || '';
+  const rest = (profile.name ?? '').trim().split(/\s+/).slice(1).join(' ');
+  const last = profile.lastName?.trim() || rest || '';
+  return { firstName: first, lastName: last };
+}
+
 const PROFILE_MATCHERS: [keyof ProfileData, RegExp][] = [
   ['firstName', /first[\s_-]*name|^given[\s_-]*name$/i],
   ['lastName', /last[\s_-]*name|^surname$|^family[\s_-]*name$/i],
@@ -58,6 +71,11 @@ function matchesName(field: FormField, re: RegExp): boolean {
   return re.test(field.nameAttr) || re.test(field.label) || re.test(field.id);
 }
 
+/** The name/label/id text a field is matched against. */
+function matchesTarget(field: Pick<FormField, 'nameAttr' | 'label' | 'id'>): string {
+  return `${field.nameAttr}\n${field.label}\n${field.id}`;
+}
+
 /** Map a single field to a profile value, or fall through to learned answers. */
 export function mapField(
   field: FormField,
@@ -66,6 +84,16 @@ export function mapField(
 ): MappedField {
   if (field.type === 'file') {
     return { field, value: profile.resumePath ?? null, source: profile.resumePath ? 'profile' : null };
+  }
+  // first_name/last_name get their own matcher: derived by splitting `name`
+  // when the profile lacks explicit firstName/lastName.
+  if (/first[\s_-]*name|^given[\s_-]*name$/i.test(matchesTarget(field))) {
+    const { firstName } = deriveFirstLastName(profile);
+    if (firstName) return { field, value: firstName, source: 'profile' };
+  }
+  if (/last[\s_-]*name|^surname$|^family[\s_-]*name$/i.test(matchesTarget(field))) {
+    const { lastName } = deriveFirstLastName(profile);
+    if (lastName) return { field, value: lastName, source: 'profile' };
   }
   for (const [key, re] of PROFILE_MATCHERS) {
     if (matchesName(field, re) && profile[key]) {

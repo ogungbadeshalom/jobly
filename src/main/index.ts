@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { ChatStore } from './db';
 import { handleChatSend } from './chat';
@@ -8,7 +9,8 @@ import { ApprovalStore } from './approvals';
 import { ApplyStore, ReviewPayload } from './apply-queue';
 import { LearnedAnswerStore } from './learned-answers';
 import { ApplyAgent } from './apply-agent';
-import { ProfileData } from './field-mapping';
+import { ProfileData, deriveFirstLastName } from './field-mapping';
+import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
@@ -49,10 +51,19 @@ async function searchJobPond(params: { keywords: string[] }): Promise<{ jobs: un
 function getProfileData(): ProfileData | null {
   const p = resumeStore!.get();
   if (!p) return null;
+  // Contact details come from re-running extraction over the stored text so
+  // resumes saved before contact extraction still populate name/email/phone.
+  const contact = deriveProfile(p.text);
+  const { firstName, lastName } = deriveFirstLastName({ name: contact.name });
   return {
     title: p.title,
     skills: p.skills,
     summary: p.summary,
+    name: contact.name || undefined,
+    firstName,
+    lastName,
+    email: contact.email || undefined,
+    phone: contact.phone || undefined,
     // slice #3 stores the original upload next to the db so the agent can
     // attach it to file inputs
     resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined
@@ -137,8 +148,14 @@ function registerIpc(): void {
     });
     if (result.canceled || result.filePaths.length === 0) return { ok: false };
     const filePath = result.filePaths[0];
+    const base = path.basename(filePath);
+    // Copy the resume into userData so the review payload's resume path
+    // always points at a file the app owns (the original may move/disappear,
+    // and the apply agent needs a stable local path).
+    const destPath = path.join(app.getPath('userData'), base);
+    await fs.promises.copyFile(filePath, destPath);
     const profile = await parseResumeFile(filePath);
-    const saved = resumeStore!.save(profile, path.basename(filePath));
+    const saved = resumeStore!.save(profile, base);
     return { ok: true, profile: saved };
   });
 
@@ -215,6 +232,13 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:submit', (_e, jobId: string) => {
     return agent!.submit(jobId);
+  });
+
+  // Retry a failed application: failed -> queued, then immediately process it.
+  ipcMain.handle('apply:retry', (_e, jobId: string) => {
+    const row = applyStore!.setState(jobId, 'queued');
+    void agent!.processJob(jobId);
+    return { ok: true, row };
   });
 
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {

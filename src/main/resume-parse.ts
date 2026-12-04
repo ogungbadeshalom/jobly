@@ -11,6 +11,10 @@ export interface ResumeProfile {
   skills: string[];
   summary: string;
   text: string;
+  /** Contact details extracted from the resume text (may be empty strings). */
+  name: string;
+  email: string;
+  phone: string;
 }
 
 /** Skill keyword list — kept deliberately small and explainable. */
@@ -116,6 +120,54 @@ export function extractSummary(text: string): string {
   return out.join(' ').trim();
 }
 
+// ── Contact extraction (polish round) ────────────────────────────────────
+
+export function extractEmail(text: string): string {
+  const m = text.match(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\b/);
+  return m ? m[0].toLowerCase() : '';
+}
+
+/** Phone incl. international formats: +44 20 7946 0958, (555) 123-4567, 555.123.4567 ext. 12 */
+export function extractPhone(text: string): string {
+  const patterns = [
+    /\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]?\d{2,4}){1,4}(?:\s*(?:ext\.?|x\.?)\s*\d{1,6})?/,
+    /(?:\(\d{3}\)[\s.-]?|\b\d{3}[\s.-])\d{3}[\s.-]?\d{4}(?:\s*(?:ext\.?|x\.?)\s*\d{1,6})?/
+  ];
+  const prefix = /(?:\b(?:phone|tel|mobile|cell)\s*[:：]?\s*)?/;
+  for (const p of patterns) {
+    const m = text.match(new RegExp(prefix.source + p.source, 'i'));
+    if (m) {
+      // Trim leading label like "Phone:" if captured
+      return m[0].replace(/^\s*(?:phone|tel|mobile|cell)\s*[:：]?\s*/i, '').trim();
+    }
+  }
+  return '';
+}
+
+/**
+ * The candidate's name: a "Name:"/"Full Name:" labeled line, else the first
+ * non-heading line of the resume (resumes start with the owner's name).
+ */
+export function extractName(text: string): string {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  // 1. Explicit label.
+  for (const line of lines.slice(0, 20)) {
+    const m = line.match(/^(?:full[\s_-]*)?name\s*[:：]\s*(.+)$/i);
+    if (m && m[1].trim()) return m[1].trim();
+  }
+  // 2. First non-heading line that isn't an email/phone/title section marker.
+  for (const line of lines.slice(0, 5)) {
+    if (/@/.test(line)) continue;
+    if (/\d{3,}/.test(line)) continue;
+    if (TITLE_HEADERS.test(line) || SKILLS_HEADERS.test(line) || EXPERIENCE_HEADERS.test(line)) continue;
+    if (/^[A-Z][A-Z &/,-]{2,}$/.test(line) && line.length > 3) continue; // ALL-CAPS section header
+    // Sentence-like lines (under a header, e.g. summary text) are not names.
+    if (/[.;]$/.test(line) || line.split(' ').length > 5 || line.length > 60) continue;
+    return line;
+  }
+  return '';
+}
+
 /**
  * Derive a profile from plain resume text.
  */
@@ -125,6 +177,9 @@ export function deriveProfile(rawText: string): ResumeProfile {
     title: extractTitle(text),
     skills: extractSkills(text),
     summary: extractSummary(text),
+    name: extractName(text),
+    email: extractEmail(text),
+    phone: extractPhone(text),
     text,
   };
 }

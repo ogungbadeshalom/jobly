@@ -50,16 +50,15 @@ describe('QA blocker 2: agent never touches the main window', () => {
     ).not.toThrow();
   });
 
-  it('rejects a visible (non-hidden) window', () => {
-    expect(() => assertAgentWindowIsolated({ id: 2, isVisible: () => true }, [])).toThrow(
-      /must be hidden/
-    );
+  it('allows a visible agent window — visibility is allowed, main-window ids are not', () => {
+    expect(() => assertAgentWindowIsolated({ id: 2, isVisible: () => true }, [])).not.toThrow();
   });
 
-  it('ApplyAgent wires its own window with show:false and a dedicated partition', () => {
+  it('ApplyAgent wires its own window (visibility per config) and a dedicated partition', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
     expect(src).toMatch(/assertAgentWindowIsolated\(this\.win/);
     expect(src).toContain("partition: APPLY_PARTITION");
+    expect(src).toContain('visibleApplyBrowser()');
     // every navigation goes through this.win — never a global window lookup
     expect(src).not.toMatch(/BrowserWindow\.getAllWindows/);
   });
