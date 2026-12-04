@@ -1,6 +1,7 @@
-// Type-only: BrowserWindow is never constructed here at module-load time in
-// tests; keeps this module importable without the electron binary present.
-import type { BrowserWindow } from 'electron';
+// Value import: BrowserWindow is constructed at runtime in window(). The
+// bundled build crashes with "BrowserWindow is not defined" if it is only
+// imported as a type.
+import { BrowserWindow } from 'electron';
 import {
   FormField,
   ProfileData,
