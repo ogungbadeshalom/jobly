@@ -5,7 +5,7 @@
   "description": "Windows-first desktop AI chat app for job applications",
   "type": "module",
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test \"test/*.test.js\""
   },
   "license": "MIT"
 }
