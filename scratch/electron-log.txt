@@ -1,0 +1,19 @@
+
+[13428:1204/184925.760:ERROR:cache_util_win.cc(20)] Unable to move the cache: Access is denied. (0x5)
+[13428:1204/184925.761:ERROR:disk_cache.cc(208)] Unable to create cache
+[13428:1204/184925.761:ERROR:gpu_disk_cache.cc(713)] Gpu Cache Creation failed: -2
+[13428:1204/184925.761:ERROR:cache_util_win.cc(20)] Unable to move the cache: Access is denied. (0x5)
+[13428:1204/184925.762:ERROR:disk_cache.cc(208)] Unable to create cache
+[13428:1204/184925.763:ERROR:gpu_disk_cache.cc(713)] Gpu Cache Creation failed: -2
+[13428:1204/184925.764:ERROR:cache_util_win.cc(20)] Unable to move the cache: Access is denied. (0x5)
+[13428:1204/184925.764:ERROR:disk_cache.cc(208)] Unable to create cache
+[13428:1204/184925.764:ERROR:gpu_disk_cache.cc(713)] Gpu Cache Creation failed: -2
+[13428:1204/184926.298:INFO:CONSOLE(2)] "Unable to load preload script: C:\Users\NEW USER\.codeden\wt\jobly-codeden\62de832b\out\preload\index.js", source: node:electron/js2c/renderer_init (2)
+[13428:1204/184926.298:INFO:CONSOLE(2)] "Error [ERR_REQUIRE_ESM]: require() of ES Module C:\Users\NEW USER\.codeden\wt\jobly-codeden\62de832b\out\preload\index.js not supported.
+index.js is treated as an ES module file as it is a .js file whose nearest parent package.json contains "type": "module" which declares all .js files in that package scope as ES modules.
+Instead either rename index.js to end in .cjs, change the requiring code to use dynamic import() which is available in all CommonJS modules, or change "type": "module" to "type": "commonjs" in C:\Users\NEW USER\.codeden\wt\jobly-codeden\62de832b\package.json to treat all .js files as CommonJS (using .mjs for all ES modules instead).
+", source: node:electron/js2c/renderer_init (2)
+[13428:1204/184926.498:INFO:CONSOLE(3881)] "TypeError: Cannot read properties of undefined (reading 'getApplyQueue')", source: file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/assets/index-Ca6OsI4a.js (3881)
+[13428:1204/184926.498:INFO:CONSOLE(2675)] "Uncaught TypeError: Cannot read properties of undefined (reading 'getApplyQueue')", source: file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/assets/index-Ca6OsI4a.js (2675)
+[13428:1204/184926.499:INFO:CONSOLE(7142)] "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'getResume')", source: file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/assets/index-Ca6OsI4a.js (7142)
+[13428:1204/184926.499:INFO:CONSOLE(7139)] "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'listConversations')", source: file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/assets/index-Ca6OsI4a.js (7139)
