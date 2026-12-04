@@ -13,7 +13,16 @@ const api = {
   },
   uploadResume: () => ipcRenderer.invoke('resume:upload'),
   getResume: () => ipcRenderer.invoke('resume:get'),
-  clearResume: () => ipcRenderer.invoke('resume:clear')
+  clearResume: () => ipcRenderer.invoke('resume:clear'),
+  onJobResults: (cb: (results: unknown) => void) => {
+    const listener = (_e: unknown, results: unknown) => cb(results);
+    ipcRenderer.on('jobs:results', listener);
+    return () => ipcRenderer.removeListener('jobs:results', listener);
+  },
+  getLatestJobs: () => ipcRenderer.invoke('jobs:latest'),
+  approveJob: (job: unknown) => ipcRenderer.invoke('jobs:approve', job),
+  listApprovals: () => ipcRenderer.invoke('jobs:approvals'),
+  unapproveJob: (jobId: string) => ipcRenderer.invoke('jobs:unapprove', jobId)
 };
 
 export type JoblyApi = typeof api;
