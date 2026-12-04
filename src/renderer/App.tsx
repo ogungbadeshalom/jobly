@@ -17,6 +17,13 @@ interface Conversation {
   title: string;
 }
 
+interface ResumeProfileView {
+  title: string;
+  skills: string[];
+  summary: string;
+  fileName: string;
+}
+
 interface MessageRow {
   role: 'user' | 'assistant';
   content: string;
@@ -28,13 +35,34 @@ export default function App(): React.ReactElement {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  const [resume, setResume] = useState<ResumeProfileView | null>(null);
+  const [resumeBusy, setResumeBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const refreshConversations = async () => {
-    setConversations(await window.jobly.listConversations());
+  const refreshResume = async () => {
+    setResume((await window.jobly.getResume()) as ResumeProfileView | null);
+  };
+
+  const uploadResume = async () => {
+    setResumeBusy(true);
+    try {
+      const result = (await window.jobly.uploadResume()) as {
+        ok: boolean;
+        profile?: ResumeProfileView;
+      };
+      if (result?.ok && result.profile) setResume(result.profile);
+    } finally {
+      setResumeBusy(false);
+    }
+  };
+
+  const clearResume = async () => {
+    await window.jobly.clearResume();
+    setResume(null);
   };
 
   useEffect(() => {
+    refreshResume();
     refreshConversations();
     const unsub = window.jobly.onDelta((convId, delta) => {
       if (convId !== activeId) return;
@@ -108,6 +136,31 @@ export default function App(): React.ReactElement {
         <button className="new-chat" onClick={newChat} disabled={streaming}>
           + New chat
         </button>
+        <div className="resume-card">
+          {resume ? (
+            <>
+              <div className="resume-title">{resume.title || 'Your profile'}</div>
+              {resume.skills.length > 0 && (
+                <div className="resume-skills">
+                  {resume.skills.slice(0, 8).map((s) => (
+                    <span key={s} className="skill-chip">{s}</span>
+                  ))}
+                </div>
+              )}
+              <div className="resume-file">{resume.fileName}</div>
+              <button className="resume-btn" onClick={clearResume}>
+                Remove resume
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="resume-title">No resume yet</div>
+              <button className="resume-btn" onClick={uploadResume} disabled={resumeBusy}>
+                {resumeBusy ? 'Parsing…' : 'Upload resume (PDF / DOCX)'}
+              </button>
+            </>
+          )}
+        </div>
         <div className="conv-list">
           {conversations.map((c) => (
             <div

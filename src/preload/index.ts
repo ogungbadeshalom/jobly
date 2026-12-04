@@ -10,7 +10,10 @@ const api = {
     const listener = (_e: unknown, convId: number, delta: string) => cb(convId, delta);
     ipcRenderer.on('chat:delta', listener);
     return () => ipcRenderer.removeListener('chat:delta', listener);
-  }
+  },
+  uploadResume: () => ipcRenderer.invoke('resume:upload'),
+  getResume: () => ipcRenderer.invoke('resume:get'),
+  clearResume: () => ipcRenderer.invoke('resume:clear')
 };
 
 export type JoblyApi = typeof api;
