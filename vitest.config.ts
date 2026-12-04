@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
-    environmentMatchGlobs: [['tests/**/*-modal.test.tsx', 'jsdom']]
+    environmentMatchGlobs: [
+      ['tests/**/*-modal.test.tsx', 'jsdom'],
+      ['tests/**/*-panel.test.tsx', 'jsdom']
+    ]
   }
 });

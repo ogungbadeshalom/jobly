@@ -1,0 +1,185 @@
+import initSqlJs, { Database } from 'sql.js';
+
+/** States of an application in the apply queue (issue #17 scope item 6). */
+export type QueueState =
+  | 'queued'
+  | 'filling'
+  | 'awaiting-review'
+  | 'submitted'
+  | 'failed';
+
+export const QUEUE_STATES: QueueState[] = [
+  'queued',
+  'filling',
+  'awaiting-review',
+  'submitted',
+  'failed'
+];
+
+/**
+ * Allowed transitions. `submitted` only ever happens from `awaiting-review` —
+ * the core safety property: nothing is submitted without user review.
+ */
+const TRANSITIONS: Record<QueueState, QueueState[]> = {
+  queued: ['filling', 'failed'],
+  filling: ['awaiting-review', 'failed'],
+  'awaiting-review': ['submitted', 'failed'],
+  submitted: [],
+  failed: []
+};
+
+export function canTransition(from: QueueState, to: QueueState): boolean {
+  return TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+export interface ApplicationRow {
+  id: number;
+  job_id: string;
+  title: string;
+  company: string;
+  url: string;
+  source: string;
+  state: QueueState;
+  error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReviewPayload {
+  jobId: string;
+  fields: { key: string; label: string; value: string }[];
+  unmapped: { id: string; label: string }[];
+  screenshot: string | null;
+}
+
+/**
+ * Apply queue persistence — sql.js (WASM, zero native modules) like every
+ * other store. Enqueued from the slice #4 approvals table; the agent loop
+ * walks it one job at a time.
+ */
+export class ApplyStore {
+  private db: Database;
+  private dbPath: string;
+
+  constructor(_dbPath: string) {
+    throw new Error('use ApplyStore.create()');
+  }
+
+  static async create(dbPath: string, sqlJsDistPath?: string): Promise<ApplyStore> {
+    const SQL = await initSqlJs({
+      locateFile: (file: string) =>
+        sqlJsDistPath ? `${sqlJsDistPath}/${file}` : require.resolve('sql.js/dist/' + file)
+    });
+    const store = Object.create(ApplyStore.prototype) as ApplyStore;
+    store.dbPath = dbPath;
+    let data: Uint8Array | null = null;
+    try {
+      const fs = await import('node:fs');
+      if (fs.existsSync(dbPath)) data = new Uint8Array(fs.readFileSync(dbPath));
+    } catch {
+      // fresh db
+    }
+    store.db = data ? new SQL.Database(data) : new SQL.Database();
+    store.migrate();
+    return store;
+  }
+
+  private migrate(): void {
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS applications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        company TEXT NOT NULL,
+        url TEXT NOT NULL,
+        source TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued'
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed')),
+        error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS apply_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+  }
+
+  private flush(): void {
+    const fs = require('node:fs');
+    const data = this.db.export();
+    fs.mkdirSync(require('node:path').dirname(this.dbPath), { recursive: true });
+    fs.writeFileSync(this.dbPath, Buffer.from(data));
+  }
+
+  private all<T>(sql: string, params: (string | number | null)[] = []): T[] {
+    const stmt = this.db.prepare(sql);
+    stmt.bind(params);
+    const rows: T[] = [];
+    while (stmt.step()) rows.push(stmt.getAsObject() as T);
+    stmt.free();
+    return rows;
+  }
+
+  /** Add a job to the apply queue. Re-adding a queued job is a no-op. */
+  enqueue(job: { id: string; title: string; company: string; url: string; source: string }): void {
+    this.db.run(
+      `INSERT INTO applications (job_id, title, company, url, source, state)
+       VALUES (?, ?, ?, ?, ?, 'queued')
+       ON CONFLICT(job_id) DO NOTHING`,
+      [job.id, job.title, job.company, job.url, job.source]
+    );
+    this.flush();
+  }
+
+  list(): ApplicationRow[] {
+    return this.all<ApplicationRow>(
+      'SELECT * FROM applications ORDER BY id ASC'
+    ) as ApplicationRow[];
+  }
+
+  getByJobId(jobId: string): ApplicationRow | undefined {
+    return this.all<ApplicationRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
+  }
+
+  /** Jobs still waiting to be worked, oldest first. */
+  queued(): ApplicationRow[] {
+    return this.all<ApplicationRow>(
+      "SELECT * FROM applications WHERE state = 'queued' ORDER BY id ASC"
+    );
+  }
+
+  /** Transition an application, enforcing the state machine. Throws on illegal moves. */
+  setState(jobId: string, to: QueueState, error = ''): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    if (!canTransition(row.state as QueueState, to)) {
+      throw new Error(`illegal transition ${row.state} -> ${to}`);
+    }
+    this.db.run(
+      "UPDATE applications SET state = ?, error = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [to, error, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.db.run(
+      'INSERT INTO apply_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      [key, value]
+    );
+    this.flush();
+  }
+
+  getMeta(key: string): string | null {
+    const row = this.all<{ value: string }>('SELECT value FROM apply_meta WHERE key = ?', [key])[0];
+    return row ? row.value : null;
+  }
+
+  close(): void {
+    this.flush();
+    this.db.close();
+  }
+}

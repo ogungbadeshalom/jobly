@@ -1,0 +1,77 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
+import React from 'react';
+import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from '../src/renderer/ApplyPanel';
+
+/**
+ * Slice #5 UI: queue states + review-before-submit panel + learned-answer
+ * prompts (issue #17 scope item 6). Same jsdom pattern as jobs-modal.test.tsx.
+ */
+
+afterEach(() => cleanup());
+
+const QUEUE: ApplicationRowView[] = [
+  { job_id: 'j1', title: 'Senior Software Engineer', company: 'Acme', url: 'https://ats.example/j1', source: 'greenhouse', state: 'awaiting-review', error: '' },
+  { job_id: 'j2', title: 'Backend Engineer', company: 'Globex', url: 'https://ats.example/j2', source: 'greenhouse', state: 'queued', error: '' }
+];
+
+const REVIEW: ReviewPayloadView = {
+  jobId: 'j1',
+  fields: [
+    { key: 'first_name', label: 'First Name', value: 'Ada' },
+    { key: 'email', label: 'Email Address', value: 'ada@example.com' }
+  ],
+  unmapped: [{ id: 'q1', label: 'Why do you want to work at Acme?' }],
+  screenshot: null
+};
+
+describe('ApplyPanel', () => {
+  it('renders queue rows with their states', () => {
+    render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    expect(screen.getByText('Senior Software Engineer')).toBeTruthy();
+    expect(screen.getByText('Awaiting your review')).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
+  });
+
+  it('renders nothing when queue is empty and nothing is in review', () => {
+    const { container } = render(<ApplyPanel queue={[]} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('shows the review panel with filled fields and the unmapped question prompt', () => {
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    expect(screen.getByText('Review before submit')).toBeTruthy();
+    expect(screen.getByText('Ada')).toBeTruthy();
+    expect(screen.getByText('ada@example.com')).toBeTruthy();
+    expect(screen.getByPlaceholderText('Your answer…')).toBeTruthy();
+    // remember button disabled until an answer is typed
+    expect((screen.getByText('Remember') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('typing an answer enables Remember and calls onLearn with question + answer', () => {
+    const onLearn = vi.fn();
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={onLearn} />);
+    const input = screen.getByPlaceholderText('Your answer…');
+    fireEvent.change(input, { target: { value: 'Great team and stack.' } });
+    const remember = screen.getByText('Remember') as HTMLButtonElement;
+    expect(remember.disabled).toBe(false);
+    fireEvent.click(remember);
+    expect(onLearn).toHaveBeenCalledWith('Why do you want to work at Acme?', 'Great team and stack.');
+  });
+
+  it('submit button calls onSubmit with the review jobId', () => {
+    const onSubmit = vi.fn();
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
+    fireEvent.click(screen.getByText('Submit application'));
+    expect(onSubmit).toHaveBeenCalledWith('j1');
+  });
+
+  it('start button is enabled only when something is queued', () => {
+    const onStart = vi.fn();
+    const { rerender } = render(<ApplyPanel queue={QUEUE} review={null} onStart={onStart} onSubmit={() => {}} onLearn={() => {}} />);
+    fireEvent.click(screen.getByText('Start applying'));
+    expect(onStart).toHaveBeenCalled();
+    rerender(<ApplyPanel queue={[QUEUE[0]]} review={null} onStart={onStart} onSubmit={() => {}} onLearn={() => {}} />);
+    expect((screen.getByText('Nothing queued') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
