@@ -53,6 +53,19 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
   return payload.jobs.map(validateJob);
 }
 
+/**
+ * Security boundary (issue #25, security-1): job URLs must be http(s). The
+ * apply agent loads these URLs into a window holding the user's saved site
+ * logins, so file:/data:/chrome:/javascript: must never get through. Exported
+ * so the apply agent can re-validate at the loadURL boundary.
+ * @param {string} url
+ */
+export function assertHttpUrl(url) {
+  if (typeof url !== 'string' || url.length === 0 || !/^https?:\/\//i.test(url)) {
+    throw new Error(`job url must be an http(s) URL, got: ${String(url).slice(0, 80)}`);
+  }
+}
+
 function validateJob(job) {
   if (!job || typeof job !== 'object') {
     throw new Error('JobPond response is malformed: job entries must be objects');
@@ -62,6 +75,7 @@ function validateJob(job) {
       throw new Error(`JobPond response is malformed: job missing string field "${field}"`);
     }
   }
+  assertHttpUrl(job.url);
   return {
     id: job.id,
     title: job.title,

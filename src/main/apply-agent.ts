@@ -9,6 +9,7 @@ import {
 } from './field-mapping';
 import { ApplyStore, ReviewPayload } from './apply-queue';
 import { visibleApplyBrowser } from './config';
+import { assertHttpUrl } from '../jobpond/client.js';
 
 /**
  * Apply-er v1 agent (issue #17): uses Electron's own Chromium — a hidden
@@ -186,6 +187,17 @@ export class ApplyAgent {
 
       const win = await this.window();
       this.setWindowTitle(row.company);
+      // security-1 (issue #25): re-validate at the loadURL boundary — the
+      // approval row may predate client-side validation or come from a
+      // smuggled payload. Never load file:/data:/etc. into the window that
+      // holds the user's saved site logins.
+      try {
+        assertHttpUrl(row.url);
+      } catch (err) {
+        applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
+        this.deps.onStateChange();
+        return;
+      }
       await win.loadURL(row.url);
 
       const scrape = (await win.webContents.executeJavaScript(SCRAPE_SCRIPT, true)) as

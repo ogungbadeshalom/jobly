@@ -5,13 +5,14 @@ import { ChatStore } from './db';
 import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
-import { ApprovalStore } from './approvals';
+import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload } from './apply-queue';
 import { LearnedAnswerStore } from './learned-answers';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
+import { installMainWindowNavGuards } from './window-guards';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 
@@ -102,6 +103,11 @@ async function initStore(): Promise<void> {
   }
 }
 
+/**
+ * security-3 (issue #25): the renderer never loads remote content by design;
+ * these guards keep one future bug (target=_blank, stray loadURL) from
+ * breaking that. See src/main/window-guards.ts.
+ */
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
 
@@ -121,6 +127,7 @@ function createWindow(): BrowserWindow {
   } else {
     win.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
+  installMainWindowNavGuards(win.webContents as unknown as Parameters<typeof installMainWindowNavGuards>[0]);
   // QA blocker #2: register the main window so the apply agent can never
   // navigate it — the agent only ever touches its own hidden BrowserWindow.
   agent?.setForbiddenWindowIds([win.id]);
@@ -200,7 +207,9 @@ function registerIpc(): void {
   ipcMain.handle('jobs:latest', () => lastJobs);
 
   ipcMain.handle('jobs:approve', (_e, job) => {
-    approvals!.approve(job);
+    // security-2 (issue #25): the renderer is the less-trusted boundary —
+    // validate the payload before persisting; only known fields survive.
+    approvals!.approve(validateApprovalJob(job));
     return { ok: true };
   });
 

@@ -1,4 +1,50 @@
 import initSqlJs, { Database } from 'sql.js';
+import { assertHttpUrl } from '../jobpond/client.js';
+
+/**
+ * security-2 (issue #25): the approval payload crosses the IPC boundary from
+ * the renderer — the less-trusted side. Validate required string fields, an
+ * http(s) url, and persist only known fields (extra/smuggled fields are
+ * dropped, not trusted).
+ */
+export function validateApprovalJob(job: unknown): {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  source: string;
+  fitScore: number | null;
+  matchedKeywords: string[];
+} {
+  if (!job || typeof job !== 'object') {
+    throw new Error('jobs:approve: payload must be an object');
+  }
+  const j = job as Record<string, unknown>;
+  for (const field of ['id', 'title', 'company', 'url', 'source'] as const) {
+    if (typeof j[field] !== 'string' || (j[field] as string).length === 0) {
+      throw new Error(`jobs:approve: missing or non-string field "${field}"`);
+    }
+  }
+  assertHttpUrl(j.url as string);
+  const fit =
+    j.fit && typeof j.fit === 'object'
+      ? (j.fit as { score?: unknown; matchedKeywords?: unknown })
+      : null;
+  return {
+    id: j.id as string,
+    title: j.title as string,
+    company: j.company as string,
+    location: typeof j.location === 'string' ? j.location : '',
+    url: j.url as string,
+    source: j.source as string,
+    fitScore: fit && typeof fit.score === 'number' ? Math.round(fit.score) : null,
+    matchedKeywords:
+      fit && Array.isArray(fit.matchedKeywords)
+        ? fit.matchedKeywords.filter((k): k is string => typeof k === 'string')
+        : []
+  };
+}
 
 export interface ApprovalRow {
   id: number;
@@ -89,19 +135,20 @@ export class ApprovalStore {
     source: string;
     fit?: { score: number; matchedKeywords: string[] } | null;
   }): void {
+    const safe = validateApprovalJob(job);
     this.db.run(
       `INSERT INTO approvals (job_id, title, company, location, url, source, fit_score, matched_keywords)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(job_id) DO NOTHING`,
       [
-        job.id,
-        job.title,
-        job.company,
-        job.location ?? '',
-        job.url,
-        job.source,
-        job.fit ? Math.round(job.fit.score) : null,
-        JSON.stringify(job.fit?.matchedKeywords ?? [])
+        safe.id,
+        safe.title,
+        safe.company,
+        safe.location,
+        safe.url,
+        safe.source,
+        safe.fitScore,
+        JSON.stringify(safe.matchedKeywords)
       ]
     );
     this.flush();
