@@ -1,0 +1,35 @@
+import { ChatStore, MessageRow } from './db';
+import { streamChat, ChatMessage } from './llm';
+
+export interface ChatStreamHandlers {
+  onDelta: (conversationId: number, delta: string) => void;
+}
+
+/**
+ * Handle a chat send: persist the user message, stream the assistant reply,
+ * persist the assistant message on completion. Returns the full reply.
+ */
+export async function handleChatSend(
+  store: ChatStore,
+  conversationId: number,
+  userText: string,
+  handlers: ChatStreamHandlers
+): Promise<{ assistant: MessageRow; user: MessageRow }> {
+  const user = store.appendMessage(conversationId, 'user', userText);
+  store.maybeAutoTitle(conversationId, userText);
+
+  const history = store.loadMessages(conversationId);
+  const llmMessages: ChatMessage[] = history.map((m) => ({
+    role: m.role,
+    content: m.content
+  }));
+
+  let assistantText = '';
+  await streamChat(llmMessages, (delta) => {
+    assistantText += delta;
+    handlers.onDelta(conversationId, delta);
+  });
+
+  const assistant = store.appendMessage(conversationId, 'assistant', assistantText);
+  return { assistant, user };
+}
