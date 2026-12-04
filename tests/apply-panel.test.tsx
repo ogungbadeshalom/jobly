@@ -66,6 +66,22 @@ describe('ApplyPanel', () => {
     expect(onSubmit).toHaveBeenCalledWith('j1');
   });
 
+  it('submit button is disabled while submitting (issue #23 double-submit race)', () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <ApplyPanel queue={QUEUE} review={REVIEW} submitting={true} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />
+    );
+    const btn = screen.getByText('Submitting…') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(<ApplyPanel queue={QUEUE} review={REVIEW} submitting={false} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
+    const enabled = screen.getByText('Submit application') as HTMLButtonElement;
+    expect(enabled.disabled).toBe(false);
+    fireEvent.click(enabled);
+    expect(onSubmit).toHaveBeenCalledWith('j1');
+  });
+
   it('start button is enabled only when something is queued', () => {
     const onStart = vi.fn();
     const { rerender } = render(<ApplyPanel queue={QUEUE} review={null} onStart={onStart} onSubmit={() => {}} onLearn={() => {}} />);

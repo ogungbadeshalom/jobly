@@ -26,6 +26,8 @@ export interface ReviewPayloadView {
 interface Props {
   queue: ApplicationRowView[];
   review: ReviewPayloadView | null;
+  /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
+  submitting?: boolean;
   onStart: () => void;
   onSubmit: (jobId: string) => void;
   onRetry: (jobId: string) => void;
@@ -44,7 +46,7 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
  * Application progress + review-before-submit panel (slice #5, Linear-clean
  * tokens matching JobsModal: #08090a canvas, #6e79f4 accent, mono numbers).
  */
-export function ApplyPanel({ queue, review, onStart, onSubmit, onRetry, onLearn }: Props): React.ReactElement | null {
+export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRetry, onLearn }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -129,8 +131,12 @@ export function ApplyPanel({ queue, review, onStart, onSubmit, onRetry, onLearn 
           )}
 
           <div className="apply-review-actions">
-            <button className="apply-submit" onClick={() => onSubmit(review.jobId)}>
-              Submit application
+            <button
+              className="apply-submit"
+              disabled={submitting}
+              onClick={() => onSubmit(review.jobId)}
+            >
+              {submitting ? 'Submitting…' : 'Submit application'}
             </button>
           </div>
         </div>

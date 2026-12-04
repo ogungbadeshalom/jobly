@@ -167,6 +167,30 @@ export class ApplyStore {
     return this.getByJobId(jobId)!;
   }
 
+  /**
+   * Startup recovery (issue #23, bugs-8): rows left in a transient state by
+   * a previous run (app quit mid-'filling', or an unanswered
+   * 'awaiting-review') can never legally reach 'queued' again, so Retry
+   * would throw 'illegal transition' at the renderer. Sweep them into
+   * 'failed' with a clear error so the normal retry path works.
+   * Called once after opening the db.
+   */
+  recoverInterrupted(): ApplicationRow[] {
+    const stuck = this.all<ApplicationRow>(
+      "SELECT * FROM applications WHERE state IN ('filling','awaiting-review')"
+    );
+    for (const row of stuck) {
+      this.db.run(
+        "UPDATE applications SET state = 'failed', error = 'interrupted — retry', updated_at = datetime('now') WHERE job_id = ?",
+        [row.job_id]
+      );
+    }
+    if (stuck.length > 0) this.flush();
+    return this.all<ApplicationRow>(
+      "SELECT * FROM applications WHERE error = 'interrupted — retry' AND state = 'failed'"
+    );
+  }
+
   setMeta(key: string, value: string): void {
     this.db.run(
       'INSERT INTO apply_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
