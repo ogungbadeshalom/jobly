@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # No dependencies beyond devtooling; npm ci is added when a lockfile lands.
+      - name: Run tests
+        run: npm test --if-present
+        shell: bash
+
+      # Placeholder: enable the Electron build once slice #1 (issue #3) lands.
+      # - name: Build Electron app
+      #   run: npm run build
