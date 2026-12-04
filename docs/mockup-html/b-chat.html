@@ -1,0 +1,93 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Söhne:wght@400;500;600&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff; --surface:#f7f7f8; --border:#ececf1;
+  --text:#0d0d0d; --muted:#8e8ea0; --faint:#acacbd;
+  --accent:#10a37f; --accent-soft:rgba(16,163,127,.08);
+  --r-sm:8px; --r-md:12px; --r-lg:20px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;height:900px;background:var(--bg);color:var(--text);
+  font-family:'Source Sans 3',sans-serif;font-size:16px;-webkit-font-smoothing:antialiased;overflow:hidden}
+.app{display:grid;grid-template-columns:260px 1fr;height:100vh}
+.side{background:var(--surface);border-right:1px solid var(--border);padding:14px;display:flex;flex-direction:column}
+.logo{font-size:19px;font-weight:700;letter-spacing:-.02em;padding:6px 10px 16px}
+.logo span{color:var(--accent)}
+.new{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:9px 12px;
+  font-size:14px;text-align:left;cursor:pointer;margin-bottom:18px}
+.hist{font-size:11px;font-weight:700;color:var(--faint);letter-spacing:.08em;text-transform:uppercase;padding:0 10px 8px}
+.hi{padding:8px 10px;border-radius:var(--r-sm);font-size:14px;color:#3a3a44;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hi.on{background:#ececf1}
+.user{margin-top:auto;display:flex;gap:10px;align-items:center;padding:8px 10px;border-top:1px solid var(--border);font-size:14px}
+.av{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.user small{color:var(--muted);font-size:12px;display:block}
+
+.main{display:flex;flex-direction:column;background:var(--bg)}
+.top{padding:12px 28px;font-size:14px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+.top b{color:var(--text)}
+.chat{flex:1;overflow:hidden}
+.turn{padding:22px 0}
+.inner{max-width:740px;margin:0 auto;padding:0 24px}
+.you{background:var(--surface);border-radius:var(--r-lg);padding:14px 18px;font-size:16px;line-height:1.55}
+.bot{display:flex;gap:14px;line-height:1.6;font-size:16px;color:#2a2a33}
+.bot .avb{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;margin-top:2px}
+.bot p{margin:2px 0 10px}
+.cardrow{display:flex;flex-direction:column;gap:8px;margin:14px 0 16px}
+.jcard{border:1px solid var(--border);border-radius:var(--r-md);padding:13px 16px;display:flex;justify-content:space-between;align-items:center;background:#fff}
+.jcard b{font-weight:600}
+.jcard .s{color:var(--muted);font-size:13.5px;margin-top:1px}
+.pct{color:var(--accent);font-weight:700;font-size:14px}
+.link{color:var(--accent);cursor:pointer}
+.divider{max-width:740px;margin:6px auto 0;padding:0 24px;color:var(--faint);font-size:12.5px}
+
+.compwrap{padding:10px 24px 16px}
+.comp{max-width:740px;margin:0 auto;display:flex;align-items:flex-end;gap:10px;
+  border:1px solid var(--border);border-radius:26px;padding:12px 12px 12px 20px;box-shadow:0 2px 12px rgba(0,0,0,.04)}
+.comp .ph{flex:1;color:var(--muted);font-size:15px}
+.send{width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;border:none;font-size:15px;cursor:pointer}
+.note{text-align:center;font-size:12px;color:var(--faint);margin-top:10px}
+</style></head><body>
+<div class="app">
+  <div class="side">
+    <div class="logo">jobly<span>.</span></div>
+    <button class="new">＋ New chat</button>
+    <div class="hist">Today</div>
+    <div class="hi on">Senior frontend roles — remote</div>
+    <div class="hist" style="padding-top:14px">Yesterday</div>
+    <div class="hi">Tailor resume for Stripe</div>
+    <div class="hi">Interview prep — behavioral</div>
+    <div class="user"><div class="av">S</div><div>Sarah Mitchell<small>Pro plan · 42 credits</small></div></div>
+  </div>
+  <div class="main">
+    <div class="top"><b>Senior frontend roles — remote</b><span>42 credits</span></div>
+    <div class="chat">
+      <div class="turn"><div class="inner">
+        <div class="you" style="margin-left:auto;width:fit-content;max-width:640px">Can you look for remote senior frontend roles that use React and TypeScript?</div>
+      </div></div>
+      <div class="turn" style="padding-top:10px"><div class="inner bot">
+        <div class="avb">j</div>
+        <div>
+          <p>Of course. I found 18 new remote roles matching your profile in the last 24 hours. Here are the three strongest fits:</p>
+          <div class="cardrow">
+            <div class="jcard"><div><b>Senior Frontend Engineer</b><div class="s">Stripe · Remote (US) · $165k–$190k</div></div><div class="pct">94% match</div></div>
+            <div class="jcard"><div><b>Staff Frontend Engineer</b><div class="s">Linear · Remote (US) · $170k–$205k</div></div><div class="pct">89% match</div></div>
+            <div class="jcard"><div><b>Senior Web Engineer</b><div class="s">Figma · Remote (US) · $155k–$180k</div></div><div class="pct">85% match</div></div>
+          </div>
+          <p>Your resume is already a strong match for Stripe — the React and design-system experience they list is exactly what you did at Vercel.</p>
+          <p><span class="link">Review all 18 matches →</span></p>
+        </div>
+      </div></div>
+      <div class="turn" style="padding-top:4px"><div class="inner bot">
+        <div class="avb">j</div>
+        <div><p>Want me to tailor your resume for the top three and queue the applications? Each application uses 1 credit.</p></div>
+      </div></div>
+    </div>
+    <div class="compwrap">
+      <div class="comp"><span class="ph">Message jobly…</span><button class="send">↑</button></div>
+      <div class="note">jobly can make mistakes. Check important application details before submitting.</div>
+    </div>
+  </div>
+</div>
+</body></html>

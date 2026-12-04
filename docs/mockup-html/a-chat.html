@@ -1,0 +1,141 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+  --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076;
+  --accent:#6e79f4; --accent-soft:rgba(110,121,244,.14);
+  --green:#4cb782; --amber:#d8a03d;
+  --r-sm:6px; --r-md:10px; --r-lg:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;height:900px;background:var(--bg);color:var(--text);
+  font-family:'Inter',sans-serif;font-size:14px;-webkit-font-smoothing:antialiased;overflow:hidden}
+.app{display:grid;grid-template-columns:240px 1fr 300px;height:100vh}
+
+/* Sidebar */
+.side{background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:14px 10px}
+.logo{font-weight:700;font-size:17px;letter-spacing:-.02em;padding:4px 10px 14px}
+.logo span{color:var(--accent)}
+.btn-new{background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:var(--r-md);
+  padding:8px 12px;font-size:13px;font-weight:500;margin:0 4px 16px;cursor:pointer;text-align:left}
+.sec{font-size:11px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.08em;padding:0 10px 6px}
+.item{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:var(--r-sm);color:var(--muted);font-size:13px}
+.item.on{background:var(--surface2);color:var(--text)}
+.dot{width:6px;height:6px;border-radius:3px;background:var(--faint)}
+.user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-top:1px solid var(--border)}
+.av{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6e79f4,#9a5cf0);
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
+.user small{color:var(--faint);font-size:11px;display:block}
+
+/* Main chat */
+.main{display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--border)}
+.top h2{font-size:14px;font-weight:600}
+.pill{font-size:11px;color:var(--muted);background:var(--surface2);border:1px solid var(--border);
+  border-radius:20px;padding:2px 9px}
+.msgs{flex:1;overflow:hidden;padding:28px 60px;display:flex;flex-direction:column;gap:24px}
+.row{display:flex;gap:14px}
+.row .av2{width:30px;height:30px;border-radius:var(--r-md);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.ai .av2{background:var(--accent-soft);color:var(--accent)}
+.me .av2{background:linear-gradient(135deg,#6e79f4,#9a5cf0);color:#fff}
+.bubble{max-width:720px;line-height:1.65;font-size:14px}
+.name{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;margin-top:10px;color:#c9d1d9}
+.code b{color:var(--accent);font-weight:500}
+.me .bubble{color:#d6d8db}
+
+/* job cards inline */
+.cards{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.card{background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;
+  display:flex;justify-content:space-between;align-items:center}
+.card b{font-weight:600;font-size:13.5px}
+.card .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.match{font-size:12px;color:var(--green);font-weight:600}
+
+/* Composer */
+.comp{padding:16px 60px 22px}
+.box{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 16px;
+  display:flex;align-items:center;gap:12px}
+.box .ph{color:var(--faint);flex:1}
+.send{background:var(--accent);color:#fff;border:none;border-radius:var(--r-sm);width:32px;height:32px;
+  font-size:14px;cursor:pointer}
+.hint{text-align:center;color:var(--faint);font-size:11.5px;margin-top:10px}
+.hint kbd{font-family:'JetBrains Mono',monospace;background:var(--surface2);border:1px solid var(--border);
+  border-radius:4px;padding:1px 5px;font-size:10.5px}
+
+/* Right rail */
+.rail{background:var(--surface);border-left:1px solid var(--border);padding:18px 16px;display:flex;flex-direction:column;gap:14px}
+.rail h3{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.stat{background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-md);padding:14px}
+.stat .n{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.stat .l{font-size:12px;color:var(--muted);margin-top:2px}
+.bar{height:6px;border-radius:3px;background:var(--surface2);margin-top:10px;overflow:hidden;border:1px solid var(--border)}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.ql{display:flex;flex-direction:column;gap:8px}
+.qi{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--muted)}
+.qi .st{width:18px;height:18px;border-radius:50%;font-size:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ok{background:rgba(76,183,130,.15);color:var(--green)}
+.run{background:var(--accent-soft);color:var(--accent)}
+.wait{background:var(--surface2);border:1px solid var(--border);color:var(--faint)}
+</style></head><body>
+<div class="app">
+  <div class="side">
+    <div class="logo">jobly<span>.</span></div>
+    <button class="btn-new">＋ New search</button>
+    <div class="sec">Today</div>
+    <div class="item on"><span class="dot"></span>Senior frontend roles — remote</div>
+    <div class="sec">Yesterday</div>
+    <div class="item"><span class="dot"></span>Tailor resume for Stripe</div>
+    <div class="item"><span class="dot"></span>Salary negotiation prep</div>
+    <div class="sec">Last week</div>
+    <div class="item"><span class="dot"></span>Portfolio site feedback</div>
+    <div class="item"><span class="dot"></span>LinkedIn headline rewrite</div>
+    <div class="user"><div class="av">SM</div><div><b style="font-size:13px">Sarah Mitchell</b><small>Pro plan · 42 credits</small></div></div>
+  </div>
+
+  <div class="main">
+    <div class="top"><h2>Senior frontend roles — remote</h2><span class="pill">14 matches</span><span class="pill" style="color:var(--green)">2 applications sent today</span></div>
+    <div class="msgs">
+      <div class="row ai"><div class="av2">j</div><div>
+        <div class="name">jobly</div>
+        <div class="bubble">Found 3 new remote senior frontend roles that fit your profile — React, TypeScript, 6+ years. Two stand out: Stripe matches at <b style="color:var(--green);font-weight:600">94%</b> and your resume already highlights the exact stack they list. Want me to tailor your resume for both and queue the applications?
+          <div class="cards">
+            <div class="card"><div><b>Senior Frontend Engineer</b><div class="sub">Stripe · Remote (US) · $165k–$190k</div></div><div class="match">94% match</div></div>
+            <div class="card"><div><b>Staff Frontend Engineer</b><div class="sub">Linear · Remote (US) · $170k–$205k</div></div><div class="match">89% match</div></div>
+            <div class="card"><div><b>Senior Web Engineer</b><div class="sub">Figma · Remote (US) · $155k–$180k</div></div><div class="match">85% match</div></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="row me"><div class="av2">S</div><div>
+        <div class="name" style="color:var(--faint)">You</div>
+        <div class="bubble">Yes — Stripe and Linear. Can you make sure the Stripe one mentions the design-system work I did at Vercel?</div>
+      </div></div>
+      <div class="row ai"><div class="av2">j</div><div>
+        <div class="name">jobly</div>
+        <div class="bubble">Done. I moved your design-system project to the top of the Stripe resume and rewrote the summary to lead with it — "Built and maintained a component library adopted by 40+ engineers." The Linear one stays focused on performance work instead.
+          <div class="code">stripe-resume-v2.pdf · 1 page · ATS-checked ✓ &nbsp;&nbsp; linear-resume-v2.pdf · 1 page · ATS-checked ✓</div>
+          Both are queued. I'll apply at 8:00 AM tomorrow when recruiters are most active.</div>
+      </div></div>
+    </div>
+    <div class="comp"><div class="box"><span class="ph">Ask jobly to find roles, tailor your resume, or check your queue…</span><button class="send">↑</button></div>
+    <div class="hint"><kbd>↵</kbd> send · <kbd>/</kbd> commands · uses 1 credit per tailored application</div></div>
+  </div>
+
+  <div class="rail">
+    <h3>This week</h3>
+    <div class="stat"><div class="n">7</div><div class="l">applications submitted</div></div>
+    <div class="stat"><div class="n">3</div><div class="l">recruiter replies</div><div class="bar"><i style="width:60%"></i></div></div>
+    <h3 style="margin-top:6px">Queue</h3>
+    <div class="ql">
+      <div class="qi"><span class="st ok">✓</span>Stripe · applied</div>
+      <div class="qi"><span class="st ok">✓</span>Linear · applied</div>
+      <div class="qi"><span class="st run">↻</span>Figma · tailoring resume</div>
+      <div class="qi"><span class="st wait">·</span>Notion · waiting on you</div>
+    </div>
+    <div style="margin-top:auto;background:var(--accent-soft);border:1px solid var(--border);border-radius:var(--r-md);padding:12px;font-size:12.5px;color:var(--muted)">
+      <b style="color:var(--text);font-size:13px">42 credits left</b><br>Applications use 1 credit each. <span style="color:var(--accent)">Refill →</span></div>
+  </div>
+</div>
+</body></html>
