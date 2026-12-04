@@ -11,7 +11,47 @@
     "test": "node --test \"test/*.test.js\" && vitest run",
     "test:node": "node --test \"test/*.test.js\"",
     "test:vitest": "vitest run",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-vite build && electron-builder --win",
+    "dist:dir": "electron-vite build && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.jobly.app",
+    "productName": "jobly",
+    "directories": {
+      "output": "dist",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/jobly.env",
+        "to": "jobly.env"
+      },
+      {
+        "from": "resources/jobly.env.example",
+        "to": "jobly.env.example"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false
+    }
   },
   "license": "MIT",
   "dependencies": {
@@ -30,6 +70,7 @@
     "@types/sql.js": "^1.4.9",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^33.2.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "jsdom": "^31.0.1",
     "typescript": "^5.7.2",
