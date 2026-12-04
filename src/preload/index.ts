@@ -20,6 +20,7 @@ const api = {
     return () => ipcRenderer.removeListener('jobs:results', listener);
   },
   getLatestJobs: () => ipcRenderer.invoke('jobs:latest'),
+  retryJobSearch: () => ipcRenderer.invoke('jobs:retry'),
   approveJob: (job: unknown) => ipcRenderer.invoke('jobs:approve', job),
   listApprovals: () => ipcRenderer.invoke('jobs:approvals'),
   unapproveJob: (jobId: string) => ipcRenderer.invoke('jobs:unapprove', jobId),

@@ -21,15 +21,17 @@ interface Props {
   open: boolean;
   jobs: Job[];
   busy: boolean;
+  searchError?: string | null;
   onClose: () => void;
   onApprove: (jobs: Job[]) => void;
+  onRetry?: () => void;
 }
 
 /**
  * Jobs review modal — Direction A ("Linear-clean") tokens:
  * near-black #08090a canvas, purple #6e79f4 accent, JetBrains Mono numbers.
  */
-export function JobsModal({ open, jobs, busy, onClose, onApprove }: Props): React.ReactElement | null {
+export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, onRetry }: Props): React.ReactElement | null {
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
@@ -60,7 +62,17 @@ export function JobsModal({ open, jobs, busy, onClose, onApprove }: Props): Reac
         </header>
         <div className="jobs-list">
           {busy && <div className="jobs-empty">Searching…</div>}
-          {!busy && jobs.length === 0 && (
+          {!busy && searchError && (
+            <div className="jobs-error" role="alert">
+              <div className="jobs-error-text">Job search failed: {searchError}</div>
+              {onRetry && (
+                <button className="jobs-retry" onClick={onRetry}>
+                  Try again
+                </button>
+              )}
+            </div>
+          )}
+          {!busy && !searchError && jobs.length === 0 && (
             <div className="jobs-empty">No jobs yet — ask me to find roles in chat.</div>
           )}
           {jobs.map((job) => (

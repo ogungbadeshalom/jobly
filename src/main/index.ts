@@ -25,6 +25,7 @@ let agent: ApplyAgent | null = null;
 let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
+let lastSearchKeywords: string[] | null = null;
 
 /** The locally parsed resume feeds both slice #3 IPC and slice #4 ranking. */
 function getParsedResumeLite(): ParsedResumeLite | null {
@@ -194,12 +195,18 @@ function registerIpc(): void {
     // 'jobs:results' event.
     if (isJobIntent(text)) {
       const keywords = deriveSearchKeywords(text, getParsedResumeLite());
+      lastSearchKeywords = keywords;
       // The jobpond:search handler was registered on ipcMain below; invoke it
       // directly through its stored handler so no renderer round-trip is needed.
+      // Errors must not look like zero results: pass the reason through so the
+      // renderer can show an error + retry instead of an empty modal.
       const result = searchJobPond({ keywords })
-        .catch(() => null)
+        .catch((err: unknown) => ({
+          error: err instanceof Error ? err.message : String(err)
+        }))
         .then((r) => {
-          lastJobs = r;
+          if ('jobs' in (r as { jobs?: unknown[] })) lastJobs = r as { jobs: unknown[] };
+          else lastJobs = null;
           if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
           return r;
         });
@@ -215,6 +222,31 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('jobs:latest', () => lastJobs);
+
+  // Retry a failed JobPond search with the same keywords; re-sends
+  // 'jobs:results' (success or a fresh error) to the requesting window.
+  ipcMain.handle('jobs:retry', (e) => {
+    if (!lastSearchKeywords) return { ok: false };
+    const keywords = lastSearchKeywords;
+    const result = searchJobPond({ keywords })
+      .then((r) => {
+        lastJobs = r;
+        return r;
+      })
+      .catch((err: unknown) => ({
+        error: err instanceof Error ? err.message : String(err)
+      }))
+      .then((r) => {
+        lastJobs = 'jobs' in (r as { jobs?: unknown[] })
+          ? (r as { jobs: unknown[] })
+          : null;
+        if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
+        return r;
+      });
+    void result;
+    return { ok: true };
+  });
+
 
   ipcMain.handle('jobs:approve', (_e, job) => {
     // security-2 (issue #25): the renderer is the less-trusted boundary —

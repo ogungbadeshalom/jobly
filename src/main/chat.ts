@@ -25,10 +25,19 @@ export async function handleChatSend(
   }));
 
   let assistantText = '';
-  await streamChat(llmMessages, (delta) => {
-    assistantText += delta;
-    handlers.onDelta(conversationId, delta);
-  });
+  try {
+    await streamChat(llmMessages, (delta) => {
+      assistantText += delta;
+      handlers.onDelta(conversationId, delta);
+    });
+  } catch (err) {
+    // Mid-stream failure: whatever was already streamed to the user must be
+    // persisted, otherwise a reload shows the question with no reply at all.
+    if (assistantText.length > 0) {
+      store.appendMessage(conversationId, 'assistant', assistantText);
+    }
+    throw err;
+  }
 
   const assistant = store.appendMessage(conversationId, 'assistant', assistantText);
   return { assistant, user };
