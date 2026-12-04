@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { deriveProfile, extractName, extractEmail, extractPhone } from '../src/main/resume-parse';
 import { deriveFirstLastName, mapField, FormField } from '../src/main/field-mapping';
 import { ApplyStore, canTransition } from '../src/main/apply-queue';
-import { visibleApplyBrowser } from '../src/main/config';
+import { visibleApplyBrowser, resolveApiKey } from '../src/main/config';
 
 /**
  * Polish round (retry after ENOSPC): contact extraction, resume copy to
@@ -180,5 +180,47 @@ describe('visibleApplyBrowser config', () => {
   it('can be flipped off with JOBLY_VISIBLE_APPLY_BROWSER=0', () => {
     expect(visibleApplyBrowser({ JOBLY_VISIBLE_APPLY_BROWSER: '0' })).toBe(false);
     expect(visibleApplyBrowser({ JOBLY_VISIBLE_APPLY_BROWSER: '1' })).toBe(true);
+  });
+});
+
+// ── 6. API key resolution (env then resources/jobly.env fallback) ──────
+
+describe('resolveApiKey', () => {
+  it('prefers the environment variable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-key-'));
+    try {
+      expect(resolveApiKey({ JOBLY_LLM_API_KEY: 'env-key' }, dir)).toBe('env-key');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to jobly.env in the given resources dir', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-key-'));
+    try {
+      writeFileSync(join(dir, 'jobly.env'), 'JOBLY_LLM_API_KEY=file-key\n');
+      expect(resolveApiKey({}, dir)).toBe('file-key');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores the placeholder value in jobly.env.example-style files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-key-'));
+    try {
+      writeFileSync(join(dir, 'jobly.env'), 'JOBLY_LLM_API_KEY=your-api-key-here\n');
+      expect(resolveApiKey({}, dir)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns undefined when neither env nor file has a key', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-key-'));
+    try {
+      expect(resolveApiKey({}, dir)).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -38,6 +38,36 @@ RAG knowledge bases, image/video generation, themes, and white-labeling — per 
 
 - [docs/architecture.md](docs/architecture.md) — module boundaries and the chat UI ↔ main process IPC contract.
 
+## Build installer (Windows)
+
+Prereq: `npm install` (installs electron-builder).
+
+1. Copy `resources/jobly.env.example` to `resources/jobly.env` and put the real key in it:
+
+   ```
+   JOBLY_LLM_API_KEY=<your key>
+   ```
+
+   This file is gitignored — it will never be committed. The packaged app reads it at launch (env var `JOBLY_LLM_API_KEY` still takes precedence if set).
+
+2. Build the unpacked app (fast, for verification):
+
+   ```
+   npm run dist:dir
+   ```
+
+   Output: `dist/win-unpacked/jobly.exe` — run this directly to test.
+
+3. Build the NSIS installer:
+
+   ```
+   npm run dist
+   ```
+
+   Output: `dist/jobly Setup 0.1.0.exe` (name follows `productName` + version).
+
+Both commands run `electron-vite build` first, then electron-builder. Config lives in `package.json` under the `build` key (appId `com.jobly.app`, x64, NSIS target).
+
 ## JobPond modes
 
 The job-search backend has two modes:
