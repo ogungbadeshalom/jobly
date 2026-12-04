@@ -1,0 +1,95 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+  --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076;
+  --accent:#6e79f4; --accent-soft:rgba(110,121,244,.14);
+  --green:#4cb782; --amber:#d8a03d;
+  --r-sm:6px; --r-md:10px; --r-lg:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;height:900px;background:rgba(4,5,6,.72);color:var(--text);
+  font-family:'Inter',sans-serif;font-size:14px;-webkit-font-smoothing:antialiased;overflow:hidden;
+  display:flex;align-items:center;justify-content:center}
+.modal{width:920px;max-height:820px;background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--r-lg);box-shadow:0 24px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden}
+.head{padding:20px 24px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start}
+.head h1{font-size:18px;font-weight:600;letter-spacing:-.01em}
+.head p{color:var(--muted);font-size:13px;margin-top:4px}
+.x{color:var(--faint);font-size:16px;cursor:pointer;background:none;border:none}
+.filters{display:flex;gap:8px;padding:14px 24px;border-bottom:1px solid var(--border)}
+.f{font-size:12px;padding:5px 12px;border-radius:20px;border:1px solid var(--border);background:var(--surface);color:var(--muted);cursor:pointer}
+.f.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.list{overflow:hidden}
+.job{display:flex;gap:16px;padding:16px 24px;border-bottom:1px solid var(--border);align-items:flex-start;cursor:pointer}
+.job:hover{background:var(--surface)}
+.job.sel{background:var(--surface2)}
+.cb{width:18px;height:18px;border-radius:5px;border:1px solid var(--border);flex-shrink:0;margin-top:2px;
+  display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff}
+.cb.on{background:var(--accent);border-color:var(--accent)}
+.logo{width:40px;height:40px;border-radius:var(--r-md);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0}
+.info{flex:1}
+.info b{font-size:14.5px;font-weight:600}
+.co{color:var(--muted);font-size:13px;margin-top:2px}
+.tags{display:flex;gap:6px;margin-top:8px}
+.tag{font-size:11px;color:var(--muted);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:2px 7px;font-family:'JetBrains Mono',monospace}
+.score{width:120px;text-align:right;flex-shrink:0}
+.score .pct{font-size:18px;font-weight:700;font-family:'JetBrains Mono',monospace}
+.score .sub{font-size:11px;color:var(--faint);margin-top:2px}
+.pill-g{color:var(--green)} .pill-a{color:var(--amber)}
+.foot{padding:14px 24px;display:flex;justify-content:space-between;align-items:center;background:var(--surface);border-top:1px solid var(--border)}
+.foot .n{font-size:13px;color:var(--muted)}
+.foot .n b{color:var(--text)}
+.btns{display:flex;gap:10px}
+.btn{border-radius:var(--r-sm);padding:8px 18px;font-size:13px;font-weight:500;cursor:pointer;border:1px solid var(--border);background:var(--surface2);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.cred{font-size:11.5px;color:var(--faint);margin-left:12px}
+</style></head><body>
+<div class="modal">
+  <div class="head">
+    <div><h1>Review matched jobs</h1><p>18 new matches from the last 24 hours. Approve the ones you want jobly to apply to.</p></div>
+    <button class="x">✕</button>
+  </div>
+  <div class="filters">
+    <div class="f on">All 18</div><div class="f">90%+ match</div><div class="f">Remote only</div><div class="f">$150k+</div>
+    <div style="margin-left:auto" class="f">Sort: Best match ▾</div>
+  </div>
+  <div class="list">
+    <div class="job sel">
+      <div class="cb on">✓</div><div class="logo" style="background:rgba(110,121,244,.14);color:#6e79f4">S</div>
+      <div class="info"><b>Senior Frontend Engineer</b><div class="co">Stripe · Remote (US) · $165k–$190k · Posted 6h ago</div>
+        <div class="tags"><span class="tag">React</span><span class="tag">TypeScript</span><span class="tag">Design systems</span><span class="tag">Next.js</span></div></div>
+      <div class="score"><div class="pct pill-g">94%</div><div class="sub">great fit</div></div>
+    </div>
+    <div class="job sel">
+      <div class="cb on">✓</div><div class="logo" style="background:rgba(76,183,130,.14);color:#4cb782">L</div>
+      <div class="info"><b>Staff Frontend Engineer</b><div class="co">Linear · Remote (US) · $170k–$205k · Posted 1d ago</div>
+        <div class="tags"><span class="tag">React</span><span class="tag">Performance</span><span class="tag">GraphQL</span></div></div>
+      <div class="score"><div class="pct pill-g">89%</div><div class="sub">great fit</div></div>
+    </div>
+    <div class="job">
+      <div class="cb on">✓</div><div class="logo" style="background:rgba(216,160,61,.14);color:#d8a03d">F</div>
+      <div class="info"><b>Senior Web Engineer</b><div class="co">Figma · Remote (US) · $155k–$180k · Posted 2d ago</div>
+        <div class="tags"><span class="tag">TypeScript</span><span class="tag">WebGL</span><span class="tag">CSS</span></div></div>
+      <div class="score"><div class="pct pill-g">85%</div><div class="sub">strong fit</div></div>
+    </div>
+    <div class="job">
+      <div class="cb"></div><div class="logo" style="background:rgba(156,160,166,.14);color:#9ca0a6">N</div>
+      <div class="info"><b>Frontend Engineer, Platform</b><div class="co">Notion · San Francisco (hybrid) · $140k–$170k · Posted 3d ago</div>
+        <div class="tags"><span class="tag">React</span><span class="tag">Node.js</span></div></div>
+      <div class="score"><div class="pct pill-a">78%</div><div class="sub">requires relocation</div></div>
+    </div>
+    <div class="job">
+      <div class="cb"></div><div class="logo" style="background:rgba(156,160,166,.14);color:#9ca0a6">V</div>
+      <div class="info"><b>Senior UI Engineer</b><div class="co">Vercel · Remote (Americas) · $150k–$180k · Posted 4d ago</div>
+        <div class="tags"><span class="tag">React</span><span class="tag">Next.js</span><span class="tag">Edge runtime</span></div></div>
+      <div class="score"><div class="pct pill-g">87%</div><div class="sub">strong fit</div></div>
+    </div>
+  </div>
+  <div class="foot">
+    <div class="n"><b>3 selected</b> · will use 3 credits <span class="cred">42 credits remaining</span></div>
+    <div class="btns"><button class="btn">Save for later</button><button class="btn primary">Approve &amp; queue applications</button></div>
+  </div>
+</div>
+</body></html>

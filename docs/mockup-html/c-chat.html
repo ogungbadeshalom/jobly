@@ -1,0 +1,133 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#fdf9f4; --surface:#ffffff; --cream:#f5eee4; --border:#eadfd2;
+  --text:#2d2a26; --muted:#8a8177; --faint:#b5aca0;
+  --accent:#e8643c; --accent-deep:#c74a26; --accent-soft:#fdeee8;
+  --green:#3f9d6e; --gold:#e5a13d;
+  --r-sm:8px; --r-md:14px; --r-lg:22px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;height:900px;background:var(--bg);color:var(--text);
+  font-family:'Nunito Sans',sans-serif;font-size:15px;-webkit-font-smoothing:antialiased;overflow:hidden}
+.app{display:grid;grid-template-columns:250px 1fr 300px;height:100vh}
+.side{background:var(--surface);border-right:1px solid var(--border);padding:18px 14px;display:flex;flex-direction:column}
+.logo{font-family:'Fraunces',serif;font-size:24px;font-weight:700;padding:4px 10px 4px;letter-spacing:-.01em}
+.logo span{color:var(--accent)}
+.tag{font-size:11px;color:var(--muted);padding:0 10px 16px;font-weight:600}
+.new{background:var(--accent);border:none;color:#fff;border-radius:var(--r-md);
+  padding:10px 14px;font-size:14px;font-weight:700;margin:0 4px 20px;cursor:pointer;font-family:'Nunito Sans',sans-serif}
+.sec{font-size:11px;font-weight:800;color:var(--faint);text-transform:uppercase;letter-spacing:.1em;padding:0 10px 8px}
+.item{padding:8px 10px;border-radius:var(--r-sm);color:#5c5449;font-size:14px;font-weight:600;cursor:pointer}
+.item.on{background:var(--accent-soft);color:var(--accent-deep)}
+.user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px 10px;border-top:1px solid var(--border)}
+.av{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#e8643c,#e5a13d);
+  display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#fff}
+.user small{color:var(--muted);font-size:12px;display:block;font-weight:600}
+
+.main{display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:10px;padding:16px 28px;border-bottom:1px solid var(--border);background:var(--surface)}
+.top h2{font-family:'Fraunces',serif;font-size:17px;font-weight:700}
+.chip{font-size:12px;font-weight:700;background:var(--cream);border-radius:20px;padding:4px 12px;color:#7a7060}
+.chip.g{background:#e9f5ee;color:var(--green)}
+.msgs{flex:1;overflow:hidden;padding:30px 70px;display:flex;flex-direction:column;gap:26px}
+.msg{max-width:700px}
+.greet{font-family:'Fraunces',serif;font-size:15px;color:var(--accent-deep);font-weight:700;margin-bottom:6px}
+.mine{margin-left:auto;width:fit-content;background:var(--cream);border-radius:18px 18px 4px 18px;padding:13px 18px;line-height:1.55;font-weight:600;color:#4a443c}
+.jmsg{display:flex;gap:12px}
+.jj{width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,#e8643c,#e5a13d);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0}
+.jmsg .txt{line-height:1.6}
+.jmsg .txt b{font-weight:800}
+.jobs{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.jcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:14px 18px;
+  display:flex;justify-content:space-between;align-items:center;box-shadow:0 1px 4px rgba(90,70,40,.06)}
+.jcard b{font-weight:800;font-size:14.5px}
+.jcard .sub{color:var(--muted);font-size:13px;font-weight:600;margin-top:2px}
+.fit{display:flex;align-items:center;gap:8px;font-weight:800;color:var(--green);font-size:13.5px}
+.badge{background:#e9f5ee;border-radius:20px;padding:3px 10px;font-size:12px}
+.actions{display:flex;gap:10px;margin-top:16px}
+.act{border-radius:var(--r-md);padding:9px 18px;font-size:13.5px;font-weight:800;cursor:pointer;border:1.5px solid var(--border);background:var(--surface);color:var(--text)}
+.act.p{background:var(--accent);border-color:var(--accent);color:#fff}
+.encourage{margin-top:14px;background:var(--accent-soft);border-radius:var(--r-md);padding:12px 16px;
+  font-size:13.5px;color:var(--accent-deep);font-weight:700}
+.comp{padding:14px 70px 22px}
+.box{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r-lg);padding:13px 18px;
+  display:flex;align-items:center;gap:12px;box-shadow:0 2px 10px rgba(90,70,40,.07)}
+.box .ph{color:var(--faint);flex:1;font-weight:600}
+.send{background:var(--accent);color:#fff;border:none;border-radius:12px;width:38px;height:38px;font-size:15px;cursor:pointer;font-weight:800}
+.hint{text-align:center;color:var(--faint);font-size:12px;margin-top:10px;font-weight:600}
+
+.rail{background:var(--surface);border-left:1px solid var(--border);padding:20px 16px;display:flex;flex-direction:column;gap:14px}
+.rail h3{font-size:12px;font-weight:800;color:var(--faint);text-transform:uppercase;letter-spacing:.1em}
+.hero{background:linear-gradient(135deg,#e8643c,#e5a13d);border-radius:var(--r-md);padding:16px;color:#fff}
+.hero .n{font-family:'Fraunces',serif;font-size:26px;font-weight:700}
+.hero .l{font-size:12.5px;font-weight:700;opacity:.9;margin-top:2px}
+.hero button{margin-top:10px;background:#fff;color:var(--accent-deep);border:none;border-radius:10px;padding:7px 14px;font-weight:800;font-size:12.5px;cursor:pointer;font-family:'Nunito Sans',sans-serif}
+.stat{background:var(--cream);border-radius:var(--r-md);padding:14px}
+.stat .n{font-size:22px;font-weight:800;color:var(--text)}
+.stat .l{font-size:12.5px;color:var(--muted);font-weight:700;margin-top:2px}
+.q{display:flex;flex-direction:column;gap:10px}
+.qi{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#5c5449}
+.qi .st{width:22px;height:22px;border-radius:50%;font-size:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ok{background:#e9f5ee;color:var(--green)}
+.run{background:var(--accent-soft);color:var(--accent-deep)}
+.wait{background:var(--cream);color:var(--faint)}
+</style></head><body>
+<div class="app">
+  <div class="side">
+    <div class="logo">jobly<span>.</span></div>
+    <div class="tag">Your career copilot</div>
+    <button class="new">＋ Start something new</button>
+    <div class="sec">Today</div>
+    <div class="item on">Senior frontend roles — remote</div>
+    <div class="sec">Yesterday</div>
+    <div class="item">Tailor resume for Stripe</div>
+    <div class="item">Interview prep — behavioral</div>
+    <div class="sec">Last week</div>
+    <div class="item">LinkedIn headline rewrite</div>
+    <div class="item">Portfolio feedback</div>
+    <div class="user"><div class="av">S</div><div><b style="font-size:14px">Sarah Mitchell</b><small>Pro plan</small></div></div>
+  </div>
+
+  <div class="main">
+    <div class="top"><h2>Senior frontend roles — remote</h2><span class="chip g">2 applied today</span><span class="chip">14 matches</span></div>
+    <div class="msgs">
+      <div class="msg">
+        <div class="greet">Good morning, Sarah ☀️</div>
+        <div class="mine">Morning! Any new remote frontend roles worth applying to?</div>
+      </div>
+      <div class="jmsg"><div class="jj">j</div><div class="txt">
+        Great news — I found <b>3 new roles</b> that really fit. Stripe is your strongest match yet: they want React and design-system experience, which is exactly what you built at Vercel. I've drafted tailored resumes for the top two — want to take a look before they go out?
+        <div class="jobs">
+          <div class="jcard"><div><b>Senior Frontend Engineer</b><div class="sub">Stripe · Remote (US) · $165k–$190k</div></div><div class="fit"><span class="badge">94%</span>excellent fit</div></div>
+          <div class="jcard"><div><b>Staff Frontend Engineer</b><div class="sub">Linear · Remote (US) · $170k–$205k</div></div><div class="fit"><span class="badge">89%</span>excellent fit</div></div>
+          <div class="jcard"><div><b>Senior Web Engineer</b><div class="sub">Figma · Remote (US) · $155k–$180k</div></div><div class="fit"><span class="badge">85%</span>strong fit</div></div>
+        </div>
+        <div class="actions"><button class="act p">Review &amp; approve →</button><button class="act">Show me the resumes</button></div>
+        <div class="encourage">💡 You've applied to 7 roles this week and heard back from 3 recruiters — that's well above average. Keep it up!</div>
+      </div></div>
+      <div class="jmsg"><div class="jj">j</div><div class="txt">
+        One more thing: the recruiter at Linear who viewed your profile last week is <b>Anna Kowalski</b> — I found she previously worked at Vercel. Might be a nice warm intro if you apply there.
+      </div></div>
+    </div>
+    <div class="comp"><div class="box"><span class="ph">Ask me anything — roles, resumes, interviews…</span><button class="send">↑</button></div>
+    <div class="hint">Each tailored application uses 1 credit · you have 42 left</div></div>
+  </div>
+
+  <div class="rail">
+    <div class="hero"><div class="n">42</div><div class="l">credits left on Pro</div><button>Refill credits</button></div>
+    <h3>Your momentum</h3>
+    <div class="stat"><div class="n">7</div><div class="l">applications this week</div></div>
+    <div class="stat"><div class="n">3</div><div class="l">recruiter replies 🎉</div></div>
+    <h3 style="margin-top:4px">Happening now</h3>
+    <div class="q">
+      <div class="qi"><span class="st ok">✓</span>Stripe · applied</div>
+      <div class="qi"><span class="st ok">✓</span>Linear · applied</div>
+      <div class="qi"><span class="st run">↻</span>Figma · tailoring resume</div>
+      <div class="qi"><span class="st wait">·</span>Notion · your call</div>
+    </div>
+  </div>
+</div>
+</body></html>

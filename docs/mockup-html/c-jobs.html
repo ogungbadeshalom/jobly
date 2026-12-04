@@ -1,0 +1,82 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#fdf9f4; --surface:#ffffff; --cream:#f5eee4; --border:#eadfd2;
+  --text:#2d2a26; --muted:#8a8177; --faint:#b5aca0;
+  --accent:#e8643c; --accent-deep:#c74a26; --accent-soft:#fdeee8;
+  --green:#3f9d6e;
+  --r-sm:8px; --r-md:14px; --r-lg:22px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;height:900px;background:rgba(90,70,45,.28);color:var(--text);
+  font-family:'Nunito Sans',sans-serif;font-size:15px;-webkit-font-smoothing:antialiased;overflow:hidden;
+  display:flex;align-items:center;justify-content:center}
+.modal{width:860px;max-height:810px;background:var(--bg);border-radius:var(--r-lg);
+  box-shadow:0 24px 70px rgba(90,60,30,.3);display:flex;flex-direction:column;overflow:hidden}
+.head{padding:26px 30px 6px}
+.head h1{font-family:'Fraunces',serif;font-size:22px;font-weight:700}
+.head p{color:var(--muted);font-size:14.5px;font-weight:600;margin-top:6px}
+.filters{display:flex;gap:8px;padding:18px 30px 14px;border-bottom:1px solid var(--border)}
+.f{font-size:13px;font-weight:700;padding:6px 15px;border-radius:20px;border:1.5px solid var(--border);background:var(--surface);color:var(--muted);cursor:pointer}
+.f.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-deep)}
+.list{overflow:hidden}
+.job{display:flex;gap:16px;padding:18px 30px;border-bottom:1px solid var(--border);align-items:flex-start;background:var(--surface)}
+.cb{width:22px;height:22px;border-radius:7px;border:2px solid #ddd3c6;flex-shrink:0;margin-top:2px;
+  display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;font-weight:800}
+.cb.on{background:var(--accent);border-color:var(--accent)}
+.info{flex:1}
+.info b{font-size:15.5px;font-weight:800}
+.co{color:var(--muted);font-size:13.5px;font-weight:600;margin-top:2px}
+.why{background:var(--accent-soft);border-radius:var(--r-sm);padding:8px 12px;font-size:13px;color:var(--accent-deep);font-weight:700;margin-top:8px;line-height:1.45}
+.fit{text-align:right;flex-shrink:0}
+.fit .n{font-size:20px;font-weight:800;color:var(--green)}
+.fit .l{font-size:12px;color:var(--faint);font-weight:700}
+.foot{padding:16px 30px;display:flex;justify-content:space-between;align-items:center;background:var(--cream)}
+.n{font-size:13.5px;color:var(--muted);font-weight:700}
+.n b{color:var(--text)}
+.btns{display:flex;gap:10px}
+.btn{border-radius:var(--r-md);padding:10px 20px;font-size:14px;font-weight:800;cursor:pointer;border:1.5px solid var(--border);background:var(--surface);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+</style></head><body>
+<div class="modal">
+  <div class="head">
+    <h1>Found some great matches, Sarah ✨</h1>
+    <p>18 new roles from the last 24 hours. Pick the ones you'd like me to apply to — I'll tailor your resume for each.</p>
+  </div>
+  <div class="filters">
+    <div class="f on">All 18</div><div class="f">Excellent fit</div><div class="f">Remote only</div><div class="f">$150k+</div>
+    <div style="margin-left:auto" class="f">Best match ▾</div>
+  </div>
+  <div class="list">
+    <div class="job">
+      <div class="cb on">✓</div>
+      <div class="info"><b>Senior Frontend Engineer</b><div class="co">Stripe · Remote (US) · $165k–$190k · 6h ago</div>
+      <div class="why">Why it fits: they list design-system experience — that's your Vercel work, front and center.</div></div>
+      <div class="fit"><div class="n">94%</div><div class="l">excellent fit</div></div>
+    </div>
+    <div class="job">
+      <div class="cb on">✓</div>
+      <div class="info"><b>Staff Frontend Engineer</b><div class="co">Linear · Remote (US) · $170k–$205k · 1d ago</div>
+      <div class="why">Why it fits: React performance focus matches your last two projects — and a former Vercel colleague works there.</div></div>
+      <div class="fit"><div class="n">89%</div><div class="l">excellent fit</div></div>
+    </div>
+    <div class="job">
+      <div class="cb on">✓</div>
+      <div class="info"><b>Senior Web Engineer</b><div class="co">Figma · Remote (US) · $155k–$180k · 2d ago</div>
+      <div class="why">Why it fits: your TypeScript depth is a match; brushing up on WebGL would strengthen the application.</div></div>
+      <div class="fit"><div class="n">85%</div><div class="l">strong fit</div></div>
+    </div>
+    <div class="job">
+      <div class="cb"></div>
+      <div class="info"><b>Frontend Engineer, Platform</b><div class="co">Notion · San Francisco (hybrid) · $140k–$170k · 3d ago</div>
+      <div class="why">Heads up: this one needs 3 days a week in the office — skipping it unless you say otherwise.</div></div>
+      <div class="fit"><div class="n">78%</div><div class="l">fair fit</div></div>
+    </div>
+  </div>
+  <div class="foot">
+    <div class="n"><b>3 selected</b> · uses 3 of your 42 credits</div>
+    <div class="btns"><button class="btn">Save for later</button><button class="btn primary">Approve &amp; apply for me</button></div>
+  </div>
+</div>
+</body></html>

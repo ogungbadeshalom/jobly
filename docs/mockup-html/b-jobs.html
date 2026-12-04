@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff; --surface:#f7f7f8; --border:#ececf1;
+  --text:#0d0d0d; --muted:#8e8ea0; --faint:#acacbd;
+  --accent:#10a37f; --accent-soft:rgba(16,163,127,.08);
+  --r-sm:8px; --r-md:12px; --r-lg:20px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1440px;height:900px;background:rgba(13,13,13,.35);color:var(--text);
+  font-family:'Source Sans 3',sans-serif;font-size:15px;-webkit-font-smoothing:antialiased;overflow:hidden;
+  display:flex;align-items:center;justify-content:center}
+.modal{width:760px;max-height:800px;background:#fff;border-radius:var(--r-lg);
+  box-shadow:0 24px 70px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden}
+.head{padding:24px 28px 4px}
+.head h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.head p{color:var(--muted);font-size:14px;margin-top:6px}
+.filters{display:flex;gap:8px;padding:16px 28px 14px;border-bottom:1px solid var(--border)}
+.f{font-size:13px;padding:6px 14px;border-radius:20px;border:1px solid var(--border);background:#fff;color:var(--muted);cursor:pointer}
+.f.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.list{overflow:hidden}
+.job{display:flex;gap:14px;padding:16px 28px;border-bottom:1px solid var(--border);align-items:flex-start}
+.cb{width:20px;height:20px;border-radius:50%;border:1.5px solid #d9d9e0;flex-shrink:0;margin-top:2px;
+  display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff}
+.cb.on{background:var(--accent);border-color:var(--accent)}
+.info{flex:1}
+.info b{font-size:15px;font-weight:700}
+.co{color:var(--muted);font-size:13.5px;margin-top:2px}
+.desc{color:#4a4a55;font-size:13.5px;margin-top:6px;line-height:1.5}
+.pct{color:var(--accent);font-weight:700;flex-shrink:0;font-size:15px;padding-top:2px}
+.foot{padding:16px 28px;display:flex;justify-content:space-between;align-items:center;background:var(--surface)}
+.n{font-size:13.5px;color:var(--muted)}
+.n b{color:var(--text)}
+.btns{display:flex;gap:10px;align-items:center}
+.btn{border-radius:20px;padding:9px 20px;font-size:14px;font-weight:600;cursor:pointer;border:1px solid var(--border);background:#fff;color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+</style></head><body>
+<div class="modal">
+  <div class="head">
+    <h1>Review your job matches</h1>
+    <p>18 new matches from the last 24 hours. Select the roles you'd like jobly to apply to.</p>
+  </div>
+  <div class="filters">
+    <div class="f on">All matches</div><div class="f">90%+ match</div><div class="f">Remote only</div><div class="f">$150k+</div>
+  </div>
+  <div class="list">
+    <div class="job">
+      <div class="cb on">✓</div>
+      <div class="info"><b>Senior Frontend Engineer</b><div class="co">Stripe · Remote (US) · $165k–$190k · 6h ago</div>
+      <div class="desc">Your React and design-system background aligns closely with what the team is looking for.</div></div>
+      <div class="pct">94%</div>
+    </div>
+    <div class="job">
+      <div class="cb on">✓</div>
+      <div class="info"><b>Staff Frontend Engineer</b><div class="co">Linear · Remote (US) · $170k–$205k · 1d ago</div>
+      <div class="desc">Strong overlap on React performance work — very similar to your Vercel projects.</div></div>
+      <div class="pct">89%</div>
+    </div>
+    <div class="job">
+      <div class="cb on">✓</div>
+      <div class="info"><b>Senior Web Engineer</b><div class="co">Figma · Remote (US) · $155k–$180k · 2d ago</div>
+      <div class="desc">Matches your TypeScript depth; some WebGL experience would help.</div></div>
+      <div class="pct">85%</div>
+    </div>
+    <div class="job">
+      <div class="cb"></div>
+      <div class="info"><b>Frontend Engineer, Platform</b><div class="co">Notion · San Francisco (hybrid) · $140k–$170k · 3d ago</div>
+      <div class="desc">Good fit on skills, but this role requires being in the office three days a week.</div></div>
+      <div class="pct">78%</div>
+    </div>
+  </div>
+  <div class="foot">
+    <div class="n"><b>3 selected</b> · 3 credits <span style="color:var(--faint)">· 42 remaining</span></div>
+    <div class="btns"><button class="btn">Save for later</button><button class="btn primary">Approve &amp; apply</button></div>
+  </div>
+</div>
+</body></html>
