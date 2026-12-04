@@ -1,4 +1,18 @@
 import { LLM_BASE_URL, LLM_MODEL, getApiKey } from './config';
+import { setDefaultAutoSelectFamily } from 'node:net';
+
+/**
+ * Happy Eyeballs (autoSelectFamily): on networks where IPv6 is routed into a
+ * black hole, node's default "try A first, then AAAA" leaves fetch hanging
+ * until timeout. Enabling autoSelectFamily makes the socket race both address
+ * families and use whichever connects first. Best-effort: older Node builds
+ * lack the API, so failures are swallowed.
+ */
+try {
+  setDefaultAutoSelectFamily(true);
+} catch {
+  // API unavailable on this Node — fall back to default connection behavior.
+}
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
