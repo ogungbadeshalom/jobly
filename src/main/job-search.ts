@@ -1,0 +1,76 @@
+/**
+ * Chat-side job search trigger.
+ *
+ * Detects job-seeking intent in a user chat message, derives search keywords
+ * from the message + parsed resume, and calls the existing jobpond:search
+ * pipeline. No resume content leaves the device — only whitelisted search
+ * parameters reach the network (see src/jobpond/client.js).
+ */
+
+const JOB_INTENT = /\b(find|search|look(ing)?\s+for|show|get|got|any|apply|need|want|help me)\b[^.?!]*\b(jobs?|roles?|positions?|openings?|vacanc(y|ies)|gigs?|work)\b/i;
+// also plain "find me software engineering roles" style without a verb:
+const JOB_INTENT2 = /\b(jobs?|roles?|positions?|openings?)\b/i;
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'you', 'your', 'our', 'are', 'will', 'that',
+  'this', 'from', 'have', 'has', 'was', 'not', 'but', 'all', 'who', 'any',
+  'a', 'an', 'in', 'on', 'at', 'to', 'of', 'me', 'my', 'i', 'we', 'us',
+  'find', 'search', 'show', 'get', 'looking', 'looking for', 'please', 'some',
+  'job', 'jobs', 'role', 'roles', 'position', 'positions', 'opening',
+  'openings', 'vacancy', 'vacancies', 'work', 'would', 'like', 'can', 'do',
+  'near', 'me', 'around', 'remote', 'hybrid', 'onsite', 'full', 'time',
+  'part', 'contract', 'help', 'want', 'need', 'apply', 'got', 'any'
+]);
+
+export interface ParsedResumeLite {
+  title?: string;
+  skills?: string[];
+  summary?: string;
+  text?: string;
+}
+
+/** True when the chat message looks like a request to find jobs. */
+export function isJobIntent(message: string): boolean {
+  if (typeof message !== 'string') return false;
+  return JOB_INTENT.test(message) || (JOB_INTENT2.test(message) && /\b(find|search|looking|show|any|got|get)\b/i.test(message));
+}
+
+/** Extract keyword phrases from the free-text part of the message. */
+export function messageKeywords(message: string): string[] {
+  const cleaned = (message || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9+#.\s-]/g, ' ');
+  const tokens = cleaned.split(/\s+/).filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+  // Prefer multi-word role phrases: "software engineering" beats "software".
+  const phrases: string[] = [];
+  for (let i = 0; i < tokens.length - 1; i++) {
+    const bigram = `${tokens[i]} ${tokens[i + 1]}`;
+    if (/\b(engineer|engineering|developer|design|designer|manager|analyst|analysts|marketing|data|science|scientist|support|sales|nurse|nursing|teacher|accountant|consultant)\b/.test(bigram)) {
+      phrases.push(bigram);
+    }
+  }
+  return [...new Set([...phrases, ...tokens])].slice(0, 8);
+}
+
+/**
+ * Derive JobPond search keywords from the chat message, backed by the parsed
+ * resume so searches stay relevant even when the message is vague.
+ */
+export function deriveSearchKeywords(message: string, resume: ParsedResumeLite | null): string[] {
+  const fromMessage = messageKeywords(message);
+  const fromResume: string[] = [];
+  if (resume) {
+    if (typeof resume.title === 'string' && resume.title.trim()) {
+      fromResume.push(resume.title.trim().toLowerCase());
+    }
+    if (Array.isArray(resume.skills)) {
+      // top few skills as keyword support, not noise
+      fromResume.push(...resume.skills.slice(0, 3).map((s) => String(s).toLowerCase()));
+    }
+  }
+  const merged: string[] = [];
+  for (const k of [...fromMessage, ...fromResume]) {
+    if (k && !merged.includes(k)) merged.push(k);
+  }
+  return merged.slice(0, 10);
+}
