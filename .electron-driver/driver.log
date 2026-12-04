@@ -1,0 +1,213 @@
+{"t":"2026-12-04T17:47:50.587Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:47:50.590Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:47:52.519Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\scratch\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:47:52.520Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:47:54.852Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:47:54.860Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:47:56.388Z","event":"call","tool":"screenshot","args":{"name":"00-initial"}}
+{"t":"2026-12-04T17:47:56.669Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:47:59.810Z","event":"call","tool":"console_logs","args":{"limit":30}}
+{"t":"2026-12-04T17:47:59.811Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:48:17.412Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:48:17.412Z","event":"stopping"}
+{"t":"2026-12-04T17:48:17.717Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:48:19.326Z","event":"call","tool":"start_app","args":{"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:48:19.328Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:48:19.329Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:48:21.121Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:48:21.122Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:48:22.661Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:48:22.686Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:48:24.247Z","event":"call","tool":"console_logs","args":{"limit":10}}
+{"t":"2026-12-04T17:48:24.247Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:48:25.837Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn { loaded: w.webContents.isLoading(), url: w.webContents.getURL(), preloadExists: require('fs').existsSync('out/preload/index.js') ? 'checked-relative' : undefined, cwd: process.cwd(), preloadPath: require('path').join(__dirname, '../preload/index.js') };"}}
+{"t":"2026-12-04T17:48:25.855Z","event":"error","tool":"eval_main","error":"electronApplication.evaluate: ReferenceError: require is not defined\n    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:4:89)\n    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:4:265)\n    at eval (eval at evaluate (:370:30), <anonymous>:8:24)\n    at UtilityScript.evaluate (<anonymous>:372:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)","code":"ERROR"}
+{"t":"2026-12-04T17:48:27.547Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn { url: w.webContents.getURL(), preload: w.webContents.preloadURL != null ? w.webContents.preloadURL : w.webContents.getPreloadScriptPath ? 'n/a' : 'n/a' };"}}
+{"t":"2026-12-04T17:48:27.560Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:48:29.203Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\n// Check if preload executed: does window.jobly exist in the renderer?\nreturn await w.webContents.executeJavaScript(\"typeof window.jobly !== 'undefined' ? Object.keys(window.jobly).slice(0,5) : 'undefined'\");"}}
+{"t":"2026-12-04T17:48:29.212Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:48:32.791Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:48:32.792Z","event":"stopping"}
+{"t":"2026-12-04T17:48:32.991Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:48:34.605Z","event":"call","tool":"start_app","args":{"args":["--enable-logging"],"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE","ELECTRON_ENABLE_LOGGING":"1"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:48:34.607Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:48:34.608Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:48:36.398Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:48:36.399Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:48:37.859Z","event":"call","tool":"console_logs","args":{"limit":15,"source":"main"}}
+{"t":"2026-12-04T17:48:37.860Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:48:39.441Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(\"JSON.stringify({jobly: typeof window.jobly})\");"}}
+{"t":"2026-12-04T17:48:39.455Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:48:48.265Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:48:48.266Z","event":"stopping"}
+{"t":"2026-12-04T17:48:48.503Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:48:50.075Z","event":"call","tool":"start_app","args":{"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:48:50.079Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:48:50.080Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:48:51.793Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:48:51.795Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:48:53.298Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(\"JSON.stringify({jobly: typeof window.jobly, keys: window.jobly ? Object.keys(window.jobly).length : 0})\");"}}
+{"t":"2026-12-04T17:48:53.312Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:48:54.626Z","event":"call","tool":"console_logs","args":{"limit":10,"source":"main","type":"stderr"}}
+{"t":"2026-12-04T17:48:54.627Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:48:55.953Z","event":"call","tool":"console_logs","args":{"limit":20}}
+{"t":"2026-12-04T17:48:55.953Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:49:00.374Z","event":"call","tool":"eval_main","args":{"js":"return { mainDir: electron.app.getAppPath(), exe: process.argv0 };"}}
+{"t":"2026-12-04T17:49:00.378Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:49:02.146Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\n// did preload even get attached? Check webPreferences via getWebPreferences if available, else list preload scripts\nconst prefs = w.webContents.getSession().getPreloadScripts ? w.webContents.getSession().getPreloadScripts() : null;\nreturn { preloadScripts: prefs ? prefs.map(p=>p.path ?? p) : 'api-unavailable' };"}}
+{"t":"2026-12-04T17:49:02.150Z","event":"error","tool":"eval_main","error":"electronApplication.evaluate: TypeError: w.webContents.getSession is not a function\n    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:5:29)\n    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:6:85)\n    at eval (eval at evaluate (:370:30), <anonymous>:8:24)\n    at UtilityScript.evaluate (<anonymous>:372:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)","code":"ERROR"}
+{"t":"2026-12-04T17:49:03.678Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn { error: (()=>{ try { return w.webContents.getLastWebPreferences ? JSON.stringify(w.webContents.getLastWebPreferences()) : 'n/a'; } catch(e){ return e.message; } })() };"}}
+{"t":"2026-12-04T17:49:03.681Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:49:07.313Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(\"JSON.stringify({j: typeof window.jobly, w: Object.keys(window).filter(k=>k.toLowerCase().includes('jobly')||k==='api')})\");"}}
+{"t":"2026-12-04T17:49:07.318Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:49:47.762Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:49:47.763Z","event":"stopping"}
+{"t":"2026-12-04T17:49:47.953Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:49:49.598Z","event":"call","tool":"start_app","args":{"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:49:49.600Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:49:49.601Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:49:51.193Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:49:51.193Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:49:52.829Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(\"JSON.stringify({j: typeof window.jobly})\");"}}
+{"t":"2026-12-04T17:49:52.839Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:49:54.862Z","event":"call","tool":"screenshot","args":{"name":"01-app-loaded"}}
+{"t":"2026-12-04T17:49:55.102Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:49:58.737Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:49:58.747Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:50:00.876Z","event":"call","tool":"click","args":{"ref":2}}
+{"t":"2026-12-04T17:50:00.931Z","event":"result","tool":"click","ok":true}
+{"t":"2026-12-04T17:50:02.732Z","event":"call","tool":"type","args":{"ref":6,"text":"hello"}}
+{"t":"2026-12-04T17:50:02.765Z","event":"result","tool":"type","ok":true}
+{"t":"2026-12-04T17:50:04.788Z","event":"call","tool":"click","args":{"ref":7}}
+{"t":"2026-12-04T17:50:05.009Z","event":"result","tool":"click","ok":true}
+{"t":"2026-12-04T17:50:20.342Z","event":"call","tool":"screenshot","args":{"name":"02-chat-stream"}}
+{"t":"2026-12-04T17:50:20.523Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:50:24.514Z","event":"call","tool":"eval_main","args":{"js":"// Invoke the resume-parse path directly with our test PDF, bypassing the native dialog\nconst { ipcMain } = electron;\nconst path = require('path');\nconst resumePath = 'C:\\\\Users\\\\NEW USER\\\\.codeden\\\\wt\\\\jobly-codeden\\\\62de832b\\\\scratch\\\\test-resume.pdf';\n// Find the 'resume:upload' handler and call its inner logic is not possible directly;\n// instead replicate what it does: parse + save via the same modules the app uses.\nreturn { handlers: ipcMain._invokeHandlers ? Object.keys(ipcMain._invokeHandlers).filter(k=>k.startsWith('resume')) : 'private-api-unavailable' };"}}
+{"t":"2026-12-04T17:50:24.519Z","event":"error","tool":"eval_main","error":"electronApplication.evaluate: ReferenceError: require is not defined\n    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:5:14)\n    at eval (eval at <anonymous> (eval at evaluate (:370:30)), <anonymous>:9:150)\n    at eval (eval at evaluate (:370:30), <anonymous>:8:24)\n    at UtilityScript.evaluate (<anonymous>:372:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)","code":"ERROR"}
+{"t":"2026-12-04T17:50:26.428Z","event":"call","tool":"eval_main","args":{"js":"// Native dialog blocks automation; instead mock dialog.showOpenDialog to return our test PDF, then invoke the real renderer flow via the click handler.\nconst dialog = electron.dialog;\nconst testPath = 'C:\\\\Users\\\\NEW USER\\\\.codeden\\\\wt\\\\jobly-codeden\\\\62de832b\\\\scratch\\\\test-resume.pdf';\ndialog.showOpenDialog = async () => ({ canceled: false, filePaths: [testPath] });\nreturn 'dialog mocked';"}}
+{"t":"2026-12-04T17:50:26.431Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:50:27.990Z","event":"call","tool":"click","args":{"ref":3}}
+{"t":"2026-12-04T17:50:28.059Z","event":"result","tool":"click","ok":true}
+{"t":"2026-12-04T17:50:29.957Z","event":"call","tool":"screenshot","args":{"name":"03-resume-uploaded"}}
+{"t":"2026-12-04T17:50:30.641Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:50:42.959Z","event":"call","tool":"screenshot","args":{"name":"04-resume-parsed"}}
+{"t":"2026-12-04T17:50:43.189Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:50:47.280Z","event":"call","tool":"type","args":{"ref":6,"text":"find me software engineering roles to apply for"}}
+{"t":"2026-12-04T17:50:47.309Z","event":"result","tool":"type","ok":true}
+{"t":"2026-12-04T17:50:49.785Z","event":"call","tool":"click","args":{"ref":7}}
+{"t":"2026-12-04T17:50:49.880Z","event":"result","tool":"click","ok":true}
+{"t":"2026-12-04T17:51:03.780Z","event":"call","tool":"screenshot","args":{"name":"05-jobs-modal"}}
+{"t":"2026-12-04T17:51:03.983Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:51:08.986Z","event":"call","tool":"console_logs","args":{"limit":20,"source":"main"}}
+{"t":"2026-12-04T17:51:08.987Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:51:16.877Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:51:16.878Z","event":"stopping"}
+{"t":"2026-12-04T17:51:17.146Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:51:20.112Z","event":"call","tool":"start_app","args":{"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE","JOBLY_JOBPOND_MOCK":"1"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:51:20.115Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:51:20.116Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:51:21.799Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:51:21.800Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:51:24.818Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:51:24.826Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:51:26.705Z","event":"call","tool":"click","args":{"ref":2}}
+{"t":"2026-12-04T17:51:26.792Z","event":"result","tool":"click","ok":true}
+{"t":"2026-12-04T17:51:28.367Z","event":"call","tool":"type","args":{"ref":7,"text":"find me software engineering roles to apply for"}}
+{"t":"2026-12-04T17:51:28.401Z","event":"result","tool":"type","ok":true}
+{"t":"2026-12-04T17:51:30.589Z","event":"call","tool":"click","args":{"ref":8}}
+{"t":"2026-12-04T17:51:30.743Z","event":"result","tool":"click","ok":true}
+{"t":"2026-12-04T17:51:42.943Z","event":"call","tool":"screenshot","args":{"name":"05-jobs-modal"}}
+{"t":"2026-12-04T17:51:43.130Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:51:47.147Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:51:47.156Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:51:49.205Z","event":"call","tool":"eval_main","args":{"js":"// The modal's checkboxes aren't in the a11y tree; click the first one via coordinates in the renderer.\nconst w = electron.BrowserWindow.getAllWindows()[0];\nconst { x, y } = w.getContentBounds();\n// checkbox of first job card at approx (430, 320) in the screenshot (viewport 1086x609 * dpr1.5 => CSS coords)\nreturn await w.webContents.executeJavaScript(`\n  const boxes = document.querySelectorAll('input[type=\"checkbox\"]');\n  if (boxes.length) { boxes[0].click(); 'clicked ' + boxes.length; } else 'none';\n`);"}}
+{"t":"2026-12-04T17:51:49.214Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:51:51.785Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(`\n  const btns = [...document.querySelectorAll('button')];\n  const b = btns.find(x => /approve selected/i.test(x.textContent));\n  if (b) { b.click(); 'approved'; } else 'no-btn';\n`);"}}
+{"t":"2026-12-04T17:51:51.795Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:12.860Z","event":"call","tool":"screenshot","args":{"name":"06-apply-review"}}
+{"t":"2026-12-04T17:52:13.093Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:52:18.467Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(`\n  JSON.stringify({\n    appsPanel: [...document.querySelectorAll('div,section')].map(e=>e.textContent).find(t=>t && t.includes('Applications') && t.length < 400)?.slice(0,300)\n  });\n`);"}}
+{"t":"2026-12-04T17:52:18.472Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:21.998Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(`\n  const t = document.body.innerText;\n  const i = t.indexOf('Applications');\n  JSON.stringify(t.slice(i, i + 250));\n`);"}}
+{"t":"2026-12-04T17:52:22.004Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:24.677Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(\"document.body.innerText.length + ' :: ' + document.body.innerText.slice(0, 120).replace(/\\\\n/g,' | ')\");"}}
+{"t":"2026-12-04T17:52:24.681Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:28.381Z","event":"call","tool":"screenshot","args":{"name":"06b-current-state"}}
+{"t":"2026-12-04T17:52:28.638Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:52:33.638Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\n// innerText empty via executeJavaScript is odd; try documentElement.textContent\nreturn await w.webContents.executeJavaScript(\"document.documentElement.textContent.length\");"}}
+{"t":"2026-12-04T17:52:33.645Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:35.886Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn { frames: w.webContents.frameTreeInMui ? 'n/a' : w.webContents.getAllWebContents ? 'n/a' : 'n/a', url: w.webContents.getURL(), len: (await w.webContents.executeJavaScript(\"document.childNodes.length\")) };"}}
+{"t":"2026-12-04T17:52:35.890Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:38.925Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nawait w.webContents.loadFile('C:\\\\Users\\\\NEW USER\\\\.codeden\\\\wt\\\\jobly-codeden\\\\62de832b\\\\out\\\\renderer\\\\index.html');\nreturn 'reloaded';"}}
+{"t":"2026-12-04T17:52:39.189Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:41.832Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:52:41.840Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:52:43.894Z","event":"call","tool":"eval_main","args":{"js":"// Read learned answers + apply queue straight from the app's IPC\nconst { ipcMain } = electron;\nreturn 'use-renderer';"}}
+{"t":"2026-12-04T17:52:43.898Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:45.815Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn await w.webContents.executeJavaScript(`\n  const api = window.jobly;\n  const out = {};\n  out.answers = await api.listLearnedAnswers();\n  out.queue = await api.getApplyQueue();\n  JSON.stringify(out);\n`);"}}
+{"t":"2026-12-04T17:52:45.821Z","event":"error","tool":"eval_main","error":"electronApplication.evaluate: Error: Script failed to execute, this normally means an error was thrown. Check the renderer console for the error.\n    at node:electron/js2c/renderer_init:2:16600\n    at IpcRendererInternal.<anonymous> (node:electron/js2c/renderer_init:2:10905)\n    at IpcRendererInternal.emit (node:events:518:28)\n    at Object.onMessage (node:electron/js2c/renderer_init:2:8918)","code":"ERROR"}
+{"t":"2026-12-04T17:52:47.596Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\ntry {\n  const answers = await w.webContents.executeJavaScript(\"window.jobly.listLearnedAnswers()\");\n  return { answers };\n} catch (e) { return { err: e.message }; }"}}
+{"t":"2026-12-04T17:52:47.601Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:49.420Z","event":"call","tool":"console_logs","args":{"limit":10,"type":"error"}}
+{"t":"2026-12-04T17:52:49.422Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:52:52.623Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\ntry {\n  const r = await w.webContents.executeJavaScript(\"window.jobly.invoke ? 'invoke' : (typeof window.jobly.listLearnedAnswers)\");\n  return { r };\n} catch (e) { return { err: e.message }; }"}}
+{"t":"2026-12-04T17:52:52.627Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:54.607Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\ntry {\n  const r = await w.webContents.executeJavaScript(\"1+1\");\n  return { r };\n} catch (e) { return { err: e.message }; }"}}
+{"t":"2026-12-04T17:52:54.610Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:56.631Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\ntry {\n  const r = await w.webContents.executeJavaScript(\"typeof window.jobly\");\n  return { r };\n} catch (e) { return { err: e.message }; }"}}
+{"t":"2026-12-04T17:52:56.639Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:52:59.215Z","event":"call","tool":"console_logs","args":{"limit":8}}
+{"t":"2026-12-04T17:52:59.215Z","event":"result","tool":"console_logs","ok":true}
+{"t":"2026-12-04T17:53:01.950Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nawait w.webContents.loadURL('file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html');\nawait new Promise(r => setTimeout(r, 1500));\nreturn await w.webContents.executeJavaScript(\"typeof window.jobly\");"}}
+{"t":"2026-12-04T17:53:03.562Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:11.452Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nreturn { url: w.webContents.getURL(), jobly: await w.webContents.executeJavaScript(\"typeof window.jobly\") };"}}
+{"t":"2026-12-04T17:53:11.456Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:19.827Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:53:19.828Z","event":"stopping"}
+{"t":"2026-12-04T17:53:20.288Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:53:22.587Z","event":"call","tool":"start_app","args":{"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE","JOBLY_JOBPOND_MOCK":"1"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:53:22.591Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:53:22.593Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:53:25.538Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:53:25.538Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:53:28.771Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nawait new Promise(r => setTimeout(r, 1500));\nreturn await w.webContents.executeJavaScript(\"typeof window.jobly\");"}}
+{"t":"2026-12-04T17:53:30.293Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:32.797Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nconst answersBefore = await w.webContents.executeJavaScript(\"window.jobly.listLearnedAnswers()\");\nreturn JSON.stringify(answersBefore);"}}
+{"t":"2026-12-04T17:53:32.802Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:34.789Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\n// Simulate answering an unmapped question, as the review-panel learn flow does\nconst save = await w.webContents.executeJavaScript(\"window.jobly.learnAnswer('How many years of experience do you have?', '4 years, mostly TypeScript and Node.js')\");\nconst answers = await w.webContents.executeJavaScript(\"window.jobly.listLearnedAnswers()\");\nreturn JSON.stringify({ save, answers });"}}
+{"t":"2026-12-04T17:53:34.811Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:36.735Z","event":"call","tool":"screenshot","args":{"name":"07-learned-answer"}}
+{"t":"2026-12-04T17:53:37.047Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:53:39.482Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:53:39.483Z","event":"stopping"}
+{"t":"2026-12-04T17:53:39.692Z","event":"result","tool":"stop_app","ok":true}
+{"t":"2026-12-04T17:53:41.901Z","event":"call","tool":"start_app","args":{"cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","env":{"JOBLY_JOBPOND_MOCK":"1","JOBLY_LLM_API_KEY":"hyi-E75Mo3yDrSRDrkOCBH-XJZYlzGBMboXduSmPQTlSSgE"},"main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js"}}
+{"t":"2026-12-04T17:53:41.904Z","event":"electron-binary-resolved","from":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","path":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:53:41.905Z","event":"launching","main":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\out\\main\\index.js","cwd":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b","electronBinary":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\node_modules\\electron\\dist\\electron.exe"}
+{"t":"2026-12-04T17:53:43.613Z","event":"ready","title":"Jobly","url":"file:///C:/Users/NEW%20USER/.codeden/wt/jobly-codeden/62de832b/out/renderer/index.html","viewport":{"width":1086,"height":609,"devicePixelRatio":1.5},"screenshotsDir":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\screenshots","logFile":"C:\\Users\\NEW USER\\.codeden\\wt\\jobly-codeden\\62de832b\\.electron-driver\\driver.log"}
+{"t":"2026-12-04T17:53:43.614Z","event":"result","tool":"start_app","ok":true}
+{"t":"2026-12-04T17:53:46.514Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nawait new Promise(r => setTimeout(r, 2000));\nreturn await w.webContents.executeJavaScript(`\n  JSON.stringify({\n    answers: await window.jobly.listLearnedAnswers(),\n    resume: await window.jobly.getResume(),\n    convos: await window.jobly.listConversations()\n  });\n`);"}}
+{"t":"2026-12-04T17:53:48.559Z","event":"error","tool":"eval_main","error":"electronApplication.evaluate: Error: Script failed to execute, this normally means an error was thrown. Check the renderer console for the error.\n    at node:electron/js2c/renderer_init:2:16600\n    at IpcRendererInternal.<anonymous> (node:electron/js2c/renderer_init:2:10905)\n    at IpcRendererInternal.emit (node:events:518:28)\n    at Object.onMessage (node:electron/js2c/renderer_init:2:8918)","code":"ERROR"}
+{"t":"2026-12-04T17:53:53.745Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nconst answers = await w.webContents.executeJavaScript(\"window.jobly.listLearnedAnswers()\");\nreturn JSON.stringify(answers);"}}
+{"t":"2026-12-04T17:53:53.757Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:56.545Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nconst resume = await w.webContents.executeJavaScript(\"window.jobly.getResume()\");\nreturn JSON.stringify(resume).slice(0, 400);"}}
+{"t":"2026-12-04T17:53:56.554Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:53:58.459Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nconst convos = await w.webContents.executeJavaScript(\"window.jobly.listConversations()\");\nreturn JSON.stringify(convos).slice(0, 500);"}}
+{"t":"2026-12-04T17:53:58.466Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:54:01.575Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\nconst loaded = await w.webContents.executeJavaScript(\"window.jobly.loadConversation(3)\");\nreturn JSON.stringify(loaded.messages.map(m => m.role + ': ' + String(m.content).slice(0,60)));"}}
+{"t":"2026-12-04T17:54:01.584Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:54:03.838Z","event":"call","tool":"screenshot","args":{"name":"08-restart-persistence"}}
+{"t":"2026-12-04T17:54:04.070Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:54:21.521Z","event":"call","tool":"snapshot","args":{}}
+{"t":"2026-12-04T17:54:21.535Z","event":"result","tool":"snapshot","ok":true}
+{"t":"2026-12-04T17:54:23.564Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\n// open conversation 3 (hello + jobs search) to capture chat UI\nawait w.webContents.executeJavaScript(\"window.jobly.loadConversation(3)\");\nawait new Promise(r => setTimeout(r, 800));\nreturn 'loaded';"}}
+{"t":"2026-12-04T17:54:24.378Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:54:26.706Z","event":"call","tool":"screenshot","args":{"name":"02-chat-stream"}}
+{"t":"2026-12-04T17:54:26.894Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:54:29.049Z","event":"call","tool":"eval_main","args":{"js":"const w = electron.BrowserWindow.getAllWindows()[0];\n// open the jobs modal by re-emitting latest jobs: click through renderer - simpler: call getLatestJobs and trigger renderer state via onJobResults is not possible; instead re-run search in a new chat\nconst conv = await w.webContents.executeJavaScript(\"window.jobly.createConversation('qa-replay')\");\nawait w.webContents.executeJavaScript(`window.jobly.sendMessage(${conv.id}, 'find me software engineering roles to apply for')`);\nawait new Promise(r => setTimeout(r, 6000));\nreturn 'done';"}}
+{"t":"2026-12-04T17:54:48.552Z","event":"result","tool":"eval_main","ok":true}
+{"t":"2026-12-04T17:54:50.325Z","event":"call","tool":"screenshot","args":{"name":"05-jobs-modal"}}
+{"t":"2026-12-04T17:54:50.511Z","event":"result","tool":"screenshot","ok":true}
+{"t":"2026-12-04T17:55:11.998Z","event":"call","tool":"stop_app","args":{}}
+{"t":"2026-12-04T17:55:11.999Z","event":"stopping"}
+{"t":"2026-12-04T17:55:12.249Z","event":"result","tool":"stop_app","ok":true}
