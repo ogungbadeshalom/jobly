@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { JoblyApi } from '../preload/index';
+import { JobsModal, Job } from './JobsModal';
 
 declare global {
   interface Window {
@@ -37,7 +38,14 @@ export default function App(): React.ReactElement {
   const [streaming, setStreaming] = useState(false);
   const [resume, setResume] = useState<ResumeProfileView | null>(null);
   const [resumeBusy, setResumeBusy] = useState(false);
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobsBusy, setJobsBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const refreshConversations = async () => {
+    setConversations(await window.jobly.listConversations());
+  };
 
   const refreshResume = async () => {
     setResume((await window.jobly.getResume()) as ResumeProfileView | null);
@@ -61,9 +69,22 @@ export default function App(): React.ReactElement {
     setResume(null);
   };
 
+  const approveJobs = async (selected: Job[]) => {
+    for (const job of selected) {
+      await window.jobly.approveJob(job);
+    }
+    setJobsOpen(false);
+  };
+
   useEffect(() => {
     refreshResume();
     refreshConversations();
+    const unsubJobs = window.jobly.onJobResults((results) => {
+      const r = results as { jobs?: Job[] } | null;
+      setJobs(r?.jobs ?? []);
+      setJobsBusy(false);
+      setJobsOpen(true);
+    });
     const unsub = window.jobly.onDelta((convId, delta) => {
       if (convId !== activeId) return;
       setMessages((prev) => {
@@ -76,6 +97,7 @@ export default function App(): React.ReactElement {
     });
     return () => {
       unsub();
+      unsubJobs();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -201,6 +223,13 @@ export default function App(): React.ReactElement {
           </button>
         </div>
       </main>
+      <JobsModal
+        open={jobsOpen}
+        jobs={jobs}
+        busy={jobsBusy}
+        onClose={() => setJobsOpen(false)}
+        onApprove={approveJobs}
+      />
     </div>
   );
 }
