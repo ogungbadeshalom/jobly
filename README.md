@@ -1,44 +1,65 @@
-# Jobly
+# jobly
 
-Windows-first desktop AI chat app for job applications. Vertical slice #1: Electron shell with streaming chat and SQLite persistence.
+jobly is a Windows-first desktop AI chat app for job applications. You chat ("find me software engineering roles to apply for"), the assistant sources real jobs from the project's JobPond service, shows them in a review modal, and — after you approve — an embedded Chrome automation agent applies for them on your own machine, using your own browser sessions.
 
-## What works now
+**Local-first privacy:** your resume, parsed profile, learned answers, and application history never leave your PC. The VPS serves only the job pool, credit/license checks, and app config — it never sees your personal data.
 
-- Streaming chat against a hard-coded OpenAI-compatible endpoint (`https://freeinference.org/v1`, model `glm-5.3-flash` — not user-configurable)
-- Chat history persisted locally in SQLite (`conversations` + `messages` tables in the user's userData dir); nothing leaves the machine except the chat itself
-- Conversation sidebar with auto-titled chats from the first user message
+## Target platform
 
-Out of scope for this slice (removed/absent by design): RAG knowledge bases, image/video generation, themes, white-labeling, job search, JobPond, automation agent.
+- **Windows only** (Electron desktop app). macOS/Linux ports come later.
+- No API keys, config, or terminal use required for end users.
 
-## API key handling
-
-The API key never lives in the repo. It is read from the `JOBLY_LLM_API_KEY` environment variable by the main process at runtime, injected at packaging time (e.g. set in the build/packaging environment, or an `.env` that is gitignored). Without it, sending a message fails with a clear error.
-
-## Dev
+## How it works (high level)
 
 ```
-npm install
-npm test          # vitest: SSE parser, SQLite store, chat handler
-npm run build     # electron-vite build -> out/
-npm start         # launch the built app (set JOBLY_LLM_API_KEY first)
-npm run dev       # dev server with hot reload
+Chat UI (renderer)
+   │  IPC
+   ▼
+Main process ──── JobPond client ──── JobPond (VPS, public ATS APIs)
+   │                                     (Greenhouse / Ashby / Lever)
+   ▼
+Jobs review modal  →  user approves
+   ▼
+Embedded Chrome automation agent  →  applies on the user's machine
 ```
 
-On Windows with npm's install-script allowlisting, approve binary packages once:
+1. **Chat UI** streams messages (fork of the faster-chat base (MIT) — chat streaming, SQLite persistence, memory).
+2. **Main process** handles job search via a JobPond HTTP client; fit-scoring runs client-side.
+3. **Jobs modal** lets the user review matches before anything is submitted.
+4. **Automation agent** (embedded Chrome) applies after approval, gradually earning autonomy — early runs pause for approval more often.
 
-```
-npm install-scripts approve electron
-npm install-scripts approve esbuild
-npm rebuild electron esbuild
-```
+The LLM backend is a hard-coded OpenAI-compatible endpoint — not user-configurable, by design.
 
-## Architecture
+## What was stripped from the faster-chat fork
 
-- `src/main/` — main process: `config.ts` (endpoint/model/key), `llm.ts` (SSE streaming), `db.ts` (SQLite via sql.js, WASM — see note below), `chat.ts` (orchestration), `index.ts` (window + IPC)
+RAG knowledge bases, image/video generation, themes, and white-labeling — per the vision, these are out of scope and removed from the base.
 
-**Persistence note:** the plan was better-sqlite3, but its native module hard-crashes Electron 33's runtime (even rebuilt against Electron's ABI). We use `sql.js` (SQLite compiled to WASM, zero native deps) instead: the db lives in memory and is flushed to `jobly.db` in the userData dir after every write, so persistence semantics are the same. Swap back to a native module later if a bundle-native option (e.g. `node:sqlite` once Electron ships Node ≥22) becomes available.
-- `src/preload/` — contextIsolation bridge (`window.jobly`)
-- `src/renderer/` — React chat UI
-- `tests/` — vitest suite
+## Documentation
 
-Renderer has no Node access (contextIsolation on, nodeIntegration off); all LLM and DB work happens in the main process over IPC (`chat:send`, `conversations:list/create/load`, `chat:delta` events for streaming tokens).
+- [docs/architecture.md](docs/architecture.md) — module boundaries and the chat UI ↔ main process IPC contract.
+
+## Out of scope
+
+- macOS/Linux support (Windows-first)
+- LinkedIn scraping or any platform that prohibits automation — job sources are public ATS APIs via JobPond only
+- Multi-user accounts / social features
+- RAG, image/video generation, themes, white-labeling
+- Storing resumes or answers on the VPS
+- Changing the LLM provider or making it user-configurable
+
+## Protected areas
+
+The following are **out of bounds for ordinary PRs** — changes here require explicit approval:
+
+- `**/auth/**`
+- `**/migrations/**`
+- `.github/workflows/**`
+- `LICENSE`
+- `payments/`, `licensing/`, pricing tiers and credit amounts
+- The LLM endpoint, model name, and API key handling (never in the repo — env/config only, injected at packaging)
+- VPS/JobPond deployment and server infrastructure
+- Anything that sends user PII off-device
+
+## Contributing
+
+Small, well-tested changes only. Every behaviour change ships with tests; CI must be green before merge, and the Electron app must build and launch on Windows before any feature PR merges. See [docs/architecture.md](docs/architecture.md) before starting feature work.

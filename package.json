@@ -1,35 +1,11 @@
 {
   "name": "jobly",
   "version": "0.1.0",
-  "description": "Jobly - desktop AI chat for job applications",
-  "main": "out/main/index.js",
-  "license": "MIT",
-  "type": "commonjs",
+  "private": true,
+  "description": "Windows-first desktop AI chat app for job applications",
+  "type": "module",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "test": "vitest run",
-    "start": "electron ."
+    "test": "node --test \"test/*.test.js\""
   },
-  "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "sql.js": "^1.17.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.10.0",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@types/sql.js": "^1.16.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.0",
-    "electron-vite": "^6.0.0",
-    "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
-  },
-  "allowScripts": {
-    "electron@33.4.11": true,
-    "esbuild@0.28.2": true,
-    "esbuild@0.21.5": true
-  }
+  "license": "MIT"
 }
