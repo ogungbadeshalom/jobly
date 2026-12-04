@@ -126,9 +126,58 @@ export interface AgentDeps {
   onStateChange: () => void;
 }
 
+/**
+ * Pure URL-match check for submit-after-navigation (issue #23, security-4):
+ * the agent window must still be on the job's URL when Submit is approved.
+ * Normalized so a trailing slash or identical lowercase scheme/host passes.
+ */
+export function agentWindowMatchesJob(windowUrl: string, jobUrl: string): boolean {
+  const norm = (u: string): string => {
+    try {
+      const parsed = new URL(u);
+      return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+    } catch {
+      return u.replace(/\/+$/, '');
+    }
+  };
+  return norm(windowUrl) === norm(jobUrl);
+}
+
 export class ApplyAgent {
   private deps: AgentDeps;
   private win: BrowserWindow | null = null;
+  /**
+   * Single-flight guard (issue #23, bugs-7): only one submit/processJob may
+   * be in flight at a time. Both are keyed on the same job pipeline — a
+   * second Submit click while one is resolving must not click the real form
+   * again, and a second processJob must not double-fill.
+   */
+  private inFlight: Promise<void> | null = null;
+
+  /**
+   * Run `task` under the single-flight guard. If another operation is in
+   * flight, the caller waits for it to settle and then refuses (no page
+   * interaction happens). The guard is set synchronously so two concurrent
+   * calls cannot both pass the check.
+   */
+  private singleFlight(task: () => Promise<void>): Promise<void> {
+    if (this.inFlight) {
+      const prior = this.inFlight;
+      return prior.then(() => {
+        throw new Error('another apply operation is already in flight');
+      });
+    }
+    const run = task().finally(() => {
+      if (this.inFlight === run) this.inFlight = null;
+    });
+    this.inFlight = run;
+    return run;
+  }
+
+  /** True while a submit/processJob is in flight (used by processNextQueued). */
+  isBusy(): boolean {
+    return this.inFlight !== null;
+  }
   /** Ids of main app windows the agent must never touch (set by the shell). */
   private mainWindowIds: number[] = [];
 
@@ -176,7 +225,11 @@ export class ApplyAgent {
   }
 
   /** Process one queued job end-to-end up to the review pause. */
-  async processJob(jobId: string): Promise<void> {
+  processJob(jobId: string): Promise<void> {
+    return this.singleFlight(() => this.doProcessJob(jobId));
+  }
+
+  private async doProcessJob(jobId: string): Promise<void> {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
     if (!row) throw new Error(`unknown application ${jobId}`);
@@ -246,13 +299,26 @@ export class ApplyAgent {
   }
 
   /** User approved — click submit. Called from the review panel approve button. */
-  async submit(jobId: string): Promise<void> {
+  submit(jobId: string): Promise<void> {
+    return this.singleFlight(() => this.doSubmit(jobId));
+  }
+
+  private async doSubmit(jobId: string): Promise<void> {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
     if (!row || row.state !== 'awaiting-review') {
       throw new Error(`job ${jobId} is not awaiting review`);
     }
     const win = await this.window();
+    // Submit-after-navigation guard (issue #23, security-4): the review
+    // snapshot was taken on the job's URL. If the window has since navigated
+    // (user intervention, redirect, reuse for the next job), do not click —
+    // whatever is on screen is not the form the user reviewed.
+    if (!agentWindowMatchesJob(win.webContents.getURL(), row.url)) {
+      applyStore.setState(jobId, 'failed', 'agent window navigated away — retry to reload the form');
+      this.deps.onStateChange();
+      throw new Error(`agent window is no longer on ${row.url} — refusing to submit`);
+    }
     const clicked = (await win.webContents.executeJavaScript(
       `(() => {
          const form = document.querySelector('form');
@@ -271,5 +337,17 @@ export class ApplyAgent {
     }
     applyStore.setState(jobId, 'submitted');
     this.deps.onStateChange();
+  }
+
+  /**
+   * Chain processing (issue #23, bugs-8): after a job reaches a stop state
+   * (awaiting-review, failed, submitted), pull the next queued job and
+   * process it. Called from the shell's onStateChange handler; no-ops if
+   * nothing is queued or the agent is busy.
+   */
+  processNextQueued(): void {
+    if (this.isBusy()) return;
+    const next = this.deps.applyStore.queued()[0];
+    if (next) void this.processJob(next.job_id).catch(() => {});
   }
 }

@@ -76,6 +76,12 @@ async function initStore(): Promise<void> {
   resumeStore = await ResumeStore.create(path.join(userData, 'resume.db'));
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
   applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
+  // Issue #23 (bugs-8): rows left 'filling'/'awaiting-review' by a previous
+  // run are swept to 'failed' so they become retryable instead of stuck.
+  const recovered = applyStore.recoverInterrupted();
+  if (recovered.length > 0) {
+    console.log(`apply queue: recovered ${recovered.length} interrupted application(s)`);
+  }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   agent = new ApplyAgent({
     applyStore,
@@ -91,6 +97,10 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
       }
+      // Issue #23 (bugs-8): chain to the next queued job once the current one
+      // reaches a stop state (awaiting-review / failed / submitted) — a batch
+      // of approvals no longer stalls after the first job.
+      agent!.processNextQueued();
     }
   });
   // QA blocker #4: mock mode is the default when no JobPond URL is configured,
@@ -224,21 +234,32 @@ function registerIpc(): void {
       });
     }
     const next = applyStore!.queued()[0];
-    if (next) void agent!.processJob(next.job_id);
+    if (next) void agent!.processJob(next.job_id).catch(() => {});
     return { ok: true, started: !!next };
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
 
-  ipcMain.handle('apply:submit', (_e, jobId: string) => {
-    return agent!.submit(jobId);
+  ipcMain.handle('apply:submit', async (_e, jobId: string) => {
+    // Issue #23 (bugs-7): a second submit while one is in flight is rejected
+    // by the single-flight guard without clicking the form again.
+    try {
+      await agent!.submit(jobId);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
   });
 
   // Retry a failed application: failed -> queued, then immediately process it.
-  ipcMain.handle('apply:retry', (_e, jobId: string) => {
-    const row = applyStore!.setState(jobId, 'queued');
-    void agent!.processJob(jobId);
-    return { ok: true, row };
+  ipcMain.handle('apply:retry', async (_e, jobId: string) => {
+    try {
+      const row = applyStore!.setState(jobId, 'queued');
+      await agent!.processJob(jobId);
+      return { ok: true, row };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
   });
 
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {

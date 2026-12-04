@@ -44,6 +44,9 @@ export default function App(): React.ReactElement {
   const [jobsBusy, setJobsBusy] = useState(false);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
+  // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
+  // Submit button so a second click cannot race the first.
+  const [submitting, setSubmitting] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   const refreshConversations = async () => {
@@ -88,9 +91,14 @@ export default function App(): React.ReactElement {
   };
 
   const submitApplication = async (jobId: string) => {
-    await window.jobly.submitApplication(jobId);
-    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
-    setApplyReview(null);
+    setSubmitting(true);
+    try {
+      await window.jobly.submitApplication(jobId);
+      setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+      setApplyReview(null);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const retryApplication = async (jobId: string) => {
@@ -270,6 +278,7 @@ export default function App(): React.ReactElement {
         review={applyReview}
         onStart={startApply}
         onSubmit={submitApplication}
+        submitting={submitting}
         onRetry={retryApplication}
         onLearn={learnAnswer}
       />
