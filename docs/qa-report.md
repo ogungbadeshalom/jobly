@@ -82,3 +82,47 @@ The chat, resume parsing, and mock job-search layers are genuinely working and l
 3. **Agent navigation hijacks the main window.** Repro: same as 2; on load failure the whole Jobly UI is replaced by the (error) target page. Expected: apply agent renders in its own embedded view; main UI unaffected.
 4. **Mock mode not enabled by default.** Repro: run without `JOBLY_JOBPOND_MOCK=1`, do a job search. Expected (per brief): fixture jobs. Actual: empty "No jobs yet" modal.
 5. **Setup: electron binary missing after npm install** (postinstall skipped by npm install-scripts policy) — `npm run dev` exits with "Electron failed to install correctly". Needs a documented/deterministic bootstrap path.
+
+---
+
+# Re-run (post-fix) — 2026-12-04
+
+**Build:** `main` @ 9a1a892 (PR #20 merged). Clean `npm install` + `npm run build` from a fresh worktree; no env flags set (`JOBLY_JOBPOND_URL`, `JOBLY_JOBPOND_MOCK`, `JOBLY_LLM_API_KEY` all unset/UNSET) unless noted.
+**Method:** full offline re-run; live app driven over CDP (`--remote-debugging-port=9222`) from scripts in `scratch/` (gitignored). Evidence screenshots in `docs/screenshots/`.
+
+## Clean-checkout verification
+
+| Step | Result |
+|------|--------|
+| `npm install` (clean, no node_modules) | PASS (see setup note below) |
+| `npm run build` | PASS — emits `out/main/index.js`, `out/preload/index.mjs` (ESM, matching the `.mjs` preload path fix), `out/renderer/` |
+| `npm test` | PASS — 99/99 vitest + 13/13 node:test, 0 failures |
+
+## Per-blocker results
+
+| # | Blocker (first-run) | Verdict | Live evidence |
+|---|---------------------|---------|---------------|
+| 1 | Preload ESM path → blank window | **PASS — fixed** | App launches from clean build with no flags; `window.jobly` bridge fully populated (20 methods) via CDP `Runtime.evaluate` |
+| 2 | Agent navigation hijacked main window | **PASS — fixed** | `apply:start` → agent opens its **own** window (`title: "Apply — Senior Software Engineer at Acme Corp"`, url `http://127.0.0.1:<mockport>/ats/mock-1`); Jobly main window stays on `index.html` and remains interactive throughout |
+| 3 | Mock ATS unroutable (`ats.example`) | **PASS — fixed** | Mock JobPond serves Greenhouse-style form at `http://127.0.0.1:<port>/ats/<id>` (default on, no flags); agent loaded the form and scraped all 7 fields |
+| 4 | Mock mode not default | **PASS — fixed** | With zero env flags, chat-intent job search returns fixture jobs (`mock-1`, `mock-2`) with loopback ATS URLs, ranked against resume (55% / 27% match) — `docs/screenshots/05-review-panel.png` |
+
+## End-to-end agent flow (offline, no env flags)
+
+Approve fixture job → `apply:start` → agent window loads loopback ATS form → scrapes 7 fields → maps from profile + learned answers → fills 6/7 (file input correctly excluded from DOM fill, path attached in review payload) → **state reaches `awaiting-review`** with review panel showing First Name / Last Name / Email / Phone / Location / experience answer / Resume path. Screenshot `docs/screenshots/04-final-main.png`. This is the full blocker-#2+#3+#4 chain proven live.
+
+Chat streaming itself was **not re-verified live**: `chat:send` correctly errors with `JOBLY_LLM_API_KEY is not set` when the key is absent — expected behavior, key-dependent, covered by unit tests (`tests/llm.test.ts`).
+
+## Setup caveat (unchanged, environment-level)
+
+`npm install` skips Electron's postinstall (npm install-scripts policy), so `node_modules/electron/dist` initially contains only a license file and any electron launch fails with "Electron failed to install correctly". Extracting the cached `electron-v33.4.11-win32-x64.zip` into `dist/` fixes it. Additionally, `extract-zip` silently stalled mid-extraction on this machine (Windows path handling); `Expand-Archive` on the cached zip worked. App-code unaffected, but first-run docs should mention `npm install-scripts approve electron` or a bootstrap script.
+
+## Findings during live re-run (new, minor)
+
+1. **`deriveProfile` extracts no contact fields** (`src/main/resume-parse.ts:122`): only title/skills/summary. The agent therefore depends entirely on the learned-answers store for name/email/phone; on a truly fresh profile every text field is unmapped and `mapForm`'s `unmapped.length > 0 && !fillOk` gate fails the job with "could not fill any fields". Works once any Q&A is learned, but the first-ever apply on a fresh install will fail. Suggest: extract email/phone/name from resume text (regexes already exist conceptually in `PROFILE_MATCHERS`), or treat "profile-only partial fill" as reviewable rather than failed.
+2. **Uploaded resume file is not copied to userData** (`src/main/index.ts:141`): `resumePath` points at `userData/<basename>` but nothing writes the file there, so the review payload's resume attachment path is dangling until the user's source file happens to exist. Suggest copying on upload.
+3. **Apply queue `ON CONFLICT DO NOTHING` + terminal `failed` state**: a failed job_id can never be re-enqueued (no reset path in UI or `apply:start`). Cosmetic for demos, annoying for retries.
+
+## Verdict — demoable?
+
+**Yes, for an offline demo.** All four first-run blockers are fixed and verified live end-to-end: clean checkout → build → launch → chat UI → offline fixture job search → approve → agent fills the loopback ATS form in its own window → awaiting-review with human-review panel. With `JOBLY_LLM_API_KEY` set, chat streaming comes from the real endpoint (verified in the first run; unchanged code path). Remaining issues (above) are polish, not launch blockers — the worst is that a brand-new profile with zero learned answers will fail its first apply with "could not fill any fields", which is visible-but-recoverable in a demo (teach one answer in the learning loop, retry).
