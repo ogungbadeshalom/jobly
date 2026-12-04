@@ -42,6 +42,8 @@ export default function App(): React.ReactElement {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
+  const [jobsError, setJobsError] = useState<string | null>(null);
+  const [resumeError, setResumeError] = useState<string | null>(null);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -56,12 +58,19 @@ export default function App(): React.ReactElement {
 
   const uploadResume = async () => {
     setResumeBusy(true);
+    setResumeError(null);
     try {
       const result = (await window.jobly.uploadResume()) as {
         ok: boolean;
+        error?: string;
         profile?: ResumeProfileView;
       };
       if (result?.ok && result.profile) setResume(result.profile);
+      else if (result?.error) setResumeError(result.error);
+    } catch (err) {
+      // Surface parse/copy failures — a corrupt PDF must not look like
+      // nothing happened.
+      setResumeError((err as Error).message || 'Resume upload failed');
     } finally {
       setResumeBusy(false);
     }
@@ -107,8 +116,14 @@ export default function App(): React.ReactElement {
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     const unsubJobs = window.jobly.onJobResults((results) => {
-      const r = results as { jobs?: Job[] } | null;
-      setJobs(r?.jobs ?? []);
+      const r = results as { jobs?: Job[]; error?: string } | null;
+      if (r?.error) {
+        setJobsError(r.error);
+        setJobs([]);
+      } else {
+        setJobsError(null);
+        setJobs(r?.jobs ?? []);
+      }
       setJobsBusy(false);
       setJobsOpen(true);
     });
@@ -212,6 +227,7 @@ export default function App(): React.ReactElement {
           ) : (
             <>
               <div className="resume-title">No resume yet</div>
+              {resumeError && <div className="resume-error" role="alert">{resumeError}</div>}
               <button className="resume-btn" onClick={uploadResume} disabled={resumeBusy}>
                 {resumeBusy ? 'Parsing…' : 'Upload resume (PDF / DOCX)'}
               </button>
@@ -262,8 +278,14 @@ export default function App(): React.ReactElement {
         open={jobsOpen}
         jobs={jobs}
         busy={jobsBusy}
+        searchError={jobsError}
         onClose={() => setJobsOpen(false)}
         onApprove={approveJobs}
+        onRetry={async () => {
+          setJobsBusy(true);
+          setJobsError(null);
+          await window.jobly.retryJobSearch();
+        }}
       />
       <ApplyPanel
         queue={applyQueue}
