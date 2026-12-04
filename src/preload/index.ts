@@ -27,6 +27,7 @@ const api = {
   startApply: () => ipcRenderer.invoke('apply:start'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
   submitApplication: (jobId: string) => ipcRenderer.invoke('apply:submit', jobId),
+  retryApplication: (jobId: string) => ipcRenderer.invoke('apply:retry', jobId),
   learnAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('apply:learn', question, answer),
   listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),

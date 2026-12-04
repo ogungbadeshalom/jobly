@@ -93,6 +93,11 @@ export default function App(): React.ReactElement {
     setApplyReview(null);
   };
 
+  const retryApplication = async (jobId: string) => {
+    await window.jobly.retryApplication(jobId);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   const learnAnswer = async (question: string, answer: string) => {
     await window.jobly.learnAnswer(question, answer);
   };
@@ -265,6 +270,7 @@ export default function App(): React.ReactElement {
         review={applyReview}
         onStart={startApply}
         onSubmit={submitApplication}
+        onRetry={retryApplication}
         onLearn={learnAnswer}
       />
     </div>

@@ -12,3 +12,15 @@ export function getApiKey(): string {
   }
   return key;
 }
+
+/**
+ * Whether the apply agent's BrowserWindow is shown while it fills an
+ * application. Visible by default so the user can watch (and intervene via
+ * the site's own CAPTCHAs/logins); set JOBLY_VISIBLE_APPLY_BROWSER=0 to hide.
+ */
+export const VISIBLE_APPLY_BROWSER_DEFAULT = true;
+
+export function visibleApplyBrowser(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.JOBLY_VISIBLE_APPLY_BROWSER === undefined) return VISIBLE_APPLY_BROWSER_DEFAULT;
+  return env.JOBLY_VISIBLE_APPLY_BROWSER !== '0';
+}

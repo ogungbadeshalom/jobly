@@ -56,10 +56,11 @@ describe('apply queue state machine', () => {
     expect(canTransition('awaiting-review', 'failed')).toBe(true);
   });
 
-  it('terminal states never transition again', () => {
+  it('terminal states never transition again (failed may retry to queued)', () => {
     expect(canTransition('submitted', 'queued')).toBe(false);
     expect(canTransition('submitted', 'failed')).toBe(false);
-    expect(canTransition('failed', 'queued')).toBe(false);
+    // retry path (polish round): failed -> queued is now legal
+    expect(canTransition('failed', 'queued')).toBe(true);
     expect(canTransition('failed', 'filling')).toBe(false);
   });
 });

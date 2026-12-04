@@ -1,4 +1,6 @@
-import { BrowserWindow } from 'electron';
+// Type-only: BrowserWindow is never constructed here at module-load time in
+// tests; keeps this module importable without the electron binary present.
+import type { BrowserWindow } from 'electron';
 import {
   FormField,
   ProfileData,
@@ -6,6 +8,7 @@ import {
   greenhouseLabel
 } from './field-mapping';
 import { ApplyStore, ReviewPayload } from './apply-queue';
+import { visibleApplyBrowser } from './config';
 
 /**
  * Apply-er v1 agent (issue #17): uses Electron's own Chromium — a hidden
@@ -35,9 +38,8 @@ export function assertAgentWindowIsolated(
       `apply agent attempted to use window ${win.id} which is a main app window — refusing`
     );
   }
-  if (typeof win.isVisible === 'function' && win.isVisible()) {
-    throw new Error('apply agent window must be hidden (show: false)');
-  }
+  // Visible is fine (the user may watch the filling); the invariant this
+  // guard protects is only "never a main app window".
 }
 
 /** Script executed in the page via executeJavaScript to enumerate form fields. */
@@ -142,9 +144,13 @@ export class ApplyAgent {
   private async window(): Promise<BrowserWindow> {
     if (this.win && !this.win.isDestroyed()) return this.win;
     this.win = new BrowserWindow({
-      show: false,
+      // Visible by default (config flag) so the user can watch the filling and
+      // intervene on CAPTCHAs/logins; the isolation guard still guarantees the
+      // agent never touches the main window.
+      show: visibleApplyBrowser(),
       width: 1100,
-      height: 900,
+      height: 800,
+      title: 'jobly — applying',
       webPreferences: {
         // persistent partition — logins/cookies survive restarts (scope item 2)
         partition: APPLY_PARTITION,
@@ -155,6 +161,13 @@ export class ApplyAgent {
     });
     assertAgentWindowIsolated(this.win, this.mainWindowIds);
     return this.win;
+  }
+
+  /** Set the agent window title for the job currently being filled. */
+  private setWindowTitle(company: string): void {
+    if (this.win && !this.win.isDestroyed()) {
+      this.win.setTitle(`jobly — applying at ${company}`);
+    }
   }
 
   async close(): Promise<void> {
@@ -172,6 +185,7 @@ export class ApplyAgent {
       this.deps.onStateChange();
 
       const win = await this.window();
+      this.setWindowTitle(row.company);
       await win.loadURL(row.url);
 
       const scrape = (await win.webContents.executeJavaScript(SCRAPE_SCRIPT, true)) as

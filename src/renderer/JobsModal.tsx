@@ -26,9 +26,8 @@ interface Props {
 }
 
 /**
- * Jobs review modal — Direction C ("Warm copilot") tokens:
- * cream #fdf9f4 canvas, ember #e8643c accent, Fraunces headlines,
- * Nunito Sans body, radii 8/14/22.
+ * Jobs review modal — Direction A ("Linear-clean") tokens:
+ * near-black #08090a canvas, purple #6e79f4 accent, JetBrains Mono numbers.
  */
 export function JobsModal({ open, jobs, busy, onClose, onApprove }: Props): React.ReactElement | null {
   const [selected, setSelected] = useState<Set<string>>(new Set());

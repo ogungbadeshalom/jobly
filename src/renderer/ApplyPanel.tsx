@@ -28,6 +28,7 @@ interface Props {
   review: ReviewPayloadView | null;
   onStart: () => void;
   onSubmit: (jobId: string) => void;
+  onRetry: (jobId: string) => void;
   onLearn: (question: string, answer: string) => void;
 }
 
@@ -40,10 +41,10 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
 };
 
 /**
- * Application progress + review-before-submit panel (slice #5, warm-copilot
- * tokens matching JobsModal: cream #fdf9f4, ember #e8643c, Fraunces/Nunito).
+ * Application progress + review-before-submit panel (slice #5, Linear-clean
+ * tokens matching JobsModal: #08090a canvas, #6e79f4 accent, mono numbers).
  */
-export function ApplyPanel({ queue, review, onStart, onSubmit, onLearn }: Props): React.ReactElement | null {
+export function ApplyPanel({ queue, review, onStart, onSubmit, onRetry, onLearn }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -71,6 +72,15 @@ export function ApplyPanel({ queue, review, onStart, onSubmit, onLearn }: Props)
               {STATE_LABEL[row.state]}
               {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
             </span>
+            {row.state === 'failed' && (
+              <button
+                className="apply-retry"
+                onClick={() => onRetry(row.job_id)}
+                title="Retry this application"
+              >
+                Retry
+              </button>
+            )}
           </li>
         ))}
       </ul>

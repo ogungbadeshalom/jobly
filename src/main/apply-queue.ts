@@ -19,13 +19,15 @@ export const QUEUE_STATES: QueueState[] = [
 /**
  * Allowed transitions. `submitted` only ever happens from `awaiting-review` —
  * the core safety property: nothing is submitted without user review.
+ * `failed -> queued` is the retry path (user hits Retry on a failed item);
+ * `submitted` is terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   queued: ['filling', 'failed'],
   filling: ['awaiting-review', 'failed'],
   'awaiting-review': ['submitted', 'failed'],
   submitted: [],
-  failed: []
+  failed: ['queued']
 };
 
 export function canTransition(from: QueueState, to: QueueState): boolean {
