@@ -146,9 +146,9 @@ async function initStore(): Promise<void> {
       }
     }
   });
-  // QA blocker #4: mock mode is the default when no JobPond URL is configured,
-  // so a fresh install works offline. Explicit JOBLY_JOBPOND_MOCK=0 opts out
-  // (e.g. when JOBLY_JOBPOND_URL will be injected later at runtime).
+  // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
+  // no env vars at all the fresh-install default is the production VPS via
+  // resolveJobPondUrl — never overwrite JOBLY_JOBPOND_URL outside mock mode.
   if (shouldUseMockJobPond(process.env)) {
     mockPond = await startMockJobPond();
     process.env.JOBLY_JOBPOND_URL = mockPond.url;
