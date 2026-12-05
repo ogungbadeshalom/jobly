@@ -1,8 +1,11 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
+import { buildLlmMessages } from './system-prompt';
 
 export interface ChatStreamHandlers {
   onDelta: (conversationId: number, delta: string) => void;
+  /** Emitted for pipeline progress ("Searching job feeds…") to show in chat. */
+  onStatus?: (conversationId: number, text: string) => void;
 }
 
 /**
@@ -19,10 +22,11 @@ export async function handleChatSend(
   store.maybeAutoTitle(conversationId, userText);
 
   const history = store.loadMessages(conversationId);
-  const llmMessages: ChatMessage[] = history.map((m) => ({
-    role: m.role,
-    content: m.content
-  }));
+  // System prompt is prepended here (not persisted) so the model always knows
+  // it has tools — see system-prompt.ts.
+  const llmMessages: ChatMessage[] = buildLlmMessages(
+    history.map((m) => ({ role: m.role, content: m.content }))
+  );
 
   let assistantText = '';
   try {

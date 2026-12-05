@@ -23,6 +23,7 @@ const baseApi: Api = {
   onApplyQueue: () => () => {},
   onApplyReview: () => () => {},
   onDelta: () => () => {},
+  onChatStatus: () => () => {},
   getApplyQueue: () => Promise.resolve([]),
   approveJob: () => Promise.resolve({ ok: true }),
   startApply: () => Promise.resolve({ ok: true, started: false }),

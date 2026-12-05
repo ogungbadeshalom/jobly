@@ -11,6 +11,11 @@ const api = {
     ipcRenderer.on('chat:delta', listener);
     return () => ipcRenderer.removeListener('chat:delta', listener);
   },
+  onChatStatus: (cb: (text: string) => void) => {
+    const listener = (_e: unknown, text: string) => cb(text);
+    ipcRenderer.on('chat:status', listener);
+    return () => ipcRenderer.removeListener('chat:status', listener);
+  },
   uploadResume: () => ipcRenderer.invoke('resume:upload'),
   getResume: () => ipcRenderer.invoke('resume:get'),
   clearResume: () => ipcRenderer.invoke('resume:clear'),

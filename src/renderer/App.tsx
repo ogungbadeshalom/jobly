@@ -43,6 +43,9 @@ export default function App(): React.ReactElement {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
+  // v2 item 2: pipeline narration ("Searching job feeds…") shown inline in the
+  // chat before the modal opens.
+  const [statusLines, setStatusLines] = useState<string[]>([]);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
@@ -125,6 +128,8 @@ export default function App(): React.ReactElement {
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as { jobs?: Job[]; error?: string } | null;
+      // Modal opens only AFTER the status lines have narrated the work.
+      setStatusLines([]);
       if (r?.error) {
         setJobsError(r.error);
         setJobs([]);
@@ -151,11 +156,15 @@ export default function App(): React.ReactElement {
         return [...prev, { role: 'assistant', content: delta }];
       });
     });
+    const unsubStatus = window.jobly.onChatStatus((text) => {
+      setStatusLines((prev) => [...prev, text]);
+    });
     return () => {
       unsub();
       unsubJobs();
       unsubQueue();
       unsubReview();
+      unsubStatus();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -262,6 +271,11 @@ export default function App(): React.ReactElement {
           {messages.map((m, i) => (
             <div key={i} className={`msg ${m.role}`}>
               <div className="bubble">{m.content}</div>
+            </div>
+          ))}
+          {statusLines.map((s, i) => (
+            <div key={`status-${i}`} className="msg status-line" role="status">
+              <div className="bubble">{s}</div>
             </div>
           ))}
         </div>

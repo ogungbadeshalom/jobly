@@ -78,6 +78,10 @@ body {
 }
 .empty { margin: auto; color: var(--faint); }
 .msg { display: flex; }
+.msg.status-line .bubble {
+  color: var(--muted); font-size: 12px; font-style: italic;
+  background: transparent; border: 1px dashed var(--border);
+}
 .msg.user { justify-content: flex-end; }
 .msg.assistant { justify-content: flex-start; }
 .bubble {
@@ -105,11 +109,21 @@ body {
 .jobs-overlay {
   position: fixed; inset: 0; background: rgba(8, 9, 10, 0.7);
   display: flex; align-items: center; justify-content: center; z-index: 100;
+  animation: jobs-overlay-in 160ms ease-out;
+}
+@keyframes jobs-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .jobs-modal {
   width: 640px; max-height: 80vh; display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  animation: jobs-modal-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes jobs-modal-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .jobs-header {
   display: flex; align-items: center; justify-content: space-between;

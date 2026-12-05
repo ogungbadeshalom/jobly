@@ -12,6 +12,8 @@ import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
+import { detectJobIntent } from './intent-router';
+import { applyStatusFor } from './apply-status';
 import { installMainWindowNavGuards } from './window-guards';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
@@ -92,6 +94,10 @@ async function initStore(): Promise<void> {
     console.log(`apply queue: swept ${swept.length} stale loopback application(s)`);
   }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
+  /** v2 item 2: apply progress narrated into the chat as status lines. */
+  const applyStatusText = (jobId: string, state: string): string | null =>
+    applyStatusFor(applyStore?.getByJobId(jobId), state);
+
   agent = new ApplyAgent({
     applyStore,
     getProfile: getProfileData,
@@ -102,14 +108,23 @@ async function initStore(): Promise<void> {
         if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
       }
     },
-    onStateChange: () => {
+    onStateChange: (jobId, state) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        if (!win.isDestroyed()) {
+          win.webContents.send('apply:queue', applyStore!.list());
+          const status = applyStatusText(jobId, state);
+          if (status) win.webContents.send('chat:status', status);
+        }
       }
       // Issue #23 (bugs-8): chain to the next queued job once the current one
       // reaches a stop state (awaiting-review / failed / submitted) — a batch
       // of approvals no longer stalls after the first job.
       agent!.processNextQueued();
+    },
+    onStatus: (text) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('chat:status', text);
+      }
     }
   });
   // QA blocker #4: mock mode is the default when no JobPond URL is configured,
@@ -207,18 +222,39 @@ function registerIpc(): void {
     getParsedResume: () => getParsedResumeLite()
   });
 
+  /** Broadcast a chat status line ("Searching job feeds…") to the renderer. */
+  const sendChatStatus = (sender: Electron.WebContents, text: string): void => {
+    if (!sender.isDestroyed()) sender.send('chat:status', text);
+  };
+
   ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
-    // Slice #4: when the user asks for jobs, derive keywords and search
-    // JobPond; the renderer shows the results in the review modal via the
-    // 'jobs:results' event.
-    if (isJobIntent(text)) {
+    // Slice #4 + v2 item 1: when the user asks for jobs, derive keywords and
+    // search JobPond; status lines stream into the chat BEFORE the modal opens
+    // so the work is visible. The renderer shows results via 'jobs:results'.
+    if (detectJobIntent(text) !== null || isJobIntent(text)) {
       const keywords = deriveSearchKeywords(text, getParsedResumeLite());
       lastSearchKeywords = keywords;
+      sendChatStatus(e.sender, 'Searching job feeds…');
+      const resume = getParsedResumeLite();
       // The jobpond:search handler was registered on ipcMain below; invoke it
       // directly through its stored handler so no renderer round-trip is needed.
       // Errors must not look like zero results: pass the reason through so the
       // renderer can show an error + retry instead of an empty modal.
       const result = searchJobPond({ keywords })
+        .then((r) => {
+          const jobs = (r as { jobs: Array<{ title?: string; fit?: { score?: number } }> }).jobs;
+          if (resume && Array.isArray(jobs) && jobs.length > 0) {
+            sendChatStatus(e.sender, `Scoring ${jobs.length} jobs against your resume…`);
+            const best = jobs.find((j) => j.fit && typeof j.fit.score === 'number');
+            if (best) {
+              sendChatStatus(
+                e.sender,
+                `Top match: ${best.title ?? 'untitled role'} — ${best.fit!.score}%`
+              );
+            }
+          }
+          return r;
+        })
         .catch((err: unknown) => ({
           error: err instanceof Error ? err.message : String(err)
         }))
@@ -235,7 +271,8 @@ function registerIpc(): void {
         if (!e.sender.isDestroyed()) {
           e.sender.send('chat:delta', convId, delta);
         }
-      }
+      },
+      onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText)
     });
   });
 

@@ -1,0 +1,45 @@
+/**
+ * Deterministic intent routing (v2 item 1, step 3): runs BEFORE the LLM call.
+ * When the message clearly asks for job search / apply, the pipeline
+ * (jobpond search → fit-score → jobs:results) fires directly and the LLM only
+ * narrates; otherwise normal chat.
+ */
+
+export type JobIntent = 'search' | 'apply' | 'match' | null;
+
+// Strong verb+object patterns — a match here is high confidence.
+const SEARCH_PATTERNS: RegExp[] = [
+  /\bfind\b[^.?!]*\b(jobs?|roles?|positions?|openings?|vacanc(y|ies)|gigs?|work)\b/i,
+  /\b(search|look(ing)?|show|got|get|any|need|want|help)\b[^.?!]*\b(jobs?|roles?|positions?|openings?|vacanc(y|ies)|gigs?)\b/i,
+  /\b(jobs?|roles?|positions?|openings?|vacanc(y|ies))\b[^.?!]*\b(for me|near me|available|to apply)\b/i,
+  /\b(who'?s|what companies are|who is)\b[^.?!]*\bhiring\b/i,
+  /\bhiring\b/i,
+  /\bopenings?\b/i,
+  /\bjobs?\s+match(ing)?\b/i
+];
+
+// "apply to jobs for me" / "apply for me" — the apply pipeline.
+const APPLY_PATTERNS: RegExp[] = [
+  /\bapply\b[^.?!]*\b(jobs?|positions?|roles?|for me)\b/i,
+  /\b(jobs?|applications?)\b[^.?!]*\bapply\b/i,
+  /\bfill\b[^.?!]*\bapplication/i
+];
+
+// "jobs matching my resume" — search + score emphasis.
+const MATCH_PATTERNS: RegExp[] = [
+  /\b(jobs?|roles?|positions?)\b[^.?!]*\bmatch(ing|es)?\b[^.?!]*\bresume|cv|profile\b/i,
+  /\bmatch(ed|ing)?\b[^.?!]*\b(my|the)\b[^.?!]*\b(resume|cv|profile)\b/i
+];
+
+/**
+ * Pure intent detector. Returns the routed pipeline ('search' | 'apply' |
+ * 'match') or null for normal chat. Order matters: apply/match are more
+ * specific than search.
+ */
+export function detectJobIntent(message: string): JobIntent {
+  if (typeof message !== 'string' || message.trim() === '') return null;
+  if (MATCH_PATTERNS.some((p) => p.test(message))) return 'match';
+  if (APPLY_PATTERNS.some((p) => p.test(message))) return 'apply';
+  if (SEARCH_PATTERNS.some((p) => p.test(message))) return 'search';
+  return null;
+}
