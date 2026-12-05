@@ -100,7 +100,11 @@ export function mapField(
       return { field, value: String(profile[key]), source: 'profile' };
     }
   }
-  const learned = learnedLookup(field.label);
+  // Issue #33 features-9: the scrape script often yields '' for labels
+  // (Greenhouse custom questions without <label for>), and answers are saved
+  // under greenhouseLabel-derived text. Try the label first, then the
+  // nameAttr-derived text.
+  const learned = learnedLookup(field.label) ?? learnedLookup(greenhouseLabel(field));
   if (learned !== null) {
     return { field, value: learned, source: 'learned' };
   }

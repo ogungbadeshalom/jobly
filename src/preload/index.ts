@@ -32,6 +32,7 @@ const api = {
   learnAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('apply:learn', question, answer),
   listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),
+  deleteLearnedAnswer: (id: number) => ipcRenderer.invoke('apply:learned-delete', id),
   onApplyQueue: (cb: (rows: unknown) => void) => {
     const listener = (_e: unknown, rows: unknown) => cb(rows);
     ipcRenderer.on('apply:queue', listener);

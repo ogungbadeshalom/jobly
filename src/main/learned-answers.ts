@@ -17,6 +17,13 @@ export function normalizeQuestion(q: string): string {
     .trim();
 }
 
+/**
+ * Fuzzy lookup threshold (issue #33): minimum Jaccard token-overlap
+ * similarity for a learned answer to be reused on a non-exact question.
+ * Boring token overlap, not embeddings.
+ */
+export const SIMILARITY_THRESHOLD = 0.6;
+
 export interface LearnedAnswerRow {
   id: number;
   question: string;
@@ -102,8 +109,41 @@ export class LearnedAnswerStore {
     return row ? row.answer : null;
   }
 
+  /**
+   * Best-effort lookup (issue #33 features-7): exact/normalized match first,
+   * else the highest token-overlap (Jaccard) question above
+   * SIMILARITY_THRESHOLD. Returns the answer or null.
+   */
+  lookupBest(question: string): string | null {
+    const exact = this.lookup(question);
+    if (exact !== null) return exact;
+    const tokens = new Set(normalizeQuestion(question).split(' ').filter(Boolean));
+    if (tokens.size === 0) return null;
+    let best: string | null = null;
+    let bestScore = 0;
+    for (const row of this.list()) {
+      const rowTokens = new Set(row.normalized.split(' ').filter(Boolean));
+      if (rowTokens.size === 0) continue;
+      let intersection = 0;
+      for (const t of tokens) if (rowTokens.has(t)) intersection++;
+      const union = tokens.size + rowTokens.size - intersection;
+      const score = intersection / union;
+      if (score > bestScore) {
+        bestScore = score;
+        best = row.answer;
+      }
+    }
+    return bestScore >= SIMILARITY_THRESHOLD ? best : null;
+  }
+
   list(): LearnedAnswerRow[] {
     return this.all<LearnedAnswerRow>('SELECT * FROM learned_answers ORDER BY id ASC');
+  }
+
+  /** Delete a learned answer by id (issue #33 features-10). */
+  delete(id: number): void {
+    this.db.run('DELETE FROM learned_answers WHERE id = ?', [id]);
+    this.flush();
   }
 
   close(): void {

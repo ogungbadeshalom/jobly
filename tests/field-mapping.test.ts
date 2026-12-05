@@ -68,6 +68,29 @@ describe('mapField', () => {
     expect(m.source).toBe('learned');
   });
 
+  // Issue #33 features-9: answers saved under greenhouseLabel-derived text
+  // must be found even when the scraped label is empty or differs.
+  it('falls back to nameAttr-derived text when the label lookup misses', () => {
+    const q = greenhouseFixture()[6];
+    const m = mapField(
+      { ...q, label: '' },
+      PROFILE,
+      (question) => (question === 'Question 1648210400100' ? '6' : null)
+    );
+    expect(m.value).toBe('6');
+    expect(m.source).toBe('learned');
+  });
+
+  it('still tries the label first before the nameAttr fallback', () => {
+    const q = greenhouseFixture()[6];
+    const seen: string[] = [];
+    mapField(q, PROFILE, (question) => {
+      seen.push(question);
+      return question === q.label ? '6' : null;
+    });
+    expect(seen[0]).toBe(q.label);
+  });
+
   it('resolves the resume file field to the local resume path', () => {
     const m = mapField(greenhouseFixture()[7], PROFILE, noopLookup);
     expect(m.value).toBe('C:/Users/ada/resume.pdf');
