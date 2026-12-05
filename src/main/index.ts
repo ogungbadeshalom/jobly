@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChatStore } from './db';
@@ -84,6 +84,13 @@ async function initStore(): Promise<void> {
   if (recovered.length > 0) {
     console.log(`apply queue: recovered ${recovered.length} interrupted application(s)`);
   }
+  // Loopback URLs are session-scoped (the mock server's port dies with the
+  // app, and NSIS upgrades preserve userData) — drop stale rows from a
+  // previous session instead of surfacing dead queue entries.
+  const swept = applyStore.sweepStaleLoopbackRows();
+  if (swept.length > 0) {
+    console.log(`apply queue: swept ${swept.length} stale loopback application(s)`);
+  }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   agent = new ApplyAgent({
     applyStore,
@@ -133,6 +140,17 @@ function createWindow(): BrowserWindow {
       sandbox: false
     }
   });
+  // Defect QA-3 (-21334 y-offset): when launched from a locked session or a
+  // weird display state, the OS can hand back an off-screen frame and the
+  // window is never visible. Re-anchor to the primary display's work area and
+  // show explicitly — a no-op when the position is already sane.
+  {
+    const { workArea } = electronScreen.getPrimaryDisplay();
+    const x = workArea.x + Math.max(0, Math.floor((workArea.width - 1100) / 2));
+    const y = workArea.y + Math.max(0, Math.floor((workArea.height - 750) / 2));
+    win.setPosition(x, y);
+    win.show();
+  }
   if (process.env.VITE_DEV_SERVER_URL) {
     win.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {

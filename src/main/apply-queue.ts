@@ -34,6 +34,16 @@ export function canTransition(from: QueueState, to: QueueState): boolean {
   return TRANSITIONS[from]?.includes(to) ?? false;
 }
 
+/** True for http(s) URLs whose host is 127.0.0.1, ::1 or localhost. */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const { hostname } = new URL(url);
+    return hostname === '127.0.0.1' || hostname === '::1' || hostname === 'localhost';
+  } catch {
+    return false;
+  }
+}
+
 export interface ApplicationRow {
   id: number;
   job_id: string;
@@ -189,6 +199,27 @@ export class ApplyStore {
     return this.all<ApplicationRow>(
       "SELECT * FROM applications WHERE error = 'interrupted — retry' AND state = 'failed'"
     );
+  }
+
+  /**
+   * Loopback URLs (http://127.0.0.1:PORT/..., http://localhost:PORT/...) are
+   * always session-scoped: the port belongs to a mock/local server that dies
+   * with the app. Rows pointing at one can never be re-applied after a
+   * restart, but NSIS upgrades preserve userData — so a stale row from a
+   * previous session (possibly a different port) shows up in the queue as a
+   * dead entry. Drop non-submitted loopback rows once at startup.
+   * Returns the job_ids removed. Submitted rows are history and stay.
+   */
+  sweepStaleLoopbackRows(): string[] {
+    const rows = this.all<ApplicationRow>(
+      "SELECT job_id, url FROM applications WHERE state != 'submitted'"
+    );
+    const stale = rows.filter((r) => isLoopbackUrl(r.url)).map((r) => r.job_id);
+    for (const jobId of stale) {
+      this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
+    }
+    if (stale.length > 0) this.flush();
+    return stale;
   }
 
   setMeta(key: string, value: string): void {

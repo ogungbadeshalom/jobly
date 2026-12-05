@@ -117,6 +117,37 @@ describe('ApplyStore', () => {
     s2.close();
   });
 
+  it('sweepStaleLoopbackRows drops non-submitted rows whose URL is loopback (session-scoped)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB); // https URL — survives
+    store.enqueue({ ...JOB, id: 'loop-1', url: 'http://127.0.0.1:54960/ats/mock-1' });
+    store.enqueue({ ...JOB, id: 'loop-2', url: 'http://localhost:1234/ats/x' });
+    store.enqueue({ ...JOB, id: 'loop-3', url: 'http://127.0.0.1:9999/ats/y' });
+    // a loopback row already submitted is history, not stale — it stays
+    store.setState('loop-3', 'filling');
+    store.setState('loop-3', 'awaiting-review');
+    store.setState('loop-3', 'submitted');
+    // a loopback row stuck in a transient state also gets swept
+    store.setState('loop-2', 'filling');
+
+    const swept = store.sweepStaleLoopbackRows();
+    expect(swept.sort()).toEqual(['loop-1', 'loop-2']);
+    const ids = store.list().map((r) => r.job_id);
+    expect(ids).toContain('j1');
+    expect(ids).toContain('loop-3'); // submitted rows preserved
+    expect(ids).not.toContain('loop-1');
+    expect(ids).not.toContain('loop-2');
+    // sweep is idempotent
+    expect(store.sweepStaleLoopbackRows()).toEqual([]);
+    store.close();
+  });
+
+  it('sweepStaleLoopbackRows returns [] on a fresh db', async () => {
+    const store = await tmpStore();
+    expect(store.sweepStaleLoopbackRows()).toEqual([]);
+    store.close();
+  });
+
   it('stores and reads meta (used for the in-flight review payload)', async () => {
     const store = await tmpStore();
     expect(store.getMeta('review')).toBeNull();
