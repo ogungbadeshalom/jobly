@@ -77,6 +77,18 @@ The job-search backend has two modes:
 | **Mock** (default) | `JOBLY_JOBPOND_URL` unset (or `JOBLY_JOBPOND_MOCK=1`) | App starts a local loopback server (`src/main/mock-jobpond.ts`) serving fixture jobs and Greenhouse-style application form pages, so search *and* the apply agent work fully offline. Force off with `JOBLY_JOBPOND_MOCK=0`. |
 | **Live** | `JOBLY_JOBPOND_URL=https://<vps>:8787` | Search hits the real JobPond VPS. Fixture URLs are replaced with real ATS pages the embedded agent can load. |
 
+### URL resolution and fallback chain
+
+The JobPond base URL is resolved by `resolveJobPondUrl()` (`src/main/jobpond-url.ts`), used by every JobPond caller in the main process:
+
+1. `JOBLY_JOBPOND_MOCK=1` → the local loopback mock server (`http://127.0.0.1:8787`)
+2. `JOBLY_JOBPOND_URL` set → that URL
+3. neither set → the production default: `http://167.233.41.251:3120` (the live JobPond VPS, `/healthz` for status)
+
+### Pool-mark writes
+
+`POST /pool/mark` on the VPS is an authenticated write endpoint. Set `JOBLY_POOL_MARK_TOKEN` (see `resources/jobly.env.example`) and the client sends it as `Authorization: Bearer <token>`; without a token the header is omitted and the VPS rejects the write.
+
 ## Out of scope
 
 - macOS/Linux support (Windows-first)

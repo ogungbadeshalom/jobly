@@ -54,6 +54,45 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
 }
 
 /**
+ * POST /pool/mark — notify the JobPond VPS that a job was processed.
+ * Sends `Authorization: Bearer <JOBLY_POOL_MARK_TOKEN>` when the write token
+ * is configured; the VPS rejects unauthenticated pool-mark writes.
+ *
+ * @param {string} baseUrl JobPond base URL
+ * @param {{jobId: string, status?: string}} payload mark payload
+ * @param {typeof fetch} [fetchImpl] injectable fetch (defaults to globalThis.fetch)
+ * @param {string} [token] write token (defaults to process.env.JOBLY_POOL_MARK_TOKEN)
+ * @returns {Promise<{ok: boolean, status: number}>}
+ */
+export async function markPool(baseUrl, payload, fetchImpl = globalThis.fetch, token = process.env.JOBLY_POOL_MARK_TOKEN) {
+  if (typeof baseUrl !== 'string' || !/^https?:\/\//.test(baseUrl)) {
+    throw new Error('markPool: baseUrl must be an http(s) URL');
+  }
+  if (!payload || typeof payload.jobId !== 'string' || payload.jobId.length === 0) {
+    throw new Error('markPool: payload.jobId is required');
+  }
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let res;
+  try {
+    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/pool/mark`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ status: 'applied', ...payload }),
+    });
+  } catch (err) {
+    throw new Error(`JobPond pool/mark request failed: ${err && err.message ? err.message : err}`);
+  }
+
+  if (!res.ok) {
+    throw new Error(`JobPond pool/mark responded with HTTP ${res.status}`);
+  }
+  return { ok: true, status: res.status };
+}
+
+/**
  * Security boundary (issue #25, security-1): job URLs must be http(s). The
  * apply agent loads these URLs into a window holding the user's saved site
  * logins, so file:/data:/chrome:/javascript: must never get through. Exported
