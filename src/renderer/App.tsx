@@ -129,14 +129,17 @@ export default function App(): React.ReactElement {
 
   // Issue #32 (ux-1): "Don't apply" — take the row out of awaiting-review
   // without touching the page, and close the review dialog.
+  // Lens fix: a failed cancel IPC must be visible in the review panel, not
+  // silently swallowed — and the dialog must stay open (the row is still
+  // awaiting-review, so there is nothing to fall back to).
   const cancelApplication = async (jobId: string) => {
     try {
       await window.jobly.cancelApplication(jobId);
-    } catch {
-      // The dialog closes regardless; the queue event will refresh state.
+      setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+      setApplyReview(null);
+    } catch (err) {
+      setSubmitError((err as Error).message || "Couldn't cancel — try again");
     }
-    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
-    setApplyReview(null);
   };
 
   const retryApplication = async (jobId: string) => {

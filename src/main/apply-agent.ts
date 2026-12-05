@@ -11,7 +11,7 @@ import {
   mapForm,
   greenhouseLabel
 } from './field-mapping';
-import { ApplyStore, ReviewPayload } from './apply-queue';
+import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
 
 /**
@@ -184,8 +184,10 @@ export interface AgentDeps {
   learnedLookup: (question: string) => string | null;
   /** Called when the agent pauses for review (per-job). */
   onReview: (payload: ReviewPayload) => void;
-  /** Called on queue state changes so the UI can update. */
-  onStateChange: (jobId: string, state: string) => void;
+  /** Called on queue state changes so the UI can update. The row (freshly
+   * read after the transition) is passed so narration can include company/
+   * error without a second lookup — argless calls would bind undefined. */
+  onStateChange: (jobId: string, state: string, row?: ApplicationRow) => void;
   /** Optional per-step narration ("Filling contact details…") for chat status. */
   onStatus?: (text: string) => void;
   /** Directory for the persistent Chrome profile (logins survive restarts). */
@@ -318,7 +320,7 @@ export class ApplyAgent {
     if (!row) throw new Error(`unknown application ${jobId}`);
     try {
       applyStore.setState(jobId, 'filling');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
 
       // security-1 (issue #25): re-validate at the goto boundary — the
       // approval row may predate client-side validation or come from a
@@ -328,7 +330,7 @@ export class ApplyAgent {
         assertHttpUrl(row.url);
       } catch (err) {
         applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
-        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
       this.deps.onStatus?.(`Opening application at ${row.company}…`);
@@ -338,14 +340,14 @@ export class ApplyAgent {
       const scrape = await scrapeFields(page);
       if (!scrape.ok) {
         applyStore.setState(jobId, 'failed', scrape.error);
-        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
 
       const profile = this.deps.getProfile();
       if (!profile) {
         applyStore.setState(jobId, 'failed', 'no resume/profile uploaded');
-        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
 
@@ -386,16 +388,16 @@ export class ApplyAgent {
       };
       if (unmapped.length > 0 && !fillOk) {
         applyStore.setState(jobId, 'failed', 'could not fill any fields');
-        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
       applyStore.setState(jobId, 'awaiting-review');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       this.deps.onStatus?.('Paused for review — check the form, then approve.');
       this.deps.onReview(payload);
     } catch (err) {
       applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
     }
   }
 
@@ -412,7 +414,7 @@ export class ApplyAgent {
     }
     if (!this.page || this.page.isClosed()) {
       applyStore.setState(jobId, 'failed', 'agent page closed — retry to reload the form');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       throw new Error(`agent page is no longer open for ${jobId} — refusing to submit`);
     }
     const page = this.page;
@@ -422,7 +424,7 @@ export class ApplyAgent {
     // whatever is on screen is not the form the user reviewed.
     if (!agentWindowMatchesJob(page.url(), row.url)) {
       applyStore.setState(jobId, 'failed', 'agent window navigated away — retry to reload the form');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       throw new Error(`agent window is no longer on ${row.url} — refusing to submit`);
     }
     // Issue #32 (features-6): the user may have typed answers for questions
@@ -440,7 +442,7 @@ export class ApplyAgent {
       }
       if (!allOk) {
         applyStore.setState(jobId, 'failed', 'could not apply review answers to the form');
-        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         throw new Error('could not apply review answers to the form');
       }
     }
@@ -450,11 +452,11 @@ export class ApplyAgent {
     }));
     if (!clicked.ok) {
       applyStore.setState(jobId, 'failed', clicked.error ?? 'submit click failed');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       return;
     }
     applyStore.setState(jobId, 'submitted');
-    this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown');
+    this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
   }
 
   /**
@@ -471,7 +473,7 @@ export class ApplyAgent {
       throw new Error(`job ${jobId} is not awaiting review`);
     }
     applyStore.setState(jobId, 'cancelled');
-    this.deps.onStateChange(jobId, 'cancelled');
+    this.deps.onStateChange(jobId, 'cancelled', applyStore.getByJobId(jobId));
   }
 
   /**

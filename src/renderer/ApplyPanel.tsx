@@ -29,7 +29,8 @@ interface Props {
   review: ReviewPayloadView | null;
   /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
   submitting?: boolean;
-  /** Set when the submit IPC failed — shown as a visible error in the dialog (issue #32, ux-3). */
+  /** Set when the submit IPC failed — shown as a visible error in the dialog (issue #32, ux-3).
+   * Also carries cancel errors (lens fix): a failed "don't apply" must be visible, not swallowed. */
   submitError?: string | null;
   onStart: () => void;
   /** Submit the reviewed application. The second arg carries the answers the
@@ -224,10 +225,12 @@ export function ApplyPanel({
             <img className="apply-screenshot" src={review.screenshot} alt="Filled application form" />
           )}
 
-          {/* Issue #32 (ux-3): a failed submit must be visible, not silent. */}
+          {/* Issue #32 (ux-3): a failed submit must be visible, not silent.
+              Lens fix: same for a failed cancel — the dialog stays open and
+              the error shows here. */}
           {submitError && (
             <div className="apply-submit-error" role="alert">
-              Submit failed: {submitError}
+              {submitError.includes('cancel') ? submitError : `Submit failed: ${submitError}`}
             </div>
           )}
 

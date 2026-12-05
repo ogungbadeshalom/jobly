@@ -76,9 +76,16 @@ describe('chat status transcript', () => {
     expect(applyStatusFor(row, 'filling')).toBe('Opening application at Acme…');
     expect(applyStatusFor(row, 'awaiting-review')).toBe('Paused for your review');
     expect(applyStatusFor(row, 'submitted')).toBe('Application submitted at Acme');
-    // queued/failed are silent — the queue panel already shows those states
+    // Lens fix: failed/cancelled previously returned null — no narration.
+    expect(applyStatusFor({ company: 'Acme', error: 'timeout' }, 'failed')).toBe(
+      'Application at Acme failed — timeout'
+    );
+    expect(applyStatusFor({ company: 'Acme' }, 'failed')).toBe('Application at Acme failed');
+    expect(applyStatusFor({ company: 'Acme' }, 'cancelled')).toBe(
+      "Application at Acme cancelled — won't apply"
+    );
+    // queued is silent — the queue panel already shows that state
     expect(applyStatusFor(row, 'queued')).toBeNull();
-    expect(applyStatusFor(row, 'failed')).toBeNull();
     expect(applyStatusFor(null, 'filling')).toBe('Opening application at the company…');
   });
 });
