@@ -268,15 +268,17 @@ export default function App(): React.ReactElement {
             </>
           )}
         </div>
-        <div className="conv-list">
+        <div className="conv-list" role="list">
           {conversations.map((c) => (
-            <div
+            <button
               key={c.id}
+              type="button"
               className={`conv-item ${c.id === activeId ? 'active' : ''}`}
+              aria-current={c.id === activeId ? 'true' : undefined}
               onClick={() => openConversation(c.id)}
             >
               {c.title}
-            </div>
+            </button>
           ))}
         </div>
       </aside>
@@ -331,6 +333,7 @@ export default function App(): React.ReactElement {
         onCancel={cancelApplication}
         onRetry={retryApplication}
         onLearn={learnAnswer}
+        onDismissReview={() => setApplyReview(null)}
       />
     </div>
   );

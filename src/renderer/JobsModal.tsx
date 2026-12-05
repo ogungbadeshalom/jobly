@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useDialogA11y } from './dialog-a11y';
 
 export interface FitInfo {
   score: number;
@@ -33,6 +34,7 @@ interface Props {
  */
 export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, onRetry }: Props): React.ReactElement | null {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const dialogRef = useDialogA11y(open, onClose);
 
   useEffect(() => {
     if (open) setSelected(new Set());
@@ -52,7 +54,7 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
   const selectedJobs = jobs.filter((j) => selected.has(j.id));
 
   return (
-    <div className="jobs-overlay" role="dialog" aria-modal="true">
+    <div className="jobs-overlay" role="dialog" aria-modal="true" aria-label="Jobs found for you" ref={dialogRef}>
       <div className="jobs-modal">
         <header className="jobs-header">
           <h2>Jobs found for you</h2>
@@ -76,9 +78,10 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
             <div className="jobs-empty">No jobs yet — ask me to find roles in chat.</div>
           )}
           {jobs.map((job) => (
-            <label key={job.id} className="job-card">
+            <label key={job.id} className="job-card" htmlFor={`job-check-${job.id}`}>
               <div className="job-top">
                 <input
+                  id={`job-check-${job.id}`}
                   type="checkbox"
                   checked={selected.has(job.id)}
                   onChange={() => toggle(job.id)}
