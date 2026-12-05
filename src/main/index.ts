@@ -17,6 +17,7 @@ import { applyStatusFor } from './apply-status';
 import { installMainWindowNavGuards } from './window-guards';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
+import { resolveJobPondUrl } from './jobpond-url';
 
 let store: ChatStore | null = null;
 let resumeStore: ResumeStore | null = null;
@@ -42,7 +43,7 @@ function getParsedResumeLite(): ParsedResumeLite | null {
 async function searchJobPond(params: { keywords: string[] }): Promise<{ jobs: unknown[] }> {
   const { searchJobs } = await import('../jobpond/client.js');
   const { rankJobs } = await import('../jobpond/fit-score.js');
-  const base = process.env.JOBLY_JOBPOND_URL || 'http://127.0.0.1:8787';
+  const base = resolveJobPondUrl(process.env);
   const jobs = await searchJobs(base, params);
   const parsedResume = getParsedResumeLite();
   if (!parsedResume) {
@@ -239,7 +240,7 @@ function registerIpc(): void {
   });
 
   registerJobPondHandlers(ipcMain, {
-    jobPondBaseUrl: process.env.JOBLY_JOBPOND_URL || 'http://127.0.0.1:8787',
+    jobPondBaseUrl: resolveJobPondUrl(process.env),
     getParsedResume: () => getParsedResumeLite()
   });
 
