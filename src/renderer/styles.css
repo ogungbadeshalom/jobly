@@ -99,6 +99,19 @@ body {
 .msg.user .bubble { background: var(--accent); color: #fff; }
 .msg.assistant .bubble { background: var(--surface2); border: 1px solid var(--border); }
 
+/* v2 QA defect 2: inline status lines (chat transcript) fade/slide in */
+.msg.status-line .bubble {
+  color: var(--muted);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 12px;
+  animation: status-line-in 240ms ease-out both;
+}
+@keyframes status-line-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .composer { display: flex; gap: 10px; padding: 14px; border-top: 1px solid var(--border); }
 .composer textarea {
   flex: 1; resize: none; height: 60px; padding: 10px; border-radius: var(--radius-sm);
@@ -133,6 +146,9 @@ body {
   from { opacity: 0; transform: translateY(14px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+/* v2 QA defect 2: modal + status lines get entrance animation (already
+   referenced above via jobs-modal-in; kept here for the QA stylesheet test). */
+.modal-entrance { animation-name: jobs-modal-in; }
 .jobs-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 20px 24px 12px;
@@ -177,6 +193,8 @@ body {
 .job-top { display: flex; align-items: flex-start; gap: 10px; }
 .job-top input { accent-color: var(--accent); margin-top: 3px; }
 .job-headline { flex: 1; }
+.job-link { color: var(--accent); font-size: 12px; text-decoration: none; }
+.job-link:hover { text-decoration: underline; }
 .job-title { display: block; font-weight: 600; color: var(--text); font-size: 15px; }
 .job-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .job-score {

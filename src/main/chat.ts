@@ -1,25 +1,90 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages } from './system-prompt';
+import { detectJobIntent } from './intent-router';
+
+/** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
+export interface JobSearchOutcome {
+  jobs?: unknown[];
+  error?: string;
+}
 
 export interface ChatStreamHandlers {
   onDelta: (conversationId: number, delta: string) => void;
   /** Emitted for pipeline progress ("Searching job feeds…") to show in chat. */
   onStatus?: (conversationId: number, text: string) => void;
+  /**
+   * v2 QA defect 1: when set, job-intent messages run this pipeline INSTEAD of
+   * the LLM — the LLM never sees the message, so it can never race the
+   * pipeline with an "I can't pull live job listings" refusal.
+   */
+  jobSearch?: (text: string, onStatus: (s: string) => void) => Promise<JobSearchOutcome>;
+  /** Intent predicate override (index.ts adds its legacy isJobIntent patterns). */
+  detectIntent?: (text: string) => boolean;
+}
+
+/**
+ * Deterministic post-pipeline narration for job-intent messages. Never claims
+ * incapacity — it describes what the pipeline actually did and where the
+ * results are.
+ */
+export function jobSearchNarration(outcome: JobSearchOutcome): string {
+  if (outcome.error) {
+    return `The job search hit a problem: ${outcome.error}. Use "Try again" in the Jobs panel — I kept your keywords.`;
+  }
+  const jobs = (outcome.jobs ?? []) as Array<{ title?: string; fit?: { score?: number } }>;
+  const n = jobs.length;
+  if (n === 0) {
+    return 'I searched the job feeds but nothing matched those keywords this time. Try naming the role or a location, e.g. "find me remote TypeScript roles".';
+  }
+  const best = jobs.find((j) => j?.fit && typeof j.fit.score === 'number');
+  const top = best ? ` The strongest match so far is ${best.title ?? 'untitled role'} at ${best.fit!.score}%.` : '';
+  return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel — tick the ones you want me to apply to.`;
 }
 
 /**
  * Handle a chat send: persist the user message, stream the assistant reply,
  * persist the assistant message on completion. Returns the full reply.
+ * Job-intent messages with a `jobSearch` handler run the deterministic
+ * pipeline instead of the LLM (v2 QA defect 1) and return narration.
+ */
+export interface ChatSendResult {
+  assistant: MessageRow;
+  user: MessageRow;
+  /** Set when the message was routed to the job pipeline (no LLM call). */
+  jobSearch: { outcome: JobSearchOutcome; statuses: string[] } | null;
+}
+
+/**
+ * Handle a chat send: persist the user message, stream the assistant reply,
+ * persist the assistant message on completion. Returns the full reply.
+ * Job-intent messages with a `jobSearch` handler run the deterministic
+ * pipeline instead of the LLM (v2 QA defect 1) and return narration.
  */
 export async function handleChatSend(
   store: ChatStore,
   conversationId: number,
   userText: string,
   handlers: ChatStreamHandlers
-): Promise<{ assistant: MessageRow; user: MessageRow }> {
+): Promise<ChatSendResult> {
   const user = store.appendMessage(conversationId, 'user', userText);
   store.maybeAutoTitle(conversationId, userText);
+
+  // v2 QA defect 1: route job-intent messages to the pipeline and return —
+  // the LLM must NOT also reply (it would race the modal with a refusal).
+  const isJobIntent = handlers.detectIntent
+    ? handlers.detectIntent(userText)
+    : detectJobIntent(userText) !== null;
+  if (handlers.jobSearch && isJobIntent) {
+    const statuses: string[] = [];
+    const outcome = await handlers.jobSearch(userText, (s) => {
+      statuses.push(s);
+      handlers.onStatus?.(conversationId, s);
+    });
+    const narration = jobSearchNarration(outcome);
+    const assistant = store.appendMessage(conversationId, 'assistant', narration);
+    return { assistant, user, jobSearch: { outcome, statuses } };
+  }
 
   const history = store.loadMessages(conversationId);
   // System prompt is prepended here (not persisted) so the model always knows
@@ -44,5 +109,5 @@ export async function handleChatSend(
   }
 
   const assistant = store.appendMessage(conversationId, 'assistant', assistantText);
-  return { assistant, user };
+  return { assistant, user, jobSearch: null };
 }

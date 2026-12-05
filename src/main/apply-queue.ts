@@ -172,12 +172,26 @@ export class ApplyStore {
     return rows;
   }
 
-  /** Add a job to the apply queue. Re-adding a queued job is a no-op. */
+  /**
+   * Add a job to the apply queue.
+   * v2 QA defect 3: re-approving a job UPSERTS — the url, title, company and
+   * source are refreshed and a previously non-queued row returns to 'queued',
+   * so a re-approval after a restart always points at the current (live)
+   * server instead of the first session's dead loopback URL. Re-approving an
+   * already-queued job just refreshes its metadata.
+   */
   enqueue(job: { id: string; title: string; company: string; url: string; source: string }): void {
     this.db.run(
       `INSERT INTO applications (job_id, title, company, url, source, state)
        VALUES (?, ?, ?, ?, ?, 'queued')
-       ON CONFLICT(job_id) DO NOTHING`,
+       ON CONFLICT(job_id) DO UPDATE SET
+         title = excluded.title,
+         company = excluded.company,
+         url = excluded.url,
+         source = excluded.source,
+         state = 'queued',
+         error = '',
+         updated_at = datetime('now')`,
       [job.id, job.title, job.company, job.url, job.source]
     );
     this.flush();

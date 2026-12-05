@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChatStore } from './db';
@@ -55,19 +55,32 @@ async function searchJobPond(params: { keywords: string[] }): Promise<{ jobs: un
 function getProfileData(): ProfileData | null {
   const p = resumeStore!.get();
   if (!p) return null;
-  // Contact details come from re-running extraction over the stored text so
-  // resumes saved before contact extraction still populate name/email/phone.
-  const contact = deriveProfile(p.text);
-  const { firstName, lastName } = deriveFirstLastName({ name: contact.name });
+  // v2 QA defect 4: contacts were persisted at save time (updateContacts /
+  // deriveProfile on save) — fall back to re-running extraction over the
+  // stored text only for resumes saved before contact extraction, and write
+  // what we derived back so the stored profile carries them too.
+  let name = p.name ?? '';
+  let email = p.email ?? '';
+  let phone = p.phone ?? '';
+  if (!name || !email || !phone) {
+    const derived = deriveProfile(p.text);
+    name = name || derived.name;
+    email = email || derived.email;
+    phone = phone || derived.phone;
+    if (name || email || phone) {
+      resumeStore!.updateContacts({ name, email, phone });
+    }
+  }
+  const { firstName, lastName } = deriveFirstLastName({ name });
   return {
     title: p.title,
     skills: p.skills,
     summary: p.summary,
-    name: contact.name || undefined,
+    name: name || undefined,
     firstName,
     lastName,
-    email: contact.email || undefined,
-    phone: contact.phone || undefined,
+    email: email || undefined,
+    phone: phone || undefined,
     // slice #3 stores the original upload next to the db so the agent can
     // attach it to file inputs
     resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined
@@ -207,7 +220,10 @@ function registerIpc(): void {
     await fs.promises.copyFile(filePath, destPath);
     const profile = await parseResumeFile(filePath);
     const saved = resumeStore!.save(profile, base);
-    return { ok: true, profile: saved };
+    // v2 QA defect 4: persist the re-derived contact fields (parseResumeFile's
+    // ResumeProfile already carries them, but make the stored row authoritative).
+    resumeStore!.updateContacts({ name: profile.name, email: profile.email, phone: profile.phone });
+    return { ok: true, profile: resumeStore!.get() };
   });
 
   ipcMain.handle('resume:get', () => resumeStore!.get());
@@ -228,51 +244,53 @@ function registerIpc(): void {
   };
 
   ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
-    // Slice #4 + v2 item 1: when the user asks for jobs, derive keywords and
-    // search JobPond; status lines stream into the chat BEFORE the modal opens
-    // so the work is visible. The renderer shows results via 'jobs:results'.
-    if (detectJobIntent(text) !== null || isJobIntent(text)) {
-      const keywords = deriveSearchKeywords(text, getParsedResumeLite());
+    // Slice #4 + v2 item 1 + v2 QA defects 1&2: when the user asks for jobs,
+    // handleChatSend runs the search pipeline INSTEAD of the LLM (the LLM
+    // never sees the message, so it can't race the modal with a refusal) and
+    // narrates each stage as chat:status lines with small delays so they're
+    // actually visible before 'jobs:results' opens the modal.
+    const pipeline = async (input: string, onStatus: (s: string) => void) => {
+      const keywords = deriveSearchKeywords(input, getParsedResumeLite());
       lastSearchKeywords = keywords;
-      sendChatStatus(e.sender, 'Searching job feeds…');
-      const resume = getParsedResumeLite();
-      // The jobpond:search handler was registered on ipcMain below; invoke it
-      // directly through its stored handler so no renderer round-trip is needed.
-      // Errors must not look like zero results: pass the reason through so the
-      // renderer can show an error + retry instead of an empty modal.
-      const result = searchJobPond({ keywords })
-        .then((r) => {
-          const jobs = (r as { jobs: Array<{ title?: string; fit?: { score?: number } }> }).jobs;
-          if (resume && Array.isArray(jobs) && jobs.length > 0) {
-            sendChatStatus(e.sender, `Scoring ${jobs.length} jobs against your resume…`);
-            const best = jobs.find((j) => j.fit && typeof j.fit.score === 'number');
-            if (best) {
-              sendChatStatus(
-                e.sender,
-                `Top match: ${best.title ?? 'untitled role'} — ${best.fit!.score}%`
-              );
-            }
-          }
-          return r;
-        })
-        .catch((err: unknown) => ({
-          error: err instanceof Error ? err.message : String(err)
-        }))
-        .then((r) => {
-          if ('jobs' in (r as { jobs?: unknown[] })) lastJobs = r as { jobs: unknown[] };
-          else lastJobs = null;
-          if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
-          return r;
-        });
-      void result;
-    }
+      const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      onStatus('Searching job feeds…');
+      await delay(250);
+      // The jobpond:search handler was registered on ipcMain; call the shared
+      // searchJobPond helper directly. Errors must not look like zero results:
+      // pass the reason through so the renderer shows an error + retry.
+      const r = await searchJobPond({ keywords }).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message : String(err)
+      }));
+      if ('error' in (r as { error?: string })) {
+        lastJobs = null;
+        if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
+        return r as { error: string };
+      }
+      const jobs = (r as { jobs: Array<{ title?: string; fit?: { score?: number } }> }).jobs;
+      if (Array.isArray(jobs) && jobs.length > 0) {
+        onStatus(`Found ${jobs.length} matching roles`);
+        await delay(300);
+        onStatus(`Scoring ${jobs.length} jobs against your resume…`);
+        await delay(300);
+        const best = jobs.find((j) => j.fit && typeof j.fit.score === 'number');
+        if (best) {
+          onStatus(`Top match: ${best.title ?? 'untitled role'} — ${best.fit!.score}%`);
+          await delay(250);
+        }
+      }
+      lastJobs = r as { jobs: unknown[] };
+      if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
+      return r as { jobs: unknown[] };
+    };
     return handleChatSend(store!, conversationId, text, {
       onDelta: (convId, delta) => {
         if (!e.sender.isDestroyed()) {
           e.sender.send('chat:delta', convId, delta);
         }
       },
-      onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText)
+      onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
+      jobSearch: pipeline,
+      detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t)
     });
   });
 
@@ -381,6 +399,23 @@ function registerIpc(): void {
   ipcMain.handle('apply:learned-delete', (_e, id: number) => {
     learned!.delete(id);
     return { ok: true };
+  });
+
+  // User requirement: ATS application links open in the user's real browser
+  // (Chrome) via the OS shell — never in an embedded view. shell.openExternal
+  // on Windows launches the default browser; validate to http(s) first
+  // (security: no file:// or custom-scheme links via the renderer).
+  ipcMain.handle('open-external', (_e, url: string) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, error: 'only http(s) links can be opened' };
+      }
+      void shell.openExternal(parsed.toString());
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'invalid url' };
+    }
   });
 }
 
