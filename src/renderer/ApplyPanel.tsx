@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useDialogA11y } from './dialog-a11y';
 
 export interface ApplicationRowView {
   job_id: string;
@@ -39,6 +40,8 @@ interface Props {
   onCancel?: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
+  /** Dismiss the review dialog (Escape) without submitting (issue #34). */
+  onDismissReview?: () => void;
 }
 
 const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
@@ -63,13 +66,15 @@ export function ApplyPanel({
   onSubmit,
   onCancel,
   onRetry,
-  onLearn
+  onLearn,
+  onDismissReview
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
   // and a per-question error when it does not.
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [learnError, setLearnError] = useState<Record<string, string>>({});
+  const reviewDialogRef = useDialogA11y(!!review, onDismissReview);
 
   useEffect(() => {
     if (!review) setAnswers({});
@@ -102,8 +107,28 @@ export function ApplyPanel({
     }
   };
 
+  // Issue #34: one-line summary of queue progress for the live region —
+  // e.g. "1 of 2 submitted, 1 awaiting your review".
+  const counts: Record<string, number> = {};
+  for (const r of queue) counts[r.state] = (counts[r.state] ?? 0) + 1;
+  const parts: string[] = [];
+  if (counts['submitted']) parts.push(`${counts['submitted']} of ${queue.length} submitted`);
+  if (counts['failed']) parts.push(`${counts['failed']} failed`);
+  if (counts['awaiting-review']) parts.push(`${counts['awaiting-review']} awaiting your review`);
+  if (counts['filling']) parts.push(`${counts['filling']} being filled`);
+  if (counts['queued']) parts.push(`${counts['queued']} queued`);
+  const statusAnnouncement = parts.join(', ');
+
   return (
     <div className="apply-panel">
+      {/* Issue #34: queue progress + review requests must reach screen
+          readers even though this panel sits away from the chat focus. */}
+      <div className="sr-only" aria-live="polite" role="status">
+        {review
+          ? 'Application paused for your review — the review dialog is focused.'
+          : statusAnnouncement}
+      </div>
+      <div aria-live="polite">
       <div className="apply-head">
         <h3>Applications</h3>
         <button className="apply-start" onClick={onStart} disabled={!canStart}>
@@ -131,9 +156,16 @@ export function ApplyPanel({
           </li>
         ))}
       </ul>
+      </div>
 
       {review && (
-        <div className="apply-review" role="dialog" aria-label="Review before submit">
+        <div
+          className="apply-review"
+          role="dialog"
+          aria-modal="false"
+          aria-label="Review before submit"
+          ref={reviewDialogRef}
+        >
           <h4>Review before submit</h4>
           <table className="apply-fields">
             <tbody>
