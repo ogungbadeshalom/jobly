@@ -27,6 +27,7 @@ const baseApi: Api = {
   approveJob: () => Promise.resolve({ ok: true }),
   startApply: () => Promise.resolve({ ok: true, started: false }),
   submitApplication: () => Promise.resolve({ ok: true }),
+  cancelApplication: () => Promise.resolve({ ok: true }),
   retryApplication: () => Promise.resolve({ ok: true }),
   learnAnswer: () => Promise.resolve({ ok: true })
 };

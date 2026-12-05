@@ -49,6 +49,9 @@ export default function App(): React.ReactElement {
   // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
   // Submit button so a second click cannot race the first.
   const [submitting, setSubmitting] = useState(false);
+  // Issue #32 (ux-3): a failed submit must surface in the review dialog, not
+  // disappear — the dialog stays open with the typed answers intact.
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const refreshConversations = async () => {
@@ -99,15 +102,38 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
-  const submitApplication = async (jobId: string) => {
+  const submitApplication = async (jobId: string, answers: Record<string, string>) => {
     setSubmitting(true);
+    setSubmitError(null);
     try {
-      await window.jobly.submitApplication(jobId);
+      const result = (await window.jobly.submitApplication(jobId, answers)) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!result?.ok) {
+        // IPC-level failure reported as a result rather than a throw.
+        setSubmitError(result?.error || 'Submit failed');
+        return;
+      }
       setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
       setApplyReview(null);
+    } catch (err) {
+      setSubmitError((err as Error).message || 'Submit failed');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // Issue #32 (ux-1): "Don't apply" — take the row out of awaiting-review
+  // without touching the page, and close the review dialog.
+  const cancelApplication = async (jobId: string) => {
+    try {
+      await window.jobly.cancelApplication(jobId);
+    } catch {
+      // The dialog closes regardless; the queue event will refresh state.
+    }
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+    setApplyReview(null);
   };
 
   const retryApplication = async (jobId: string) => {
@@ -301,6 +327,8 @@ export default function App(): React.ReactElement {
         onStart={startApply}
         onSubmit={submitApplication}
         submitting={submitting}
+        submitError={submitError}
+        onCancel={cancelApplication}
         onRetry={retryApplication}
         onLearn={learnAnswer}
       />

@@ -35,7 +35,8 @@ describe('apply queue state machine', () => {
       'filling',
       'awaiting-review',
       'submitted',
-      'failed'
+      'failed',
+      'cancelled'
     ]);
   });
 
@@ -62,6 +63,18 @@ describe('apply queue state machine', () => {
     // retry path (polish round): failed -> queued is now legal
     expect(canTransition('failed', 'queued')).toBe(true);
     expect(canTransition('failed', 'filling')).toBe(false);
+  });
+
+  it('allows cancelling an awaiting-review application without submitting (issue #32, ux-1)', () => {
+    expect(canTransition('awaiting-review', 'cancelled')).toBe(true);
+    // cancelled is terminal: no retry, no re-queue, nothing touches the page
+    expect(canTransition('cancelled', 'queued')).toBe(false);
+    expect(canTransition('cancelled', 'filling')).toBe(false);
+    expect(canTransition('cancelled', 'submitted')).toBe(false);
+    expect(canTransition('cancelled', 'failed')).toBe(false);
+    // cancellation never bypasses the review pause
+    expect(canTransition('queued', 'cancelled')).toBe(false);
+    expect(canTransition('filling', 'cancelled')).toBe(false);
   });
 });
 
