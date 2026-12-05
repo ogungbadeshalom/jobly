@@ -135,8 +135,70 @@ describe('bug 1 — double-submit race', () => {
   });
 });
 
-describe('bug 2 — submit after navigation', () => {
-  it('refuses to click when the agent window navigated away from the job URL', async () => {
+describe('issue #32 — cancel ("don\'t apply") path', () => {
+  it('moves awaiting-review to terminal cancelled without touching the page', async () => {
+    const store = await tmpStore();
+    prime(store);
+    const agent = makeAgent(store);
+    const { win, state } = fakeWindow();
+    (agent as unknown as { win: FakeWin }).win = win;
+
+    agent.cancel(JOB.id);
+    expect(store.getByJobId(JOB.id)!.state).toBe('cancelled');
+    // the agent window was never used — no clicks, no navigation
+    expect(state.clicks).toBe(0);
+    expect(state.url).toBe(JOB.url);
+    // cancelled is terminal: cancel again / submit / retry all refuse
+    expect(() => agent.cancel(JOB.id)).toThrow(/not awaiting review/);
+    await expect(agent.submit(JOB.id)).rejects.toThrow(/not awaiting review/);
+    expect(() => store.setState(JOB.id, 'queued')).toThrow(/illegal transition/);
+    store.close();
+  });
+});
+
+describe('issue #32 — review answers filled before submit (features-6)', () => {
+  it('fills typed answers into the form before clicking submit', async () => {
+    const store = await tmpStore();
+    prime(store);
+    const agent = makeAgent(store);
+    const { win, state } = fakeWindow();
+    const scripts: string[] = [];
+    const origExec = win.webContents.executeJavaScript;
+    win.webContents.executeJavaScript = async (script: string) => {
+      scripts.push(script);
+      return origExec(script);
+    };
+    (agent as unknown as { win: FakeWin }).win = win;
+
+    await agent.submit(JOB.id, { q1: 'Great team and stack.' });
+    expect(state.clicks).toBe(1);
+    const fillScript = scripts.find((s) => s.includes('Great team and stack.'));
+    expect(fillScript).toBeTruthy();
+    expect(store.getByJobId(JOB.id)!.state).toBe('submitted');
+    store.close();
+  });
+
+  it('does not click submit when the answer fill fails', async () => {
+    const store = await tmpStore();
+    prime(store);
+    const agent = makeAgent(store);
+    const { win, state } = fakeWindow();
+    // fail the fill script only (scrape/submit helpers still succeed)
+    const origExec = win.webContents.executeJavaScript;
+    win.webContents.executeJavaScript = async (script: string) => {
+      if (script.includes('const fills =')) return { ok: false, results: [] };
+      return origExec(script);
+    };
+    (agent as unknown as { win: FakeWin }).win = win;
+
+    await expect(agent.submit(JOB.id, { q1: 'x' })).rejects.toThrow(/review answers/);
+    expect(state.clicks).toBe(0);
+    expect(store.getByJobId(JOB.id)!.state).toBe('failed');
+    store.close();
+  });
+});
+
+describe('bug 2 — submit after navigation', () => {  it('refuses to click when the agent window navigated away from the job URL', async () => {
     const store = await tmpStore();
     prime(store);
     const agent = makeAgent(store);

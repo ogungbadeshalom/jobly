@@ -6,7 +6,7 @@ export interface ApplicationRowView {
   company: string;
   url: string;
   source: string;
-  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'failed';
+  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'failed' | 'cancelled';
   error: string;
 }
 
@@ -28,10 +28,17 @@ interface Props {
   review: ReviewPayloadView | null;
   /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
   submitting?: boolean;
+  /** Set when the submit IPC failed — shown as a visible error in the dialog (issue #32, ux-3). */
+  submitError?: string | null;
   onStart: () => void;
-  onSubmit: (jobId: string) => void;
+  /** Submit the reviewed application. The second arg carries the answers the
+   * user typed for this review's unmapped questions — they are filled into
+   * the live form before clicking submit (issue #32, features-6). */
+  onSubmit: (jobId: string, answers: Record<string, string>) => void;
+  /** "Don't apply": cancel without submitting (issue #32, ux-1). */
+  onCancel?: (jobId: string) => void;
   onRetry: (jobId: string) => void;
-  onLearn: (question: string, answer: string) => void;
+  onLearn: (question: string, answer: string) => Promise<unknown> | void;
 }
 
 const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
@@ -39,15 +46,30 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   filling: 'Filling…',
   'awaiting-review': 'Awaiting your review',
   submitted: 'Submitted ✓',
-  failed: 'Failed'
+  failed: 'Failed',
+  cancelled: "Won't apply"
 };
 
 /**
  * Application progress + review-before-submit panel (slice #5, Linear-clean
  * tokens matching JobsModal: #08090a canvas, #6e79f4 accent, mono numbers).
  */
-export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRetry, onLearn }: Props): React.ReactElement | null {
+export function ApplyPanel({
+  queue,
+  review,
+  submitting,
+  submitError,
+  onStart,
+  onSubmit,
+  onCancel,
+  onRetry,
+  onLearn
+}: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
+  // and a per-question error when it does not.
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const [learnError, setLearnError] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!review) setAnswers({});
@@ -60,6 +82,25 @@ export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRet
   }
 
   const canStart = queue.some((r) => r.state === 'queued');
+
+  const learn = async (q: { id: string; label: string }) => {
+    const answer = answers[q.id];
+    if (!answer) return;
+    try {
+      await onLearn(q.label, answer);
+      setSaved((prev) => ({ ...prev, [q.id]: true }));
+      setLearnError((prev) => ({ ...prev, [q.id]: '' }));
+      // Keep the answer in `answers` so Submit still carries it for this
+      // application; only clear the visible input so the user sees the save
+      // took effect and does not re-click.
+      setAnswers((prev) => ({ ...prev, [q.id]: '' }));
+    } catch (err) {
+      setLearnError((prev) => ({
+        ...prev,
+        [q.id]: (err as Error)?.message || 'Could not save answer'
+      }));
+    }
+  };
 
   return (
     <div className="apply-panel">
@@ -107,24 +148,41 @@ export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRet
 
           {review.unmapped.length > 0 && (
             <div className="apply-unmapped">
-              <p>I couldn&apos;t answer these — your answers will be remembered:</p>
+              <p>I couldn&apos;t answer these — please answer before submitting:</p>
               {review.unmapped.map((q) => (
                 <div key={q.id} className="apply-question">
                   <label>{q.label}</label>
                   <input
                     value={answers[q.id] ?? ''}
-                    onChange={(e) =>
-                      setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setAnswers((prev) => ({ ...prev, [q.id]: v }));
+                      if (v) {
+                        setSaved((prev) => ({ ...prev, [q.id]: false }));
+                        setLearnError((prev) => ({ ...prev, [q.id]: '' }));
+                      }
+                    }}
+                    placeholder={
+                      saved[q.id] ? 'Saved ✓ — your answer will be applied' : 'Your answer…'
                     }
-                    placeholder="Your answer…"
                   />
                   <button
                     className="apply-learn"
-                    disabled={!answers[q.id]}
-                    onClick={() => onLearn(q.label, answers[q.id])}
+                    disabled={!answers[q.id] || saved[q.id]}
+                    onClick={() => void learn(q)}
                   >
                     Remember
                   </button>
+                  {saved[q.id] && (
+                    <span className="apply-saved" role="status">
+                      Saved ✓
+                    </span>
+                  )}
+                  {learnError[q.id] && (
+                    <span className="apply-learn-error" role="alert">
+                      {learnError[q.id]}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -134,11 +192,28 @@ export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRet
             <img className="apply-screenshot" src={review.screenshot} alt="Filled application form" />
           )}
 
+          {/* Issue #32 (ux-3): a failed submit must be visible, not silent. */}
+          {submitError && (
+            <div className="apply-submit-error" role="alert">
+              Submit failed: {submitError}
+            </div>
+          )}
+
           <div className="apply-review-actions">
+            {onCancel && (
+              <button
+                className="apply-cancel"
+                disabled={submitting}
+                onClick={() => onCancel(review.jobId)}
+                title="Close this review without submitting"
+              >
+                Cancel — don&apos;t apply
+              </button>
+            )}
             <button
               className="apply-submit"
-              disabled={submitting}
-              onClick={() => onSubmit(review.jobId)}
+              disabled={submitting || review.unmapped.some((q) => !answers[q.id] && !saved[q.id])}
+              onClick={() => onSubmit(review.jobId, answers)}
             >
               {submitting ? 'Submitting…' : 'Submit application'}
             </button>

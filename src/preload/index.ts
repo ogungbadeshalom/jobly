@@ -27,7 +27,9 @@ const api = {
   // slice #5: apply-er
   startApply: () => ipcRenderer.invoke('apply:start'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
-  submitApplication: (jobId: string) => ipcRenderer.invoke('apply:submit', jobId),
+  submitApplication: (jobId: string, answers?: Record<string, string>) =>
+    ipcRenderer.invoke('apply:submit', jobId, answers ?? {}),
+  cancelApplication: (jobId: string) => ipcRenderer.invoke('apply:cancel', jobId),
   retryApplication: (jobId: string) => ipcRenderer.invoke('apply:retry', jobId),
   learnAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('apply:learn', question, answer),

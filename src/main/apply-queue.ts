@@ -6,28 +6,35 @@ export type QueueState =
   | 'filling'
   | 'awaiting-review'
   | 'submitted'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 export const QUEUE_STATES: QueueState[] = [
   'queued',
   'filling',
   'awaiting-review',
   'submitted',
-  'failed'
+  'failed',
+  'cancelled'
 ];
 
 /**
  * Allowed transitions. `submitted` only ever happens from `awaiting-review` —
  * the core safety property: nothing is submitted without user review.
+ * `cancelled` (issue #32, ux-1) is the "don't apply" path: the user saw the
+ * filled form and changed their mind. It is a stop state distinct from
+ * `failed` — no error semantics, no auto-retry, no retry button — and it
+ * never touches the page (only awaiting-review -> submitted does).
  * `failed -> queued` is the retry path (user hits Retry on a failed item);
- * `submitted` is terminal.
+ * `submitted` and `cancelled` are terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   queued: ['filling', 'failed'],
   filling: ['awaiting-review', 'failed'],
-  'awaiting-review': ['submitted', 'failed'],
+  'awaiting-review': ['submitted', 'failed', 'cancelled'],
   submitted: [],
-  failed: ['queued']
+  failed: ['queued'],
+  cancelled: []
 };
 
 export function canTransition(from: QueueState, to: QueueState): boolean {
@@ -97,6 +104,7 @@ export class ApplyStore {
   }
 
   private migrate(): void {
+    this.ensureCancelledState();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,7 +114,7 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled')),
         error TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -115,6 +123,36 @@ export class ApplyStore {
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+    `);
+  }
+
+  /**
+   * Issue #32 (ux-1): databases created before the 'cancelled' state carry a
+   * CHECK constraint that rejects it. SQLite can't ALTER a CHECK, so rebuild
+   * the table when the constraint is stale. No-op for fresh dbs.
+   */
+  private ensureCancelledState(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (!ddl || ddl.sql.includes('cancelled')) return;
+    this.db.run(`
+      CREATE TABLE applications_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        company TEXT NOT NULL,
+        url TEXT NOT NULL,
+        source TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued'
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled')),
+        error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO applications_new SELECT * FROM applications;
+      DROP TABLE applications;
+      ALTER TABLE applications_new RENAME TO applications;
     `);
   }
 

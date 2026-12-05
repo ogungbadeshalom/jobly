@@ -299,11 +299,24 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
 
-  ipcMain.handle('apply:submit', async (_e, jobId: string) => {
+  ipcMain.handle('apply:submit', async (_e, jobId: string, answers?: Record<string, string>) => {
     // Issue #23 (bugs-7): a second submit while one is in flight is rejected
     // by the single-flight guard without clicking the form again.
+    // Issue #32 (features-6): review-panel answers for unmapped questions are
+    // filled into the live form before the submit click.
     try {
-      await agent!.submit(jobId);
+      await agent!.submit(jobId, answers ?? {});
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #32 (ux-1): "don't apply" — awaiting-review -> cancelled, no page
+  // interaction, excluded from retry/auto-processing (terminal state).
+  ipcMain.handle('apply:cancel', (_e, jobId: string) => {
+    try {
+      agent!.cancel(jobId);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };

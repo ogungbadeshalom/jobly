@@ -59,11 +59,18 @@ describe('ApplyPanel', () => {
     expect(onLearn).toHaveBeenCalledWith('Why do you want to work at Acme?', 'Great team and stack.');
   });
 
-  it('submit button calls onSubmit with the review jobId', () => {
+  it('submit button calls onSubmit with the review jobId and typed answers (issue #32)', () => {
     const onSubmit = vi.fn();
     render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
+    // Issue #32 (features-6): a required unmapped question must be answered
+    // before Submit is enabled.
+    const submit = screen.getByText('Submit application') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
+      target: { value: 'Great team and stack.' }
+    });
     fireEvent.click(screen.getByText('Submit application'));
-    expect(onSubmit).toHaveBeenCalledWith('j1');
+    expect(onSubmit).toHaveBeenCalledWith('j1', { q1: 'Great team and stack.' });
   });
 
   it('submit button is disabled while submitting (issue #23 double-submit race)', () => {
@@ -75,11 +82,18 @@ describe('ApplyPanel', () => {
     expect(btn.disabled).toBe(true);
     fireEvent.click(btn);
     expect(onSubmit).not.toHaveBeenCalled();
+    // The review has an unanswered required question, so Submit also stays
+    // disabled after submitting=false (issue #32: required-question guard).
     rerender(<ApplyPanel queue={QUEUE} review={REVIEW} submitting={false} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
     const enabled = screen.getByText('Submit application') as HTMLButtonElement;
-    expect(enabled.disabled).toBe(false);
-    fireEvent.click(enabled);
-    expect(onSubmit).toHaveBeenCalledWith('j1');
+    expect(enabled.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
+      target: { value: 'Great team and stack.' }
+    });
+    const ready = screen.getByText('Submit application') as HTMLButtonElement;
+    expect(ready.disabled).toBe(false);
+    fireEvent.click(ready);
+    expect(onSubmit).toHaveBeenCalledWith('j1', { q1: 'Great team and stack.' });
   });
 
   it('start button is enabled only when something is queued', () => {

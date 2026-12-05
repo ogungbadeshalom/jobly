@@ -311,12 +311,12 @@ export class ApplyAgent {
     }
   }
 
-  /** User approved — click submit. Called from the review panel approve button. */
-  submit(jobId: string): Promise<void> {
-    return this.singleFlight(() => this.doSubmit(jobId));
+  /** User approved — fill the review answers in, then click submit. */
+  submit(jobId: string, answers: Record<string, string> = {}): Promise<void> {
+    return this.singleFlight(() => this.doSubmit(jobId, answers));
   }
 
-  private async doSubmit(jobId: string): Promise<void> {
+  private async doSubmit(jobId: string, answers: Record<string, string>): Promise<void> {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
     if (!row || row.state !== 'awaiting-review') {
@@ -331,6 +331,24 @@ export class ApplyAgent {
       applyStore.setState(jobId, 'failed', 'agent window navigated away — retry to reload the form');
       this.deps.onStateChange();
       throw new Error(`agent window is no longer on ${row.url} — refusing to submit`);
+    }
+    // Issue #32 (features-6): the user may have typed answers for questions
+    // the agent couldn't map. Fill them into the live form before clicking
+    // submit — "Remember" alone must never imply "will be applied this time",
+    // and a required question left blank would submit anyway.
+    const reviewAnswers = Object.entries(answers)
+      .filter(([id, value]) => typeof value === 'string' && value.trim() !== '')
+      .map(([id, value]) => ({ id, value: value.trim() }));
+    if (reviewAnswers.length > 0) {
+      const filled = (await win.webContents.executeJavaScript(
+        fillScript(reviewAnswers),
+        true
+      )) as { ok: boolean; results?: { id: string; ok: boolean }[] } | { ok: false; error: string };
+      if (!('ok' in filled && filled.ok)) {
+        applyStore.setState(jobId, 'failed', 'could not apply review answers to the form');
+        this.deps.onStateChange();
+        throw new Error('could not apply review answers to the form');
+      }
     }
     const clicked = (await win.webContents.executeJavaScript(
       `(() => {
@@ -353,8 +371,25 @@ export class ApplyAgent {
   }
 
   /**
-   * Chain processing (issue #23, bugs-8): after a job reaches a stop state
-   * (awaiting-review, failed, submitted), pull the next queued job and
+   * "Don't apply" (issue #32, ux-1): move the row from awaiting-review to the
+   * terminal 'cancelled' state. Pure bookkeeping — this never touches the
+   * agent window or the page, so it deliberately does NOT take the
+   * single-flight guard (a submit in flight for a different job must not
+   * block a cancel; the state machine itself rejects cancelling a row that
+   * already left awaiting-review).
+   */
+  cancel(jobId: string): void {
+    const { applyStore } = this.deps;
+    const row = applyStore.getByJobId(jobId);
+    if (!row || row.state !== 'awaiting-review') {
+      throw new Error(`job ${jobId} is not awaiting review`);
+    }
+    applyStore.setState(jobId, 'cancelled');
+    this.deps.onStateChange();
+  }
+
+  /**
+   * Chain processing (issue #23, bugs-8): after a job reaches a stop state   * (awaiting-review, failed, submitted), pull the next queued job and
    * process it. Called from the shell's onStateChange handler; no-ops if
    * nothing is queued or the agent is busy.
    */
