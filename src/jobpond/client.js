@@ -7,6 +7,16 @@
 /**
  * Search the JobPond service for jobs.
  *
+ * The real JobPond VPS contract (probed 2026-12-06):
+ *   GET /pool/search?q=<keywords>&limit=<n>   -> { q, mode, days, count, jobs: [...] }
+ * (POST /pool/search exists but ignores the JSON body; /api/jobs/search does
+ * not exist — it 404s.)
+ *
+ * VPS job shape: { url, title ("Company: Role"), company (HTML blob),
+ * location, source, description, first_seen, status, score }. There is no id
+ * field, so one is derived from the job URL; company is derived from the
+ * "Company:" title prefix when the company field is not usable text.
+ *
  * @param {string} baseUrl JobPond base URL, e.g. "https://jobpond.example.com"
  * @param {{keywords?: string[], location?: string, limit?: number}} params search parameters only
  * @param {typeof fetch} [fetchImpl] injectable fetch (defaults to globalThis.fetch)
@@ -17,20 +27,17 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
     throw new Error('searchJobs: baseUrl must be an http(s) URL');
   }
 
-  // Whitelist: build the request body explicitly so nothing extra (e.g. a
+  // Whitelist: build the query string explicitly so nothing extra (e.g. a
   // resume field smuggled in via params) can leak into the request.
-  const body = {};
-  if (Array.isArray(params.keywords)) body.keywords = params.keywords.map(String);
-  if (params.location != null) body.location = String(params.location);
-  if (params.limit != null) body.limit = Number(params.limit);
+  const query = new URLSearchParams();
+  if (Array.isArray(params.keywords) && params.keywords.length > 0) {
+    query.set('q', params.keywords.map(String).join(' '));
+  }
+  if (params.limit != null) query.set('limit', String(Number(params.limit)));
 
   let res;
   try {
-    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/api/jobs/search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/pool/search?${query.toString()}`);
   } catch (err) {
     throw new Error(`JobPond request failed: ${err && err.message ? err.message : err}`);
   }
@@ -50,7 +57,7 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
     throw new Error('JobPond response is malformed: expected { jobs: [...] }');
   }
 
-  return payload.jobs.map(validateJob);
+  return payload.jobs.map(normalizeJob).map(validateJob);
 }
 
 /**
@@ -103,6 +110,40 @@ export function assertHttpUrl(url) {
   if (typeof url !== 'string' || url.length === 0 || !/^https?:\/\//i.test(url)) {
     throw new Error(`job url must be an http(s) URL, got: ${String(url).slice(0, 80)}`);
   }
+}
+
+/**
+ * Map a raw VPS pool entry to the jobly job shape (pre-validation).
+ * @param {object} job raw /pool/search entry
+ */
+function normalizeJob(job) {
+  if (!job || typeof job !== 'object') return job;
+  const rawTitle = typeof job.title === 'string' ? job.title : '';
+  const title = rawTitle;
+  // VPS titles look like "Company: Role" and the company field holds an HTML
+  // blob, so derive a clean company name from the title prefix.
+  const colonIdx = rawTitle.indexOf(':');
+  const derivedCompany = colonIdx > 0 ? rawTitle.slice(0, colonIdx).trim() : '';
+  const company =
+    typeof job.company === 'string' && job.company.trim().length > 0 && !/[<]/.test(job.company)
+      ? job.company.trim()
+      : derivedCompany;
+  // No id on the wire: derive a stable one from the job URL.
+  const id =
+    typeof job.url === 'string' && job.url.length > 0
+      ? job.url
+      : typeof job.first_seen === 'number'
+        ? `pool:${job.first_seen}:${rawTitle}`
+        : rawTitle;
+  return {
+    id,
+    title,
+    company,
+    location: job.location,
+    url: job.url,
+    source: job.source,
+    description: job.description,
+  };
 }
 
 function validateJob(job) {
