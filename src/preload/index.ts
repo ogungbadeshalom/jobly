@@ -49,7 +49,9 @@ const api = {
     const listener = (_e: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on('apply:review', listener);
     return () => ipcRenderer.removeListener('apply:review', listener);
-  }
+  },
+  // Open an ATS link in the user's default browser (Chrome) via the OS shell
+  openExternal: (url: string) => ipcRenderer.invoke('open-external', url)
 };
 
 export type JoblyApi = typeof api;

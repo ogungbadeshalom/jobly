@@ -92,6 +92,18 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
                     {job.company}
                     {job.location ? ` · ${job.location}` : ''} · {job.source}
                   </span>
+                  <a
+                    className="job-link"
+                    href={job.url}
+                    onClick={(e) => {
+                      // Open ATS links in the user's real browser (Chrome) via
+                      // the main process — never navigate the app window.
+                      e.preventDefault();
+                      void window.jobly.openExternal(job.url);
+                    }}
+                  >
+                    View application page
+                  </a>
                 </div>
                 {job.fit && (
                   <span
