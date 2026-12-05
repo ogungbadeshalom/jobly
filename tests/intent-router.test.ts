@@ -1,0 +1,87 @@
+import { describe, it, expect } from 'vitest';
+import { detectJobIntent } from '../src/main/intent-router';
+import { SYSTEM_PROMPT } from '../src/main/system-prompt';
+
+describe('detectJobIntent — positives', () => {
+  it('routes "find me SE roles" to search', () => {
+    expect(detectJobIntent('find me software engineering roles')).toBe('search');
+  });
+
+  it('routes "apply to jobs for me" to apply', () => {
+    expect(detectJobIntent('apply to jobs for me')).toBe('apply');
+  });
+
+  it('routes "jobs matching my resume" to match', () => {
+    expect(detectJobIntent('jobs matching my resume')).toBe('match');
+  });
+
+  it('routes "any openings?" to search', () => {
+    expect(detectJobIntent('any openings?')).toBe('search');
+  });
+
+  it('routes "hiring for designers?" to search', () => {
+    expect(detectJobIntent('hiring for designers?')).toBe('search');
+  });
+
+  it('routes "who is hiring right now" to search', () => {
+    expect(detectJobIntent('who is hiring right now')).toBe('search');
+  });
+
+  it('routes "search for remote jobs" to search', () => {
+    expect(detectJobIntent('search for remote jobs')).toBe('search');
+  });
+
+  it('routes "fill the application for me" to apply', () => {
+    expect(detectJobIntent('fill the application for the Acme role')).toBe('apply');
+  });
+
+  it('routes "show me positions near Lagos" to search', () => {
+    expect(detectJobIntent('show me positions near Lagos')).toBe('search');
+  });
+
+  it('routes "roles matched against the resume" to match', () => {
+    expect(detectJobIntent('show roles matched against my resume')).toBe('match');
+  });
+});
+
+describe('detectJobIntent — negatives', () => {
+  it('does not route "hello"', () => {
+    expect(detectJobIntent('hello')).toBeNull();
+  });
+
+  it('does not route "what is jobly"', () => {
+    expect(detectJobIntent('what is jobly')).toBeNull();
+  });
+
+  it('does NOT route "how do I write a cover letter" (advice, not a search)', () => {
+    expect(detectJobIntent('how do I write a cover letter')).toBeNull();
+  });
+
+  it('does not route past-tense job mentions', () => {
+    expect(detectJobIntent('my previous job was at Acme')).toBeNull();
+  });
+
+  it('does not route empty or non-string input', () => {
+    expect(detectJobIntent('')).toBeNull();
+    expect(detectJobIntent(null as unknown as string)).toBeNull();
+  });
+});
+
+describe('system prompt hardening', () => {
+  it('declares jobly identity and tools', () => {
+    expect(SYSTEM_PROMPT).toContain('You are jobly, a desktop job-application agent');
+    expect(SYSTEM_PROMPT).toContain('JobPond');
+  });
+
+  it('forbids incapacity claims and external job boards', () => {
+    expect(SYSTEM_PROMPT).toContain("never say you can't access listings");
+    expect(SYSTEM_PROMPT).toContain('never suggest external job boards');
+    expect(SYSTEM_PROMPT).toContain('never claim incapacity');
+    expect(SYSTEM_PROMPT).toContain('USE THE TOOLS');
+  });
+
+  it('contains 3 few-shot examples (user/assistant pairs)', () => {
+    expect((SYSTEM_PROMPT.match(/user: /g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect((SYSTEM_PROMPT.match(/assistant: /g) ?? []).length).toBeGreaterThanOrEqual(3);
+  });
+});

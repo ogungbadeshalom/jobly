@@ -125,7 +125,9 @@ export interface AgentDeps {
   /** Called when the agent pauses for review (per-job). */
   onReview: (payload: ReviewPayload) => void;
   /** Called on queue state changes so the UI can update. */
-  onStateChange: () => void;
+  onStateChange: (jobId: string, state: string) => void;
+  /** Optional per-step narration ("Filling contact details…") for chat status. */
+  onStatus?: (text: string) => void;
 }
 
 /**
@@ -237,7 +239,7 @@ export class ApplyAgent {
     if (!row) throw new Error(`unknown application ${jobId}`);
     try {
       applyStore.setState(jobId, 'filling');
-      this.deps.onStateChange();
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
 
       const win = await this.window();
       this.setWindowTitle(row.company);
@@ -249,9 +251,10 @@ export class ApplyAgent {
         assertHttpUrl(row.url);
       } catch (err) {
         applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
-        this.deps.onStateChange();
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
         return;
       }
+      this.deps.onStatus?.(`Opening application at ${row.company}…`);
       await win.loadURL(row.url);
 
       const scrape = (await win.webContents.executeJavaScript(SCRAPE_SCRIPT, true)) as
@@ -259,14 +262,14 @@ export class ApplyAgent {
         | { ok: false; error: string };
       if (!scrape.ok) {
         applyStore.setState(jobId, 'failed', scrape.error);
-        this.deps.onStateChange();
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
         return;
       }
 
       const profile = this.deps.getProfile();
       if (!profile) {
         applyStore.setState(jobId, 'failed', 'no resume/profile uploaded');
-        this.deps.onStateChange();
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
         return;
       }
 
@@ -277,12 +280,14 @@ export class ApplyAgent {
 
       let fillOk = false;
       if (fills.length > 0) {
+        this.deps.onStatus?.('Filling contact details…');
         const result = (await win.webContents.executeJavaScript(fillScript(fills), true)) as
           | { ok: boolean; results?: { id: string; ok: boolean }[] }
           | { ok: false; error: string };
         fillOk = 'results' in result ? result.ok : false;
       }
 
+      this.deps.onStatus?.('Attaching resume…');
       const screenshot = await win.webContents.capturePage();
       const payload: ReviewPayload = {
         jobId,
@@ -299,15 +304,15 @@ export class ApplyAgent {
       };
       if (unmapped.length > 0 && !fillOk) {
         applyStore.setState(jobId, 'failed', 'could not fill any fields');
-        this.deps.onStateChange();
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
         return;
       }
       applyStore.setState(jobId, 'awaiting-review');
-      this.deps.onStateChange();
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
       this.deps.onReview(payload);
     } catch (err) {
       applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
-      this.deps.onStateChange();
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
     }
   }
 
@@ -329,7 +334,7 @@ export class ApplyAgent {
     // whatever is on screen is not the form the user reviewed.
     if (!agentWindowMatchesJob(win.webContents.getURL(), row.url)) {
       applyStore.setState(jobId, 'failed', 'agent window navigated away — retry to reload the form');
-      this.deps.onStateChange();
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
       throw new Error(`agent window is no longer on ${row.url} — refusing to submit`);
     }
     // Issue #32 (features-6): the user may have typed answers for questions
@@ -363,11 +368,11 @@ export class ApplyAgent {
     )) as { ok: boolean; error?: string };
     if (!clicked.ok) {
       applyStore.setState(jobId, 'failed', clicked.error ?? 'submit click failed');
-      this.deps.onStateChange();
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
       return;
     }
     applyStore.setState(jobId, 'submitted');
-    this.deps.onStateChange();
+    this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? "unknown");
   }
 
   /**
