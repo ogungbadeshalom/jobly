@@ -6,7 +6,7 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
-import { ApplyStore, ReviewPayload } from './apply-queue';
+import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { LearnedAnswerStore } from './learned-answers';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
@@ -108,26 +108,29 @@ async function initStore(): Promise<void> {
   }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   /** v2 item 2: apply progress narrated into the chat as status lines. */
-  const applyStatusText = (jobId: string, state: string): string | null =>
-    applyStatusFor(applyStore?.getByJobId(jobId), state);
+  const applyStatusText = (jobId: string, state: string, row?: ApplicationRow): string | null =>
+    applyStatusFor(row ?? applyStore?.getByJobId(jobId), state);
 
   agent = new ApplyAgent({
     applyStore,
     // v2: persistent real-Chrome profile — site logins/cookies survive restarts.
     profileDir: path.join(userData, 'chrome-profile'),
     getProfile: getProfileData,
-    learnedLookup: (q) => learned!.lookup(q),
+    // Lens fix: fuzzy lookup — the agent's question phrasing rarely matches
+    // the saved question verbatim; lookupBest falls back to token-overlap
+    // matching instead of only exact normalized matches.
+    learnedLookup: (q) => learned!.lookupBest(q),
     onReview: (payload) => {
       lastReview = payload;
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
       }
     },
-    onStateChange: (jobId, state) => {
+    onStateChange: (jobId, state, row) => {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send('apply:queue', applyStore!.list());
-          const status = applyStatusText(jobId, state);
+          const status = applyStatusText(jobId, state, row);
           if (status) win.webContents.send('chat:status', status);
         }
       }

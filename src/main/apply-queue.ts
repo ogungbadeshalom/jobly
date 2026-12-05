@@ -179,6 +179,11 @@ export class ApplyStore {
    * so a re-approval after a restart always points at the current (live)
    * server instead of the first session's dead loopback URL. Re-approving an
    * already-queued job just refreshes its metadata.
+   * Lens fix: terminal rows must not be resurrected — a `submitted` or
+   * `cancelled` row records something that actually happened (an application
+   * was sent, or the user said don't-apply); re-approving the same job must
+   * never silently flip history back to 'queued' or re-send it. `failed` is
+   * NOT terminal: re-approval is the legal retry path (failed -> queued).
    */
   enqueue(job: { id: string; title: string; company: string; url: string; source: string }): void {
     this.db.run(
@@ -189,7 +194,9 @@ export class ApplyStore {
          company = excluded.company,
          url = excluded.url,
          source = excluded.source,
-         state = 'queued',
+         state = CASE WHEN applications.state IN ('submitted','cancelled')
+                      THEN applications.state
+                      ELSE 'queued' END,
          error = '',
          updated_at = datetime('now')`,
       [job.id, job.title, job.company, job.url, job.source]
