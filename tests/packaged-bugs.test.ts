@@ -11,25 +11,19 @@ import { join } from 'node:path';
  *   autoSelectFamily lets the socket race both address families.
  */
 
-describe('packaged bug: apply-agent electron import must be a value import', () => {
+describe('packaged bug: apply-agent browser runtime import', () => {
   const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
 
-  it('does not import electron as a type-only import', () => {
-    expect(src).not.toMatch(/import\s+type\s+[^;]*from\s+['"]electron['"]/);
+  it('does not import electron at all (v2 runs in real Chrome via Playwright)', () => {
+    expect(src.match(/from\s+['"]electron['"]/g) ?? []).toEqual([]);
   });
 
-  it('has a value import providing BrowserWindow at runtime', () => {
-    expect(src).toMatch(/import\s+\{[^}]*BrowserWindow[^}]*\}\s+from\s+['"]electron['"]/);
+  it('imports playwright-core as a value import providing chromium at runtime', () => {
+    expect(src).toMatch(/import\s+\{[^}]*chromium[^}]*\}\s+from\s+['"]playwright-core['"]/);
   });
 
-  it('constructs BrowserWindow at runtime (regression is real, not vacuous)', () => {
-    expect(src).toContain('new BrowserWindow(');
-  });
-
-  it('has no other type-only electron import for a runtime-used API', () => {
-    // Any remaining `import type` from electron would be a latent version of
-    // the same bug.
-    expect(src.match(/import\s+type\s+[^;]*from\s+['"]electron['"]/g) ?? []).toEqual([]);
+  it('launches a persistent context at runtime (regression is real, not vacuous)', () => {
+    expect(src).toContain('launchPersistentContext');
   });
 });
 

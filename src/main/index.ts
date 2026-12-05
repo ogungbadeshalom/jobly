@@ -113,6 +113,8 @@ async function initStore(): Promise<void> {
 
   agent = new ApplyAgent({
     applyStore,
+    // v2: persistent real-Chrome profile — site logins/cookies survive restarts.
+    profileDir: path.join(userData, 'chrome-profile'),
     getProfile: getProfileData,
     learnedLookup: (q) => learned!.lookup(q),
     onReview: (payload) => {
@@ -185,9 +187,9 @@ function createWindow(): BrowserWindow {
     win.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
   installMainWindowNavGuards(win.webContents as unknown as Parameters<typeof installMainWindowNavGuards>[0]);
-  // QA blocker #2: register the main window so the apply agent can never
-  // navigate it — the agent only ever touches its own hidden BrowserWindow.
-  agent?.setForbiddenWindowIds([win.id]);
+  // QA blocker #2 (v2): the apply agent runs in a separate real-Chrome
+  // process via Playwright — it structurally cannot host a page in an
+  // Electron main window, so no forbidden-window registration is needed.
   return win;
 }
 
