@@ -54,18 +54,18 @@ describe('QA blocker 2: agent never touches the main window', () => {
     expect(() => assertAgentWindowIsolated({ id: 2, isVisible: () => true }, [])).not.toThrow();
   });
 
-  it('ApplyAgent wires its own window (visibility per config) and a dedicated partition', () => {
+  it('v2: ApplyAgent runs in a separate Playwright process — no Electron window, dedicated profile dir', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
-    expect(src).toMatch(/assertAgentWindowIsolated\(this\.win/);
-    expect(src).toContain("partition: APPLY_PARTITION");
-    expect(src).toContain('visibleApplyBrowser()');
-    // every navigation goes through this.win — never a global window lookup
+    expect(src).toContain('launchPersistentContext');
+    expect(src).toContain('chrome-profile');
+    // no Electron BrowserWindow in the agent at all — isolation is structural
+    expect(src).not.toMatch(/new BrowserWindow\(/);
     expect(src).not.toMatch(/BrowserWindow\.getAllWindows/);
   });
 
-  it('main index registers the main window id as forbidden for the agent', () => {
+  it('main index passes a persistent chrome-profile dir to the agent', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
-    expect(src).toContain('setForbiddenWindowIds([win.id])');
+    expect(src).toContain('chrome-profile');
   });
 });
 
