@@ -28,7 +28,9 @@ const baseApi: Api = {
   startApply: () => Promise.resolve({ ok: true, started: false }),
   submitApplication: () => Promise.resolve({ ok: true }),
   retryApplication: () => Promise.resolve({ ok: true }),
-  learnAnswer: () => Promise.resolve({ ok: true })
+  learnAnswer: () => Promise.resolve({ ok: true }),
+  listLearnedAnswers: () => Promise.resolve([]),
+  deleteLearnedAnswer: () => Promise.resolve({ ok: true })
 };
 
 let overrides: Api = {};

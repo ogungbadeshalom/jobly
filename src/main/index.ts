@@ -327,6 +327,11 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:answers', () => learned!.list());
+  // Issue #33 features-10: view/delete remembered answers.
+  ipcMain.handle('apply:learned-delete', (_e, id: number) => {
+    learned!.delete(id);
+    return { ok: true };
+  });
 }
 
 app.whenReady().then(async () => {

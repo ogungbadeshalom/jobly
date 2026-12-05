@@ -53,7 +53,11 @@ export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRet
     if (!review) setAnswers({});
   }, [review]);
 
-  if (queue.length === 0 && !review) return null;
+  if (queue.length === 0 && !review) {
+    // Issue #33: remembered answers stay viewable/deletable even with no
+    // application in flight. Fragment: renders null until answers load.
+    return <RememberedAnswers refreshKey={0} />;
+  }
 
   const canStart = queue.some((r) => r.state === 'queued');
 
@@ -140,6 +144,75 @@ export function ApplyPanel({ queue, review, submitting, onStart, onSubmit, onRet
             </button>
           </div>
         </div>
+      )}
+
+      <RememberedAnswers refreshKey={queue.length + reviewCount(review)} />
+    </div>
+  );
+}
+
+function reviewCount(review: ReviewPayloadView | null): number {
+  return review ? review.fields.length : 0;
+}
+
+interface LearnedRowView {
+  id: number;
+  question: string;
+  answer: string;
+  created_at: string;
+}
+
+/**
+ * Remembered answers (issue #33 features-10): view + delete of the learning
+ * loop's saved Q&A, so a mis-saved answer can be corrected without deleting
+ * learned.db by hand. Compact, collapsed by default.
+ */
+export function RememberedAnswers({ refreshKey }: { refreshKey: number }): React.ReactElement | null {
+  const [rows, setRows] = useState<LearnedRowView[]>([]);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    // Optional chain: tests render this component without the fake jobly API.
+    window.jobly?.listLearnedAnswers?.().then((r) => setRows(r as LearnedRowView[]));
+  }, [refreshKey]);
+
+  if (rows.length === 0) return null;
+
+  return (
+    <div className="remembered">
+      <button
+        className="remembered-toggle"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        Remembered answers ({rows.length}) {open ? '▾' : '▸'}
+      </button>
+      {open && (
+        <ul className="remembered-list">
+          {rows.map((r) => (
+            <li key={r.id} className="remembered-row">
+              <span className="remembered-question" title={r.question}>
+                {r.question.length > 80 ? r.question.slice(0, 80) + '…' : r.question}
+              </span>
+              <span className="remembered-answer" title={r.answer}>
+                {r.answer.length > 60 ? r.answer.slice(0, 60) + '…' : r.answer}
+              </span>
+              <button
+                className="remembered-delete"
+                onClick={() =>
+                  window.jobly.deleteLearnedAnswer(r.id).then(() =>
+                    window.jobly.listLearnedAnswers().then((next) =>
+                      setRows(next as LearnedRowView[])
+                    )
+                  )
+                }
+                title="Delete this remembered answer"
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
