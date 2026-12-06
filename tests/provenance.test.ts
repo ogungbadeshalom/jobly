@@ -44,4 +44,16 @@ describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shi
   it('B2/B3: the apply:learned bridge (onLearnedSaved) ships in the preload bundle', () => {
     expect(preload).toContain('onLearnedSaved');
   });
+
+  // Lens fixes (5th marker set): the fuzzy learned-answer lookup must be in
+  // the shipped main bundle, and the pdfjs worker registration (v8 QA D1 —
+  // no dynamic import in the packaged main process) must survive bundling.
+  it('lens fix: lookupBest (fuzzy learned lookup) is wired in the main bundle', () => {
+    expect(main).toContain('lookupBest');
+  });
+
+  it('v8 QA D1: the pdfjs static import + globalThis.pdfjsWorker registration ship in the main bundle', () => {
+    expect(main).toContain('pdfjsWorker');
+    expect(main).not.toMatch(/import\(\s*['"]pdfjs-dist/);
+  });
 });
