@@ -78,10 +78,10 @@ export default function App(): React.ReactElement {
         profile?: ResumeProfileView;
       };
       if (result?.ok) {
-        // v4 QA F4: re-read the store after the upload resolves instead of
-        // trusting only the returned payload — guarantees the sidebar
-        // switches from "No resume yet" even if the payload shape drifts.
-        setResume((result.profile as ResumeProfileView) ?? ((await window.jobly.getResume()) as ResumeProfileView | null));
+        // v4 QA F4 / B6: always re-read the store after the upload resolves
+        // instead of trusting the returned payload — guarantees the sidebar
+        // refreshes even if the payload shape drifts.
+        setResume((await window.jobly.getResume()) as ResumeProfileView | null);
       } else if (result?.error) setResumeError(result.error);
     } catch (err) {
       // Surface parse/copy failures — a corrupt PDF must not look like

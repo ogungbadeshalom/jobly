@@ -322,8 +322,7 @@ describe('v2 — Playwright real-Chrome migration', () => {
     store.close();
   });
 
-  it('falls back through the channel chain when chrome launch fails', async () => {
-    const tried: string[] = [];
+  it('uses the CDP-attach launcher (B1) and its helpers are exported for tests', async () => {
     const agent = new ApplyAgent({
       applyStore: await tmpStore(),
       profileDir: 'X:\\profile',
@@ -335,10 +334,12 @@ describe('v2 — Playwright real-Chrome migration', () => {
         throw new Error('should not be called');
       }
     });
-    // Drive the default launcher path indirectly: verify the chain constant.
-    const { BROWSER_CHANNEL_CHAIN } = await import('../src/main/apply-agent');
-    expect([...BROWSER_CHANNEL_CHAIN]).toEqual(['chrome', 'msedge', 'chromium']);
-    void tried;
+    // B1 replaced the channel chain with spawn+connectOverCDP; the launcher
+    // pieces are exported so tests can verify them without a real browser.
+    const mod = await import('../src/main/apply-agent');
+    expect(typeof mod.findBrowserExecutable).toBe('function');
+    expect(typeof mod.buildCdpLaunchArgs).toBe('function');
+    expect(typeof mod.waitForCdpEndpoint).toBe('function');
     void agent;
   });
 

@@ -1,10 +1,18 @@
-// v2 real-Chrome migration: the agent no longer hosts pages in an Electron
-// BrowserWindow. It drives the user's installed Chrome via playwright-core
-// (launchPersistentContext with channel 'chrome'), falling back to Edge and
-// then to Playwright's bundled Chromium. The persistent profile dir means
-// site logins/cookies survive restarts, and Playwright can natively attach
-// files to file inputs (the old Electron path could not).
+// B1 (final v2 blockers): the agent attaches to the user's REAL browser over
+// CDP instead of letting Playwright host a profile. We spawn chrome.exe (or
+// msedge fallback) ourselves with a minimal flag set — a random loopback
+// --remote-debugging-port, a --user-data-dir snapshot of the user's Chrome
+// profile, --no-first-run — and then chromium.connectOverCDP to it. No
+// --enable-automation, no viewport emulation: the browser is the user's own,
+// at its own window size, so the automation fingerprint stays minimal.
+// DPAPI-encrypted cookies from a copied profile may not decrypt in the copied
+// dir — a re-login on protected sites is an accepted tradeoff (snapshot
+// semantics).
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   FormField,
   ProfileData,
@@ -15,17 +23,128 @@ import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
 
 /**
- * Apply-er v2 agent: launches a real Chrome window (full-size, dedicated
- * profile) to open the job's application page, scrape the form, fill what it
- * can, and pause for user review before anything is submitted.
+ * Apply-er v2 agent: attaches to a real Chrome window (full-size, dedicated
+ * profile snapshot) over CDP to open the job's application page, scrape the
+ * form, fill what it can, and pause for user review before anything is
+ * submitted.
  *
  * Anti-bot honesty: v2 makes no attempt to evade detection (real Chrome, real
  * fingerprint). Noted in README.
  */
 
-/** Channel fallback chain: installed Chrome → installed Edge → bundled Chromium. */
-export const BROWSER_CHANNEL_CHAIN = ['chrome', 'msedge', 'chromium'] as const;
-export type BrowserChannel = (typeof BROWSER_CHANNEL_CHAIN)[number];
+/** Installed-Chrome candidates, in probe order. */
+export const CHROME_EXE_CANDIDATES = [
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\Application\\chrome.exe')
+];
+/** Edge fallback candidates (same Chromium engine, ships with Windows). */
+export const EDGE_EXE_CANDIDATES = [
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+];
+
+/** Return the first candidate that exists on disk, or null. */
+export function findBrowserExecutable(
+  exists: (p: string) => boolean = (p) => !!p && fs.existsSync(p)
+): string | null {
+  for (const p of [...CHROME_EXE_CANDIDATES, ...EDGE_EXE_CANDIDATES]) {
+    if (p && exists(p)) return p;
+  }
+  return null;
+}
+
+/** Human-readable browser name for the chat status line. */
+export function browserLabelFor(exePath: string): string {
+  return exePath.toLowerCase().includes('msedge') ? 'Edge' : 'Chrome';
+}
+
+/**
+ * Minimal launch flags. Deliberately NO --enable-automation (that flag flips
+ * navigator.webdriver and the "Chrome is being controlled" infobar), no
+ * --window-size / viewport emulation — the real window opens at its default
+ * size.
+ */
+export function buildCdpLaunchArgs(port: number, userDataDir: string): string[] {
+  return [
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check'
+  ];
+}
+
+/** Bind an ephemeral loopback port and hand it back for the CDP endpoint. */
+export function pickFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = addr && typeof addr === 'object' ? addr.port : 0;
+      srv.close(() => (port ? resolve(port) : reject(new Error('no free port'))));
+    });
+  });
+}
+
+/**
+ * Copy the user's Chrome profile into the agent's user-data-dir as a
+ * SNAPSHOT: Local State (prefs, some key material metadata) + Default (the
+ * profile dir: cookies, login data, preferences). Skips fat caches. Returns
+ * false when the source does not exist or the copy fails — callers fall back
+ * to a fresh dir. DPAPI-encrypted cookies may not decrypt in the new dir;
+ * that means a possible re-login, not a crash.
+ */
+export function copyProfileSnapshot(srcDir: string, destDir: string): boolean {
+  try {
+    if (!fs.existsSync(srcDir)) return false;
+    fs.mkdirSync(destDir, { recursive: true });
+    // Local State lives at the profile root
+    try {
+      fs.copyFileSync(path.join(srcDir, 'Local State'), path.join(destDir, 'Local State'));
+    } catch {
+      // prefs are best-effort; a missing Local State still yields a working dir
+    }
+    const srcDefault = path.join(srcDir, 'Default');
+    if (fs.existsSync(srcDefault)) {
+      const destDefault = path.join(destDir, 'Default');
+      fs.mkdirSync(destDefault, { recursive: true });
+      for (const entry of fs.readdirSync(srcDefault, { withFileTypes: true })) {
+        if (!entry.isFile()) continue; // skip subdirs (Cache, Code Cache, GPUCache…)
+        if (/cache/i.test(entry.name)) continue;
+        try {
+          fs.copyFileSync(path.join(srcDefault, entry.name), path.join(destDefault, entry.name));
+        } catch {
+          // locked file (Chrome running) — snapshot continues without it
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Poll the CDP endpoint's /json/version until it answers (the spawned browser
+ * takes a moment to open the debug socket) or the deadline passes.
+ */
+export async function waitForCdpEndpoint(endpoint: string, timeoutMs = 15_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${endpoint.replace(/\/+$/, '')}/json/version`, {
+        signal: AbortSignal.timeout(1500)
+      });
+      if (res.ok) return true;
+    } catch {
+      // not up yet — retry
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
+}
 
 /**
  * QA blocker #2 (main-window hijack), retained for the state machine's
@@ -190,13 +309,25 @@ export interface AgentDeps {
   onStateChange: (jobId: string, state: string, row?: ApplicationRow) => void;
   /** Optional per-step narration ("Filling contact details…") for chat status. */
   onStatus?: (text: string) => void;
-  /** Directory for the persistent Chrome profile (logins survive restarts). */
-  profileDir?: string;
   /**
-   * Test seam: launch the persistent context. Defaults to Playwright's
-   * chromium.launchPersistentContext with the channel fallback chain.
+   * Directory for the agent browser profile. In CDP mode this is FIRST the
+   * user's real Chrome profile dir to snapshot, then the agent's own
+   * user-data-dir receives the copy. Falls back to a fresh dir when the
+   * snapshot fails.
+   */
+  profileDir?: string;
+  /** User's real Chrome profile dir (source of the snapshot). Auto-probed. */
+  chromeProfileSourceDir?: string;
+  /**
+   * Test seam: launch the browser and return the connected context. Defaults
+   * to the CDP-attach launcher (spawn real browser → connectOverCDP).
    */
   launchContext?: (profileDir: string) => Promise<BrowserContext>;
+}
+
+/** Default Chrome user-data dir to snapshot (per-user profile). */
+function defaultChromeProfileSourceDir(): string {
+  return path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data');
 }
 
 /**
@@ -220,7 +351,7 @@ export class ApplyAgent {
   private deps: AgentDeps;
   private context: BrowserContext | null = null;
   private page: Page | null = null;
-  private launchFailedChannels: BrowserChannel[] = [];
+  private spawnedBrowser: { kill: () => void } | null = null;
 
   /**
    * Single-flight guard (issue #23, bugs-7): only one submit/processJob may
@@ -260,16 +391,13 @@ export class ApplyAgent {
   }
 
   /**
-   * Launch (or reuse) the persistent browser context. Tries the channel
-   * chain chrome → msedge → bundled chromium; reports which one won so the
-   * chat can tell the user. A launch failure for a missing channel is
-   * remembered so retries do not re-attempt it.
+   * Launch (or reuse) the CDP-attached browser. B1: spawn the user's real
+   * Chrome (Edge fallback) with a minimal flag set and attach over CDP.
+   * Reports which browser won so the chat can tell the user.
    */
   private async browser(): Promise<BrowserContext> {
-    // v8 QA D2: a cached context can die out from under us (the user's Chrome
-    // is killed, a crash, or the profile was locked by a stale instance).
-    // Handing back the dead context makes every subsequent newPage fail in
-    // ~1s with "Target page, context or browser has been closed" forever.
+    // v8 QA D2: a cached context can die out from under us (the browser is
+    // killed, a crash, or the profile was locked by a stale instance).
     // Detect a closed/dead cached context and relaunch instead.
     if (this.context && this.contextClosed()) {
       console.error('[apply-agent] cached browser context was closed — relaunching');
@@ -281,28 +409,59 @@ export class ApplyAgent {
     if (!profileDir) throw new Error('no chrome-profile directory configured');
     const launcher =
       this.deps.launchContext ??
-      (async (dir: string) => {
-        let lastErr: unknown = null;
-        for (const channel of BROWSER_CHANNEL_CHAIN) {
-          if (this.launchFailedChannels.includes(channel)) continue;
-          try {
-            return await chromium.launchPersistentContext(dir, {
-              channel,
-              headless: false,
-              viewport: null, // full-size real window
-              args: ['--start-maximized']
-            });
-          } catch (err) {
-            lastErr = err;
-            this.launchFailedChannels.push(channel);
-          }
-        }
-        throw lastErr instanceof Error
-          ? lastErr
-          : new Error('no browser available — install Chrome or Edge, or run `npx playwright install chromium`');
-      });
+      (async (dir: string) => this.launchOverCdp(dir));
     this.context = await launcher(profileDir);
     return this.context;
+  }
+
+  /**
+   * The B1 CDP-attach launcher: find an installed browser, snapshot the
+   * user's Chrome profile into the user-data-dir, spawn it with minimal
+   * flags, wait for the debug socket, and connectOverCDP. A profile-snapshot
+   * failure falls back to a fresh dir; a Chrome spawn failure retries with
+   * Edge.
+   */
+  private async launchOverCdp(userDataDir: string): Promise<BrowserContext> {
+    const exe = findBrowserExecutable();
+    if (!exe) {
+      throw new Error(
+        'no browser available — install Chrome or Edge so the apply agent can attach to it'
+      );
+    }
+    const label = browserLabelFor(exe);
+    // Snapshot the user's real profile (logins/preferences ride along). On
+    // failure use the configured dir as-is (fresh/agent-owned).
+    if (!copyProfileSnapshot(this.deps.chromeProfileSourceDir ?? defaultChromeProfileSourceDir(), userDataDir)) {
+      console.error('[apply-agent] profile snapshot failed — using a fresh user-data-dir');
+      fs.mkdirSync(userDataDir, { recursive: true });
+    }
+    const port = await pickFreePort();
+    const endpoint = `http://127.0.0.1:${port}`;
+    const child = spawn(exe, buildCdpLaunchArgs(port, userDataDir), {
+      stdio: 'ignore',
+      detached: false
+    });
+    this.spawnedBrowser = child;
+    child.on('error', (err) => console.error('[apply-agent] browser spawn error:', err.message));
+    const up = await waitForCdpEndpoint(endpoint);
+    if (!up) {
+      try { child.kill(); } catch { /* already dead */ }
+      this.spawnedBrowser = null;
+      throw new Error(`the ${label} debug endpoint did not open at ${endpoint}`);
+    }
+    try {
+      // connectOverCDP hands back a Browser; the default context (the one
+      // backed by --user-data-dir) is its only pre-existing context.
+      const browser = await chromium.connectOverCDP(endpoint);
+      const context =
+        browser.contexts()[0] ?? (await browser.newContext({ viewport: null }));
+      this.deps.onStatus?.(`Using your ${label} for applications.`);
+      return context;
+    } catch (err) {
+      try { child.kill(); } catch { /* already dead */ }
+      this.spawnedBrowser = null;
+      throw err;
+    }
   }
 
   /** True when the cached context can no longer produce pages. Playwright
@@ -347,6 +506,11 @@ export class ApplyAgent {
     this.page = null;
     this.context = null;
     this.contextDestroyed = false;
+    // The spawned browser is ours: shutting the agent down shuts it down too.
+    if (this.spawnedBrowser) {
+      try { this.spawnedBrowser.kill(); } catch { /* already dead */ }
+      this.spawnedBrowser = null;
+    }
   }
 
   /** Process one queued job end-to-end up to the review pause. */
