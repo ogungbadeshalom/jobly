@@ -57,6 +57,25 @@ const api = {
     ipcRenderer.on('apply:review', listener);
     return () => ipcRenderer.removeListener('apply:review', listener);
   },
+  // ── v2: Settings page + onboarding ───────────────────────────────────
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setProfile: (fields: Record<string, string>) =>
+    ipcRenderer.invoke('settings:setProfile', fields),
+  saveSettingsAnswer: (question: string, answer: string) =>
+    ipcRenderer.invoke('settings:saveAnswer', question, answer),
+  deleteSettingsAnswer: (id: number) => ipcRenderer.invoke('settings:deleteAnswer', id),
+  setEmailConfig: (config: Record<string, unknown>) =>
+    ipcRenderer.invoke('settings:setEmail', config),
+  clearEmailConfig: () => ipcRenderer.invoke('settings:clearEmail'),
+  setOnboardingStatus: (status: string) =>
+    ipcRenderer.invoke('settings:setOnboardingStatus', status),
+  seedOnboardingAnswers: (answers: Array<{ question: string; answer: string }>) =>
+    ipcRenderer.invoke('settings:seedAnswers', answers),
+  setPreference: (key: string, value: unknown) =>
+    ipcRenderer.invoke('settings:setPreference', key, value),
+  getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
+  resetSettings: () => ipcRenderer.invoke('settings:resetAll'),
+  checkApplyGate: () => ipcRenderer.invoke('apply:gate'),
   // Open an ATS link in the user's default browser (Chrome) via the OS shell
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url)
 };

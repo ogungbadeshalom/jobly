@@ -33,7 +33,27 @@ const baseApi: Api = {
   learnAnswer: () => Promise.resolve({ ok: true }),
   listLearnedAnswers: () => Promise.resolve([]),
   deleteLearnedAnswer: () => Promise.resolve({ ok: true }),
-  onLearnedSaved: () => () => {}
+  onLearnedSaved: () => () => {},
+  getSettings: () =>
+    Promise.resolve({
+      profile: { name: '', email: '', phone: '', location: '' },
+      answers: [],
+      emailConfigured: false,
+      email: null,
+      onboardingStatus: 'completed',
+      prefs: { showApplyBrowser: null, chromeProfile: null }
+    }),
+  setProfile: () => Promise.resolve({ ok: true }),
+  saveSettingsAnswer: () => Promise.resolve({ ok: true }),
+  deleteSettingsAnswer: () => Promise.resolve({ ok: true }),
+  setEmailConfig: () => Promise.resolve({ ok: true }),
+  clearEmailConfig: () => Promise.resolve({ ok: true }),
+  setOnboardingStatus: () => Promise.resolve({ ok: true }),
+  seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
+  setPreference: () => Promise.resolve({ ok: true }),
+  getPreference: () => Promise.resolve(null),
+  resetSettings: () => Promise.resolve({ ok: true }),
+  checkApplyGate: () => Promise.resolve({ ok: true })
 };
 
 let overrides: Api = {};

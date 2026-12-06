@@ -1,0 +1,150 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
+import { afterEach } from 'vitest';
+import React from 'react';
+import SettingsModal from '../src/renderer/SettingsModal';
+import OnboardingWizard from '../src/renderer/OnboardingWizard';
+import { __setApiOverride, resetApiOverrides } from './app-test-helpers';
+
+const profile = { name: 'Ada Lovelace', email: 'ada@example.com', phone: '555', location: 'London' };
+
+function settingsFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    profile,
+    answers: [
+      { id: 1, question: 'Are you authorized to work in the US?', normalized: 'are you authorized to work in the us', answer: 'Yes' }
+    ],
+    emailConfigured: true,
+    email: { host: 'imap.gmail.com', port: 993, user: 'ada@example.com', hasPassword: true },
+    onboardingStatus: 'completed',
+    prefs: { showApplyBrowser: null, chromeProfile: null },
+    ...overrides
+  };
+}
+
+beforeEach(() => resetApiOverrides());
+afterEach(() => cleanup());
+
+function typeInto(el: Element, value: string): void {
+  fireEvent.change(el, { target: { value } });
+}
+
+describe('SettingsModal', () => {
+  it('renders 7 tabs', async () => {
+    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Profile' })).toBeTruthy());
+    for (const t of ['Resume', 'Career history', 'Answers library', 'Email access', 'Billing', 'Preferences']) {
+      expect(screen.getByRole('tab', { name: t })).toBeTruthy();
+    }
+  });
+
+  it('Profile tab shows prefilled fields from settings and saves edits', async () => {
+    const setProfile = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      setProfile
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    const nameInput = await screen.findByLabelText('Full name');
+    expect((nameInput as HTMLInputElement).value).toBe('Ada Lovelace');
+    typeInto(nameInput, 'Ada L');
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(setProfile).toHaveBeenCalled());
+    expect(setProfile.mock.calls[0][0]).toMatchObject({ name: 'Ada L' });
+  });
+
+  it('Answers library lists answers and deletes one', async () => {
+    const deleteAnswer = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      deleteSettingsAnswer: deleteAnswer
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Answers library' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Answers library' }));
+    expect(await screen.findByText('Are you authorized to work in the US?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /delete answer/i }));
+    await waitFor(() => expect(deleteAnswer).toHaveBeenCalledWith(1));
+  });
+
+  it('Email access tab shows IMAP config form and provider guides', async () => {
+    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    expect(screen.getByLabelText('IMAP host')).toBeTruthy();
+    expect(screen.getByLabelText(/IMAP port/i)).toBeTruthy();
+    expect(screen.getAllByText(/Gmail/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/app password/i).length).toBeGreaterThan(0);
+  });
+
+  it('Billing tab shows coming-soon stub with license input + credits display', async () => {
+    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Billing' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Billing' }));
+    expect(screen.getAllByText(/coming soon/i).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/license key/i)).toBeTruthy();
+    expect(screen.getAllByText(/credits/i).length).toBeGreaterThan(0);
+  });
+
+  it('Preferences tab has apply-browser toggle and data reset', async () => {
+    const setPreference = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      setPreference
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Preferences' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preferences' }));
+    const toggle = await screen.findByLabelText(/show apply browser/i);
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(setPreference).toHaveBeenCalledWith('showApplyBrowser', expect.anything())
+    );
+    expect(screen.getByRole('button', { name: /reset all data/i })).toBeTruthy();
+  });
+
+  it('does not render when closed', () => {
+    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    render(React.createElement(SettingsModal, { open: false, onClose: () => {} }));
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+});
+
+describe('OnboardingWizard', () => {
+  it('walks resume → profile confirm → common answers → done', async () => {
+    const setOnboardingStatus = vi.fn(() => Promise.resolve({ ok: true }));
+    const seedOnboardingAnswers = vi.fn(() => Promise.resolve({ ok: true }));
+    const setProfile = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getResume: () =>
+        Promise.resolve({ title: 'Engineer', skills: ['TypeScript'], summary: '', fileName: 'cv.pdf' }),
+      setOnboardingStatus,
+      seedOnboardingAnswers,
+      setProfile
+    });
+    render(React.createElement(OnboardingWizard, { onDone: () => {}, onSkip: () => {} }));
+    // Step 1: resume — already uploaded, so Confirm and continue
+    await screen.findByText('Your resume');
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    // Step 2: profile confirm
+    await screen.findByLabelText('Full name');
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    // Step 3: common answers
+    await screen.findByLabelText(/authorized to work/i);
+    typeInto(screen.getByLabelText(/authorized to work/i), 'Yes');
+    fireEvent.click(screen.getByRole('button', { name: /finish/i }));
+    await waitFor(() => expect(seedOnboardingAnswers).toHaveBeenCalled());
+    expect(setOnboardingStatus).toHaveBeenCalledWith('completed');
+  });
+
+  it('skip link marks onboarding skipped and calls onSkip', async () => {
+    const setOnboardingStatus = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({ setOnboardingStatus });
+    render(React.createElement(OnboardingWizard, { onDone: () => {}, onSkip: () => {} }));
+    fireEvent.click(screen.getByRole('button', { name: /skip for now/i }));
+    await waitFor(() => expect(setOnboardingStatus).toHaveBeenCalledWith('skipped'));
+  });
+});

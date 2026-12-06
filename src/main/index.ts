@@ -8,6 +8,7 @@ import { parseResumeFile } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { LearnedAnswerStore } from './learned-answers';
+import { SettingsStore } from './settings-store';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
@@ -24,6 +25,7 @@ let resumeStore: ResumeStore | null = null;
 let approvals: ApprovalStore | null = null;
 let applyStore: ApplyStore | null = null;
 let learned: LearnedAnswerStore | null = null;
+let settings: SettingsStore | null = null;
 let agent: ApplyAgent | null = null;
 let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
@@ -132,6 +134,7 @@ async function initStore(): Promise<void> {
     console.log(`apply queue: swept ${swept.length} stale loopback application(s)`);
   }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
+  settings = await SettingsStore.create(path.join(userData, 'settings.db'));
   /** v2 item 2: apply progress narrated into the chat as status lines. */
   const applyStatusText = (jobId: string, state: string, row?: ApplicationRow): string | null =>
     applyStatusFor(row ?? applyStore?.getByJobId(jobId), state);
@@ -145,6 +148,8 @@ async function initStore(): Promise<void> {
     // the saved question verbatim; lookupBest falls back to token-overlap
     // matching instead of only exact normalized matches.
     learnedLookup: (q) => learned!.lookupBest(q),
+    // v2 settings-wins: Settings answers beat learned answers on conflict.
+    settingsLookup: (q) => settings!.lookupAnswer(q, () => null),
     onReview: (payload) => {
       lastReview = payload;
       for (const win of BrowserWindow.getAllWindows()) {
@@ -372,6 +377,18 @@ function registerIpc(): void {
 
   // ── Slice #5: apply-er ────────────────────────────────────────────────
   ipcMain.handle('apply:start', async () => {
+    // v2 user decision: applications are BLOCKED until required profile info
+    // (name+email) and email access exist. Skipped-onboarding users can chat
+    // freely but cannot apply — and the agent never guesses missing answers.
+    const blocked = (() => {
+      const missing: string[] = [];
+      if (!settings!.hasProfileRequirements()) missing.push('profile');
+      if (!settings!.emailConfigured()) missing.push('email');
+      return missing;
+    })();
+    if (blocked.length > 0) {
+      return { ok: false, blocked, error: 'fill in the required details first' };
+    }
     // Move slice #4 approvals into the apply queue (one job at a time).
     for (const a of approvals!.list()) {
       applyStore!.enqueue({
@@ -447,6 +464,110 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:answers', () => learned!.list());
 
+  // ── v2: Settings page + onboarding ───────────────────────────────────
+  const gateOrBlock = (): { ok: false; blocked: string[] } | null => {
+    // User decision: applications are BLOCKED until (a) profile name+email
+    // exist and (b) email access is configured. The renderer shows a
+    // "fill in the required details first" link to Settings.
+    const blocked: string[] = [];
+    if (!settings!.hasProfileRequirements()) blocked.push('profile');
+    if (!settings!.emailConfigured()) blocked.push('email');
+    if (blocked.length === 0) return null;
+    return { ok: false, blocked };
+  };
+
+  ipcMain.handle('settings:get', () => ({
+    profile: settings!.getProfile(),
+    answers: settings!.listAnswers(),
+    emailConfigured: settings!.emailConfigured(),
+    email: settings!.getEmailConfig()
+      ? { host: settings!.getEmailConfig()!.host, port: settings!.getEmailConfig()!.port, user: settings!.getEmailConfig()!.user, hasPassword: true }
+      : null,
+    onboardingStatus: settings!.getOnboardingStatus(),
+    prefs: {
+      showApplyBrowser: settings!.getPreference('showApplyBrowser'),
+      chromeProfile: settings!.getPreference('chromeProfile')
+    }
+  }));
+
+  ipcMain.handle('settings:setProfile', (_e, fields) => {
+    const f = (fields ?? {}) as Record<string, unknown>;
+    const clean = {
+      name: typeof f.name === 'string' ? f.name : undefined,
+      email: typeof f.email === 'string' ? f.email : undefined,
+      phone: typeof f.phone === 'string' ? f.phone : undefined,
+      location: typeof f.location === 'string' ? f.location : undefined
+    };
+    settings!.setProfile(clean);
+    return { ok: true, profile: settings!.getProfile() };
+  });
+
+  ipcMain.handle('settings:saveAnswer', (_e, question: string, answer: string) => {
+    settings!.saveAnswer(String(question ?? ''), String(answer ?? ''));
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:deleteAnswer', (_e, id: number) => {
+    settings!.deleteAnswer(Number(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:setEmail', (_e, config) => {
+    const c = (config ?? {}) as Record<string, unknown>;
+    const host = String(c.host ?? '').trim();
+    const port = Number(c.port ?? 993);
+    const user = String(c.user ?? '').trim();
+    const password = String(c.password ?? '').trim();
+    if (!host || !user || !password || !Number.isFinite(port) || port <= 0) {
+      return { ok: false, error: 'host, port, user and password are required' };
+    }
+    settings!.setEmailConfig({ host, port, user, password });
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:clearEmail', () => {
+    settings!.clearEmailConfig();
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:setOnboardingStatus', (_e, status: string) => {
+    if (status !== 'completed' && status !== 'skipped') {
+      return { ok: false, error: 'invalid status' };
+    }
+    settings!.setOnboardingStatus(status);
+    return { ok: true };
+  });
+
+  // Onboarding wizard finish: seed common answers into the library.
+  ipcMain.handle('settings:seedAnswers', (_e, answers) => {
+    const list = Array.isArray(answers) ? answers : [];
+    settings!.seedOnboardingAnswers(
+      list
+        .filter((a): a is { question: string; answer: string } =>
+          !!a && typeof (a as { question?: unknown }).question === 'string' &&
+          typeof (a as { answer?: unknown }).answer === 'string')
+    );
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:setPreference', (_e, key: string, value: unknown) => {
+    if (typeof key !== 'string' || key.length === 0) return { ok: false };
+    settings!.setPreference(key, value);
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:getPreference', (_e, key: string) => {
+    if (typeof key !== 'string' || key.length === 0) return null;
+    return settings!.getPreference(key);
+  });
+
+  ipcMain.handle('settings:resetAll', () => {
+    settings!.resetAll();
+    return { ok: true };
+  });
+
+  ipcMain.handle('apply:gate', () => gateOrBlock() ?? { ok: true });
+
   // User requirement: ATS application links open in the user's real browser
   // (Chrome) via the OS shell — never in an embedded view. shell.openExternal
   // on Windows launches the default browser; validate to http(s) first
@@ -481,6 +602,7 @@ app.on('window-all-closed', () => {
   approvals?.close();
   applyStore?.close();
   learned?.close();
+  settings?.close();
   void agent?.close();
   if (mockPond) void mockPond.close();
   if (process.platform !== 'darwin') app.quit();

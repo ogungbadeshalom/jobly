@@ -301,6 +301,8 @@ export interface AgentDeps {
   applyStore: ApplyStore;
   getProfile: () => ProfileData | null;
   learnedLookup: (question: string) => string | null;
+  /** v2: Settings-wins lookup — checked before learnedLookup when set. */
+  settingsLookup?: (question: string) => string | null;
   /** Called when the agent pauses for review (per-job). */
   onReview: (payload: ReviewPayload) => void;
   /** Called on queue state changes so the UI can update. The row (freshly
@@ -555,7 +557,12 @@ export class ApplyAgent {
         return;
       }
 
-      const { mapped, unmapped } = mapForm(scrape.fields, profile, this.deps.learnedLookup);
+      // v2 settings-wins: settingsLookup (when wired) runs BEFORE learnedLookup
+      // so an answer saved in Settings always beats one learned in chat.
+      const lookup = this.deps.settingsLookup
+        ? (q: string) => this.deps.settingsLookup!(q) ?? this.deps.learnedLookup(q)
+        : this.deps.learnedLookup;
+      const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup);
 
       let fillOk = false;
       const textFills = mapped.filter((m) => m.value !== null && m.field.type !== 'file');

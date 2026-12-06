@@ -1,0 +1,489 @@
+import React, { useEffect, useState } from 'react';
+
+/**
+ * Settings modal (v2 item 1) — 7 tabs, Linear-clean dark (existing tokens).
+ * Data source: settings:get IPC via window.jobly.
+ */
+
+export interface SettingsView {
+  profile: { name: string; email: string; phone: string; location: string };
+  answers: Array<{ id: number; question: string; answer: string }>;
+  emailConfigured: boolean;
+  email: { host: string; port: number; user: string; hasPassword: boolean } | null;
+  onboardingStatus: string;
+  prefs: { showApplyBrowser: unknown; chromeProfile: unknown };
+}
+
+const TABS = [
+  'Profile',
+  'Resume',
+  'Career history',
+  'Answers library',
+  'Email access',
+  'Billing',
+  'Preferences'
+] as const;
+
+export default function SettingsModal(props: {
+  open: boolean;
+  onClose: () => void;
+  initialTab?: string;
+}): React.ReactElement | null {
+  const { open, onClose, initialTab } = props;
+  const [settings, setSettings] = useState<SettingsView | null>(null);
+  const [tab, setTab] = useState<string>(initialTab ?? 'Profile');
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [profileDraft, setProfileDraft] = useState<SettingsView['profile'] | null>(null);
+  const [newQuestion, setNewQuestion] = useState('');
+  const [newAnswer, setNewAnswer] = useState('');
+  const [emailDraft, setEmailDraft] = useState({ host: '', port: '993', user: '', password: '' });
+  const [licenseKey, setLicenseKey] = useState('');
+  const [credits] = useState(0);
+
+  const reload = async () => {
+    const s = (await window.jobly.getSettings()) as SettingsView;
+    setSettings(s);
+    setProfileDraft(s.profile);
+  };
+
+  useEffect(() => {
+    if (open) void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  if (!open) return null;
+
+  const flash = (msg: string) => {
+    setSaveMsg(msg);
+    window.setTimeout(() => setSaveMsg(null), 2500);
+  };
+
+  const saveProfile = async () => {
+    if (!profileDraft) return;
+    await window.jobly.setProfile(profileDraft);
+    flash('Profile saved');
+    await reload();
+  };
+
+  const addAnswer = async () => {
+    if (!newQuestion.trim() || !newAnswer.trim()) return;
+    await window.jobly.saveSettingsAnswer(newQuestion.trim(), newAnswer.trim());
+    setNewQuestion('');
+    setNewAnswer('');
+    flash('Answer saved');
+    await reload();
+  };
+
+  const deleteAnswer = async (id: number) => {
+    await window.jobly.deleteSettingsAnswer(id);
+    await reload();
+  };
+
+  const saveEmail = async () => {
+    const res = (await window.jobly.setEmailConfig({
+      host: emailDraft.host,
+      port: Number(emailDraft.port),
+      user: emailDraft.user,
+      password: emailDraft.password
+    })) as { ok: boolean; error?: string };
+    flash(res.ok ? 'Email access saved' : res.error || 'Could not save');
+    if (res.ok) await reload();
+  };
+
+  const clearEmail = async () => {
+    await window.jobly.clearEmailConfig();
+    flash('Email access removed');
+    await reload();
+  };
+
+  const resetAll = async () => {
+    await window.jobly.resetSettings();
+    flash('All settings data reset');
+    await reload();
+  };
+
+  const toggleApplyBrowser = async () => {
+    const next = !settings?.prefs.showApplyBrowser;
+    await window.jobly.setPreference('showApplyBrowser', next);
+    await reload();
+  };
+
+  return (
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="modal settings-modal">
+        <div className="settings-head">
+          <h2>Settings</h2>
+          <button className="icon-btn" aria-label="Close settings" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        <div className="settings-body">
+          <div className="tab-list" role="tablist" aria-label="Settings sections">
+            {TABS.map((t) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                className={`tab-btn ${tab === t ? 'active' : ''}`}
+                onClick={() => setTab(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="tab-panel" role="tabpanel">
+            {saveMsg && (
+              <div className="save-flash" role="status">
+                {saveMsg}
+              </div>
+            )}
+            {!settings && <div className="empty">Loading settings…</div>}
+
+            {settings && tab === 'Profile' && profileDraft && (
+              <div className="form-col">
+                <p className="hint">Your profile is the primary answer source for applications.</p>
+                <label htmlFor="pf-name">Full name</label>
+                <input
+                  id="pf-name"
+                  value={profileDraft.name}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, name: e.target.value })}
+                />
+                <label htmlFor="pf-email">Email</label>
+                <input
+                  id="pf-email"
+                  type="email"
+                  value={profileDraft.email}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, email: e.target.value })}
+                />
+                <label htmlFor="pf-phone">Phone</label>
+                <input
+                  id="pf-phone"
+                  value={profileDraft.phone}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, phone: e.target.value })}
+                />
+                <label htmlFor="pf-location">Location</label>
+                <input
+                  id="pf-location"
+                  value={profileDraft.location}
+                  onChange={(e) => setProfileDraft({ ...profileDraft, location: e.target.value })}
+                />
+                <button className="primary-btn" onClick={saveProfile}>
+                  Save profile
+                </button>
+                {!settings.profile.name || !settings.profile.email ? (
+                  <p className="warning-line" role="alert">
+                    Applications are blocked until name and email are filled in.
+                  </p>
+                ) : null}
+              </div>
+            )}
+
+            {settings && tab === 'Resume' && <ResumeTab onFlash={flash} />}
+
+            {settings && tab === 'Career history' && <CareerHistoryTab />}
+
+            {settings && tab === 'Answers library' && (
+              <div className="form-col">
+                <p className="hint">
+                  Answers saved here WIN over anything learned in chat for the same question.
+                </p>
+                {settings.answers.length === 0 && (
+                  <div className="empty">No saved answers yet.</div>
+                )}
+                {settings.answers.map((a) => (
+                  <div key={a.id} className="answer-row">
+                    <div className="answer-q">{a.question}</div>
+                    <div className="answer-a">{a.answer}</div>
+                    <button
+                      className="danger-btn small"
+                      aria-label={`Delete answer: ${a.question}`}
+                      onClick={() => deleteAnswer(a.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+                <h3>Add an answer</h3>
+                <label htmlFor="ans-q">Question</label>
+                <input
+                  id="ans-q"
+                  value={newQuestion}
+                  onChange={(e) => setNewQuestion(e.target.value)}
+                  placeholder="e.g. Are you authorized to work in the US?"
+                />
+                <label htmlFor="ans-a">Answer</label>
+                <input
+                  id="ans-a"
+                  value={newAnswer}
+                  onChange={(e) => setNewAnswer(e.target.value)}
+                  placeholder="Your answer"
+                />
+                <button className="primary-btn" onClick={addAnswer}>
+                  Save answer
+                </button>
+              </div>
+            )}
+
+            {settings && tab === 'Email access' && (
+              <div className="form-col">
+                <p className="hint">
+                  IMAP + app password — used to fetch verification codes on demand when an
+                  application form asks for one. Never polled in background. Required for
+                  applications.
+                </p>
+                {settings.emailConfigured && settings.email && (
+                  <p className="success-line">
+                    Configured: {settings.email.user} via {settings.email.host}:{settings.email.port}
+                  </p>
+                )}
+                <label htmlFor="em-host">IMAP host</label>
+                <input
+                  id="em-host"
+                  value={emailDraft.host}
+                  onChange={(e) => setEmailDraft({ ...emailDraft, host: e.target.value })}
+                  placeholder="imap.gmail.com"
+                />
+                <label htmlFor="em-port">IMAP port</label>
+                <input
+                  id="em-port"
+                  type="number"
+                  value={emailDraft.port}
+                  onChange={(e) => setEmailDraft({ ...emailDraft, port: e.target.value })}
+                />
+                <label htmlFor="em-user">Email address</label>
+                <input
+                  id="em-user"
+                  value={emailDraft.user}
+                  onChange={(e) => setEmailDraft({ ...emailDraft, user: e.target.value })}
+                />
+                <label htmlFor="em-pass">App password</label>
+                <input
+                  id="em-pass"
+                  type="password"
+                  value={emailDraft.password}
+                  onChange={(e) => setEmailDraft({ ...emailDraft, password: e.target.value })}
+                />
+                <button className="primary-btn" onClick={saveEmail}>
+                  Save email access
+                </button>
+                {settings.emailConfigured && (
+                  <button className="danger-btn" onClick={clearEmail}>
+                    Remove email access
+                  </button>
+                )}
+                <div className="provider-guides">
+                  <h3>Provider guides</h3>
+                  <p>
+                    <strong>Gmail:</strong> enable 2-step verification, then create an app
+                    password at myaccount.google.com → Security → App passwords. Use
+                    imap.gmail.com, port 993.
+                  </p>
+                  <p>
+                    <strong>Outlook:</strong> use outlook.office365.com, port 993, with an app
+                    password from account.microsoft.com → Security.
+                  </p>
+                  <p>
+                    <strong>Other:</strong> use your provider's IMAP host and port 993 (SSL).
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {settings && tab === 'Billing' && (
+              <div className="form-col">
+                <h3>License activation</h3>
+                <label htmlFor="lic-key">License key</label>
+                <input
+                  id="lic-key"
+                  value={licenseKey}
+                  onChange={(e) => setLicenseKey(e.target.value)}
+                  placeholder="Paste your license key"
+                />
+                <button className="primary-btn" disabled>
+                  Activate (coming soon)
+                </button>
+                <h3>Credits</h3>
+                <p className="credits-line">
+                  Credits balance: <strong>{credits}</strong>
+                </p>
+                <p className="hint">
+                  Billing and credit purchases are coming soon. Your license and credits will
+                  appear here.
+                </p>
+              </div>
+            )}
+
+            {settings && tab === 'Preferences' && (
+              <div className="form-col">
+                <label className="toggle-row" htmlFor="pref-apply-browser">
+                  <input
+                    id="pref-apply-browser"
+                    type="checkbox"
+                    checked={!!settings.prefs.showApplyBrowser}
+                    onChange={toggleApplyBrowser}
+                  />
+                  Show apply browser window while applying
+                </label>
+                <h3>Chrome profile</h3>
+                <p className="hint">
+                  Jobly detects your Chrome profile once, remembers it, and reuses it for
+                  applications.
+                </p>
+                <p className="hint">
+                  Detected: {String(settings.prefs.chromeProfile ?? 'not set yet')}
+                </p>
+                <h3>Data</h3>
+                <button className="danger-btn" onClick={resetAll}>
+                  Reset all data
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Resume tab: preview of the parsed profile + re-parse. */
+function ResumeTab(props: { onFlash: (m: string) => void }): React.ReactElement {
+  const [resume, setResume] = useState<{
+    title: string;
+    skills: string[];
+    summary: string;
+    fileName: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+  } | null>(null);
+
+  const load = async () => setResume((await window.jobly.getResume()) as typeof resume | null);
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const reparse = async () => {
+    // Re-running the upload pipeline re-parses; for a stored resume the parse
+    // result is already persisted, so this refreshes the preview.
+    await load();
+    props.onFlash('Resume preview refreshed');
+  };
+
+  const upload = async () => {
+    const r = (await window.jobly.uploadResume()) as { ok: boolean };
+    if (r?.ok) await load();
+    props.onFlash(r?.ok ? 'Resume updated' : 'Upload cancelled');
+  };
+
+  return (
+    <div className="form-col">
+      {resume ? (
+        <>
+          <h3>{resume.title || 'Your resume'}</h3>
+          <div className="resume-file">{resume.fileName}</div>
+          {(resume.name || resume.email || resume.phone) && (
+            <div className="contacts-line">
+              {[resume.name, resume.email, resume.phone].filter(Boolean).join(' · ')}
+            </div>
+          )}
+          {resume.skills.length > 0 && (
+            <div className="resume-skills">
+              {resume.skills.map((s) => (
+                <span key={s} className="skill-chip">
+                  {s}
+                </span>
+              ))}
+            </div>
+          )}
+          {resume.summary && <p className="hint">{resume.summary}</p>}
+          <button className="primary-btn" onClick={upload}>
+            Replace resume
+          </button>
+          <button className="secondary-btn" onClick={reparse}>
+            Re-parse preview
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="empty">No resume uploaded yet.</div>
+          <button className="primary-btn" onClick={upload}>
+            Upload resume (PDF / DOCX)
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Career history tab: structured roles the agent pulls from for experience questions. */
+function CareerHistoryTab(): React.ReactElement {
+  const [roles, setRoles] = useState<Array<{ company: string; title: string; dates: string; highlights: string }>>([]);
+  const [draft, setDraft] = useState({ company: '', title: '', dates: '', highlights: '' });
+
+  useEffect(() => {
+    window.jobly.getPreference('careerRoles').then((v) => {
+      if (Array.isArray(v)) setRoles(v as typeof roles);
+    });
+  }, []);
+
+  const save = async (next: typeof roles) => {
+    setRoles(next);
+    await window.jobly.setPreference('careerRoles', next);
+  };
+
+  return (
+    <div className="form-col">
+      <p className="hint">
+        Roles saved here are what the agent draws from for experience questions.
+      </p>
+      {roles.length === 0 && <div className="empty">No roles added yet.</div>}
+      {roles.map((r, i) => (
+        <div key={i} className="answer-row">
+          <div className="answer-q">
+            {r.title} — {r.company}
+          </div>
+          <div className="answer-a">
+            {r.dates}
+            {r.highlights ? ` · ${r.highlights}` : ''}
+          </div>
+          <button
+            className="danger-btn small"
+            aria-label={`Remove role: ${r.title} at ${r.company}`}
+            onClick={() => save(roles.filter((_, j) => j !== i))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <h3>Add a role</h3>
+      <label htmlFor="role-company">Company</label>
+      <input id="role-company" value={draft.company} onChange={(e) => setDraft({ ...draft, company: e.target.value })} />
+      <label htmlFor="role-title">Title</label>
+      <input id="role-title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+      <label htmlFor="role-dates">Dates</label>
+      <input
+        id="role-dates"
+        value={draft.dates}
+        onChange={(e) => setDraft({ ...draft, dates: e.target.value })}
+        placeholder="2021 — present"
+      />
+      <label htmlFor="role-highlights">Highlights</label>
+      <input
+        id="role-highlights"
+        value={draft.highlights}
+        onChange={(e) => setDraft({ ...draft, highlights: e.target.value })}
+        placeholder="Key achievements"
+      />
+      <button
+        className="primary-btn"
+        onClick={() => {
+          if (!draft.company.trim() || !draft.title.trim()) return;
+          void save([...roles, draft]);
+          setDraft({ company: '', title: '', dates: '', highlights: '' });
+        }}
+      >
+        Add role
+      </button>
+    </div>
+  );
+}
