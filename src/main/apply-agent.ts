@@ -266,6 +266,16 @@ export class ApplyAgent {
    * remembered so retries do not re-attempt it.
    */
   private async browser(): Promise<BrowserContext> {
+    // v8 QA D2: a cached context can die out from under us (the user's Chrome
+    // is killed, a crash, or the profile was locked by a stale instance).
+    // Handing back the dead context makes every subsequent newPage fail in
+    // ~1s with "Target page, context or browser has been closed" forever.
+    // Detect a closed/dead cached context and relaunch instead.
+    if (this.context && this.contextClosed()) {
+      console.error('[apply-agent] cached browser context was closed — relaunching');
+      this.context = null;
+      this.page = null;
+    }
     if (this.context) return this.context;
     const profileDir = this.deps.profileDir ?? '';
     if (!profileDir) throw new Error('no chrome-profile directory configured');
@@ -295,11 +305,40 @@ export class ApplyAgent {
     return this.context;
   }
 
+  /** True when the cached context can no longer produce pages. Playwright
+   * exposes no isClosed() on BrowserContext, so probe it: a dead context
+   * rejects newPage with "Target page, context or browser has been closed". */
+  private contextClosed(): boolean {
+    if (!this.context) return false;
+    // A closed context has no open pages AND rejects a probe newPage; probing
+    // is async, so the cheap synchronous signal is: the cached page is closed
+    // AND the context has been through a close()/crash. We treat a rejected
+    // newPage (handled in pageForJob) plus an explicit closed flag.
+    return this.contextDestroyed;
+  }
+
+  private contextDestroyed = false;
+
   private async pageForJob(): Promise<Page> {
     if (this.page && !this.page.isClosed()) return this.page;
     const context = await this.browser();
-    this.page = await context.newPage();
-    return this.page;
+    try {
+      this.page = await context.newPage();
+      return this.page;
+    } catch (err) {
+      // v8 QA D2: the cached context died (Chrome killed / crashed). Drop it
+      // and relaunch ONCE so a retry actually relaunches instead of failing
+      // forever with "Target page, context or browser has been closed".
+      this.contextDestroyed = true;
+      this.context = null;
+      this.page = null;
+      const message = String((err as Error).message ?? err);
+      console.error('[apply-agent] browser context died — relaunching:', message);
+      const fresh = await this.browser();
+      this.contextDestroyed = false;
+      this.page = await fresh.newPage();
+      return this.page;
+    }
   }
 
   async close(): Promise<void> {
@@ -307,6 +346,7 @@ export class ApplyAgent {
     if (this.context) await this.context.close().catch(() => {});
     this.page = null;
     this.context = null;
+    this.contextDestroyed = false;
   }
 
   /** Process one queued job end-to-end up to the review pause. */
@@ -396,7 +436,13 @@ export class ApplyAgent {
       this.deps.onStatus?.('Paused for review — check the form, then approve.');
       this.deps.onReview(payload);
     } catch (err) {
-      applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
+      // v8 QA: failures here (browser launch, navigation) were swallowed —
+      // zero console errors and no chat narration, so the user only saw a bare
+      // "Failed" row. Log to the main-process console AND narrate into chat.
+      const message = String((err as Error).message ?? err);
+      console.error(`[apply-agent] job ${jobId} failed:`, message);
+      this.deps.onStatus?.(`Apply failed at ${row.company}: ${message}`);
+      applyStore.setState(jobId, 'failed', message);
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
     }
   }

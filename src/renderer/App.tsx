@@ -49,6 +49,9 @@ export default function App(): React.ReactElement {
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
+  // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
+  // so the remembered-answers panel re-fetches instead of going stale.
+  const [learnedRefreshKey, setLearnedRefreshKey] = useState(0);
   // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
   // Submit button so a second click cannot race the first.
   const [submitting, setSubmitting] = useState(false);
@@ -179,6 +182,9 @@ export default function App(): React.ReactElement {
     const unsubReview = window.jobly.onApplyReview((payload) => {
       setApplyReview(payload as ReviewPayloadView);
     });
+    const unsubLearned = window.jobly.onLearnedSaved?.(() => {
+      setLearnedRefreshKey((k) => k + 1);
+    });
     const unsub = window.jobly.onDelta((convId, delta) => {
       if (convId !== activeId) return;
       setMessages((prev) => {
@@ -197,6 +203,7 @@ export default function App(): React.ReactElement {
       unsubJobs();
       unsubQueue();
       unsubReview();
+      unsubLearned?.();
       unsubStatus();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -354,6 +361,7 @@ export default function App(): React.ReactElement {
         onCancel={cancelApplication}
         onRetry={retryApplication}
         onLearn={learnAnswer}
+        learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}
       />
     </div>
