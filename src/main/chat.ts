@@ -1,6 +1,6 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
-import { buildLlmMessages } from './system-prompt';
+import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent } from './intent-router';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
@@ -21,6 +21,8 @@ export interface ChatStreamHandlers {
   jobSearch?: (text: string, onStatus: (s: string) => void) => Promise<JobSearchOutcome>;
   /** Intent predicate override (index.ts adds its legacy isJobIntent patterns). */
   detectIntent?: (text: string) => boolean;
+  /** Optional Settings-derived context (career history roles) for the system prompt. */
+  context?: PromptContext;
 }
 
 /**
@@ -90,7 +92,8 @@ export async function handleChatSend(
   // System prompt is prepended here (not persisted) so the model always knows
   // it has tools — see system-prompt.ts.
   const llmMessages: ChatMessage[] = buildLlmMessages(
-    history.map((m) => ({ role: m.role, content: m.content }))
+    history.map((m) => ({ role: m.role, content: m.content })),
+    handlers.context
   );
 
   let assistantText = '';

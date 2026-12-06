@@ -330,7 +330,10 @@ function registerIpc(): void {
       },
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
-      detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t)
+      detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
+      // v2 settings spec: the agent pulls experience answers from the Career
+      // history tab's structured roles.
+      context: { careerRoles: settings!.getPreference('careerRoles') ?? [] }
     });
   });
 
