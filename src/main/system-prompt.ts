@@ -25,6 +25,41 @@ assistant: [calls the job search tool scored against the local resume] Here are 
  * Prepend the system prompt to the loaded conversation history. The system
  * message is never persisted — it is reconstructed on every call.
  */
-export function buildLlmMessages(history: ChatMessage[]): ChatMessage[] {
-  return [{ role: 'system', content: SYSTEM_PROMPT }, ...history];
+/**
+ * Optional context blocks appended to the system prompt. Career history roles
+ * come from Settings → Career history (prefs.careerRoles); the agent pulls
+ * from them for experience questions (v2 settings spec).
+ */
+export interface PromptContext {
+  careerRoles?: Array<{ company: string; title: string; dates?: string; highlights?: string }>;
+}
+
+function careerHistoryBlock(
+  roles: NonNullable<PromptContext['careerRoles']>
+): string {
+  const lines = roles
+    .filter((r) => r && typeof r.company === 'string' && typeof r.title === 'string')
+    .map((r) => {
+      const bits = [`${r.title} at ${r.company}`];
+      if (r.dates) bits.push(r.dates);
+      if (r.highlights) bits.push(r.highlights);
+      return `- ${bits.join(' — ')}`;
+    });
+  if (lines.length === 0) return '';
+  return `\n\nCareer history (from the user's Settings — use for experience questions):\n${lines.join('\n')}`;
+}
+
+/**
+ * Prepend the system prompt to the loaded conversation history. The system
+ * message is never persisted — it is reconstructed on every call.
+ */
+export function buildLlmMessages(
+  history: ChatMessage[],
+  context?: PromptContext
+): ChatMessage[] {
+  let content = SYSTEM_PROMPT;
+  if (context?.careerRoles && context.careerRoles.length > 0) {
+    content += careerHistoryBlock(context.careerRoles);
+  }
+  return [{ role: 'system', content }, ...history];
 }
