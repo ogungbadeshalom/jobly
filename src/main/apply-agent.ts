@@ -44,6 +44,50 @@ export const EDGE_EXE_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 ];
 
+/**
+ * Input-leak guard: the user reported keystrokes landing in OTHER apps while
+ * the agent filled fields. That can only come from OS-level/global input
+ * injection, never from page-scoped Playwright handles. All agent input MUST
+ * go through locator.fill / selectOption / setInputFiles / page.evaluate on
+ * the Page the agent opened itself (connectOverCDP context) — CDP dispatches
+ * input events inside the browser process and cannot reach other windows.
+ * These patterns are the APIs that would reintroduce a foreground-window
+ * leak; scanForGlobalInputInjection is asserted against src/main in tests.
+ */
+export const FORBIDDEN_INPUT_PATTERNS: RegExp[] = [
+  /\bkeyboard\s*\.\s*(type|press|insertText|down|up)\s*\(/i,
+  /\bpressSequentially\s*\(/i,
+  /\bInput\s*\.\s*(dispatchKeyEvent|insertText)\s*\(/i,
+  /\bwebContents\s*\.\s*sendInputEvent\s*\(/i,
+  /require\s*\(\s*['"](robotjs|nut-js)['"]\s*\)/,
+  /from\s+['"](robotjs|nut-js)['"]/,
+  /\bSendInput\s*\(/,
+  /\bglobalKeyboard\b/
+];
+
+/** Scan source files for forbidden global-input APIs. Overridable content
+ * map exists for tests; production callers pass only file paths. */
+export function scanForGlobalInputInjection(
+  files: string[],
+  contentOverrides?: Record<string, string>
+): { file: string; pattern: RegExp; match: string }[] {
+  const offenders: { file: string; pattern: RegExp; match: string }[] = [];
+  for (const file of files) {
+    const content = contentOverrides?.[file] ?? (() => {
+      try {
+        return fs.readFileSync(file, 'utf8');
+      } catch {
+        return '';
+      }
+    })();
+    for (const pattern of FORBIDDEN_INPUT_PATTERNS) {
+      const match = content.match(pattern);
+      if (match) offenders.push({ file, pattern, match: match[0] });
+    }
+  }
+  return offenders;
+}
+
 /** Return the first candidate that exists on disk, or null. */
 export function findBrowserExecutable(
   exists: (p: string) => boolean = (p) => !!p && fs.existsSync(p)
