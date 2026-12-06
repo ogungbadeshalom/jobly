@@ -51,6 +51,7 @@ const baseApi: Api = {
   setOnboardingStatus: () => Promise.resolve({ ok: true }),
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),
+  getPreference: () => Promise.resolve(null),
   resetSettings: () => Promise.resolve({ ok: true }),
   checkApplyGate: () => Promise.resolve({ ok: true })
 };

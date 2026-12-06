@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import SettingsModal from './SettingsModal';
+import OnboardingWizard from './OnboardingWizard';
 
 declare global {
   interface Window {
@@ -58,7 +60,24 @@ export default function App(): React.ReactElement {
   // Issue #32 (ux-3): a failed submit must surface in the review dialog, not
   // disappear — the dialog stays open with the typed answers intact.
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // v2: settings page + onboarding
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string>('Profile');
+  // 'unknown' until the first checkApplyGate resolves — banner hidden then.
+  const [gateBlocked, setGateBlocked] = useState<string[] | null | 'unknown'>('unknown');
+  // null = onboarding not started yet / done; 'wizard' = show it
+  const [onboarding, setOnboarding] = useState<'pending' | 'wizard' | 'done'>('pending');
   const listRef = useRef<HTMLDivElement>(null);
+
+  const refreshGate = async () => {
+    const g = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
+    setGateBlocked(g?.ok ? null : (g?.blocked ?? null));
+  };
+
+  const openSettings = (tab: string) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
 
   const refreshConversations = async () => {
     setConversations(await window.jobly.listConversations());
@@ -108,6 +127,15 @@ export default function App(): React.ReactElement {
   };
 
   const startApply = async () => {
+    // v2 user decision: applications blocked until profile + email exist —
+    // never guess. Open Settings at the first missing requirement instead.
+    const gate = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
+    if (!gate?.ok) {
+      setGateBlocked(gate?.blocked ?? ['profile']);
+      openSettings(gate.blocked?.includes('email') ? 'Email access' : 'Profile');
+      return;
+    }
+    setGateBlocked(null);
     await window.jobly.startApply();
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
@@ -162,6 +190,15 @@ export default function App(): React.ReactElement {
     refreshResume();
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // v2: gate + onboarding bootstrap — wizard shows on first launch only.
+    void refreshGate();
+    window.jobly
+      .getSettings()
+      .then((s) => {
+        const status = (s as { onboardingStatus?: string } | null)?.onboardingStatus;
+        setOnboarding(status === 'completed' || status === 'skipped' ? 'done' : 'wizard');
+      })
+      .catch(() => setOnboarding('done'));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as { jobs?: Job[]; error?: string } | null;
       // Modal opens only AFTER the status lines have narrated the work.
@@ -262,6 +299,9 @@ export default function App(): React.ReactElement {
   return (
     <div className="app">
       <aside className="sidebar">
+        <button className="sidebar-btn" onClick={() => openSettings('Billing')}>
+          📊 Analytics
+        </button>
         <button className="new-chat" onClick={newChat} disabled={streaming}>
           + New chat
         </button>
@@ -304,8 +344,28 @@ export default function App(): React.ReactElement {
             </button>
           ))}
         </div>
+        <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
+          ⚙️ Settings
+        </button>
       </aside>
       <main className="chat">
+        {gateBlocked && (
+          <div className="gate-banner" role="alert">
+            <span>
+              Fill in the required details first —{' '}
+              {gateBlocked.includes('profile') ? 'profile name + email' : 'email access'} is missing
+              before applications can run. Jobly never guesses your answers.
+            </span>
+            <button
+              className="link-btn"
+              onClick={() =>
+                openSettings(gateBlocked.includes('email') ? 'Email access' : 'Profile')
+              }
+            >
+              Open Settings
+            </button>
+          </div>
+        )}
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
             <div className="empty">Chat with Jobly to get started.</div>
@@ -364,6 +424,26 @@ export default function App(): React.ReactElement {
         learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}
       />
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        onClose={() => {
+          setSettingsOpen(false);
+          void refreshGate();
+        }}
+      />
+      {onboarding === 'wizard' && (
+        <OnboardingWizard
+          onDone={() => {
+            setOnboarding('done');
+            void refreshGate();
+          }}
+          onSkip={() => {
+            setOnboarding('done');
+            void refreshGate();
+          }}
+        />
+      )}
     </div>
   );
 }

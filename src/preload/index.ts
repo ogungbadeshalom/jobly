@@ -73,6 +73,7 @@ const api = {
     ipcRenderer.invoke('settings:seedAnswers', answers),
   setPreference: (key: string, value: unknown) =>
     ipcRenderer.invoke('settings:setPreference', key, value),
+  getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
   resetSettings: () => ipcRenderer.invoke('settings:resetAll'),
   checkApplyGate: () => ipcRenderer.invoke('apply:gate'),
   // Open an ATS link in the user's default browser (Chrome) via the OS shell

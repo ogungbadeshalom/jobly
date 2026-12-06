@@ -556,6 +556,11 @@ function registerIpc(): void {
     return { ok: true };
   });
 
+  ipcMain.handle('settings:getPreference', (_e, key: string) => {
+    if (typeof key !== 'string' || key.length === 0) return null;
+    return settings!.getPreference(key);
+  });
+
   ipcMain.handle('settings:resetAll', () => {
     settings!.resetAll();
     return { ok: true };
