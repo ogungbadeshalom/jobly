@@ -196,7 +196,7 @@ export class SettingsStore {
   /** Applications require name + email (user decision: NEVER guess). */
   hasProfileRequirements(): boolean {
     const p = this.getProfile();
-    return p.name.trim().length > 0 && p.email.trim().length > 0;
+    return (p.name ?? '').trim().length > 0 && (p.email ?? '').trim().length > 0;
   }
 
   // ── Answers library ───────────────────────────────────────────────────
