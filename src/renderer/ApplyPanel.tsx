@@ -41,6 +41,9 @@ interface Props {
   onCancel?: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
+  /** v8 QA D3: bumped after every learned-answer save so the remembered
+   * answers panel re-fetches (chat-driven saves leave it stale otherwise). */
+  learnedRefreshKey?: number;
   /** Dismiss the review dialog (Escape) without submitting (issue #34). */
   onDismissReview?: () => void;
 }
@@ -68,6 +71,7 @@ export function ApplyPanel({
   onCancel,
   onRetry,
   onLearn,
+  learnedRefreshKey = 0,
   onDismissReview
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -84,7 +88,7 @@ export function ApplyPanel({
   if (queue.length === 0 && !review) {
     // Issue #33: remembered answers stay viewable/deletable even with no
     // application in flight. Fragment: renders null until answers load.
-    return <RememberedAnswers refreshKey={0} />;
+    return <RememberedAnswers refreshKey={learnedRefreshKey} />;
   }
 
   const canStart = queue.some((r) => r.state === 'queued');
@@ -256,7 +260,7 @@ export function ApplyPanel({
         </div>
       )}
 
-      <RememberedAnswers refreshKey={queue.length + reviewCount(review)} />
+      <RememberedAnswers refreshKey={learnedRefreshKey * 1000 + queue.length + reviewCount(review)} />
     </div>
   );
 }

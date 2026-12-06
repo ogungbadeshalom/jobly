@@ -7,13 +7,31 @@
  */
 import mammoth from 'mammoth';
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { deriveProfile, ResumeProfile } from './resume-parse';
 
 export type { ResumeProfile };
 
+/**
+ * v8 QA D1: the previous dynamic ESM import of pdfjs threw "A dynamic import
+ * callback was not specified" in the NSIS-packaged main process, so resume
+ * parsing hung on "Parsing…" forever. pdfjs v6 ships only .mjs builds, so we
+ * import both statically — pdfjs is main-process only and electron-vite
+ * handles static imports in the packaged build.
+ *
+ * Without a real Worker in the main process, pdfjs falls back to a "fake
+ * worker" that dynamically imports workerSrc — the same dynamic-import
+ * mechanism that fails when packaged. Registering the worker module as
+ * `globalThis.pdfjsWorker` makes pdfjs use it on the main thread directly
+ * (no dynamic import, no real Worker thread) in both dev and packaged runs.
+ */
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
+
+(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
+
 /** Extract plain text from a PDF buffer using pdfjs-dist. */
 export async function extractPdfText(data: Uint8Array): Promise<string> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   // pdfjs v6 rejects Buffer instances — hand it a plain Uint8Array copy.
   const bytes = new Uint8Array(data);
   const doc = await pdfjs.getDocument({

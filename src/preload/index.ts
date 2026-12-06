@@ -40,6 +40,13 @@ const api = {
     ipcRenderer.invoke('apply:learn', question, answer),
   listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),
   deleteLearnedAnswer: (id: number) => ipcRenderer.invoke('apply:learned-delete', id),
+  // v8 QA D3: fired after every successful learned-answer save/delete so the
+  // remembered-answers panel can re-fetch (chat-driven saves leave it stale).
+  onLearnedSaved: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('apply:learned', listener);
+    return () => ipcRenderer.removeListener('apply:learned', listener);
+  },
   onApplyQueue: (cb: (rows: unknown) => void) => {
     const listener = (_e: unknown, rows: unknown) => cb(rows);
     ipcRenderer.on('apply:queue', listener);

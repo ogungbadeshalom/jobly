@@ -32,7 +32,8 @@ const baseApi: Api = {
   retryApplication: () => Promise.resolve({ ok: true }),
   learnAnswer: () => Promise.resolve({ ok: true }),
   listLearnedAnswers: () => Promise.resolve([]),
-  deleteLearnedAnswer: () => Promise.resolve({ ok: true })
+  deleteLearnedAnswer: () => Promise.resolve({ ok: true }),
+  onLearnedSaved: () => () => {}
 };
 
 let overrides: Api = {};

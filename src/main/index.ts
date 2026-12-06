@@ -397,6 +397,21 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
     learned!.save(question, answer);
+    // v8 QA D3: the remembered-answers panel only re-fetches on its refresh
+    // trigger — a chat-driven save left it stale. Broadcast so every window
+    // (panel or chat-driven save) refreshes its list.
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('apply:learned');
+    }
+    return { ok: true };
+  });
+
+  // Issue #33 features-10: view/delete remembered answers.
+  ipcMain.handle('apply:learned-delete', (_e, id: number) => {
+    learned!.delete(id);
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('apply:learned');
+    }
     return { ok: true };
   });
 
