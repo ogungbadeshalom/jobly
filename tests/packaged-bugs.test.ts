@@ -22,8 +22,13 @@ describe('packaged bug: apply-agent browser runtime import', () => {
     expect(src).toMatch(/import\s+\{[^}]*chromium[^}]*\}\s+from\s+['"]playwright-core['"]/);
   });
 
-  it('launches a persistent context at runtime (regression is real, not vacuous)', () => {
-    expect(src).toContain('launchPersistentContext');
+  it('does not import electron at runtime (already covered above) and spawns via node:child_process', () => {
+    expect(src).toMatch(/from\s+['"]node:child_process['"]/);
+  });
+
+  it('attaches to a real browser at runtime (regression is real, not vacuous)', () => {
+    // B1: CDP attach replaced the Playwright-hosted persistent context.
+    expect(src).toContain('connectOverCDP');
   });
 });
 

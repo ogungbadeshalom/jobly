@@ -1,0 +1,81 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  CHROME_EXE_CANDIDATES,
+  EDGE_EXE_CANDIDATES,
+  findBrowserExecutable,
+  buildCdpLaunchArgs,
+  browserLabelFor,
+  pickFreePort,
+  copyProfileSnapshot,
+  waitForCdpEndpoint
+} from '../src/main/apply-agent';
+
+/**
+ * B1 — the apply agent must attach to the user's REAL browser over CDP:
+ * we spawn chrome.exe (or msedge fallback) ourselves with a minimal flag set
+ * (random loopback --remote-debugging-port, --user-data-dir profile snapshot,
+ * --no-first-run), then chromium.connectOverCDP to it. No
+ * --enable-automation, no viewport emulation, no Playwright-owned launch.
+ */
+
+const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
+
+describe('B1 — apply agent attaches to a real browser over CDP', () => {
+  it('uses chromium.connectOverCDP instead of launchPersistentContext', () => {
+    expect(src).toContain('connectOverCDP');
+    expect(src).not.toContain('launchPersistentContext');
+  });
+
+  it('spawns the browser executable itself (node child_process)', () => {
+    expect(src).toMatch(/from\s+['"]node:child_process['"]/);
+    expect(src).toContain('spawn(');
+  });
+
+  it('candidate paths cover both Chrome install dirs plus the Edge fallback', () => {
+    expect(CHROME_EXE_CANDIDATES).toContain('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
+    expect(CHROME_EXE_CANDIDATES).toContain('C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe');
+    expect(EDGE_EXE_CANDIDATES.some((p) => p.includes('msedge.exe'))).toBe(true);
+  });
+
+  it('finds the first existing candidate and reports null when none exist', () => {
+    const exists = (p: string) => p.includes('(x86)');
+    expect(findBrowserExecutable(exists)).toContain('(x86)');
+    expect(findBrowserExecutable(() => false)).toBeNull();
+  });
+
+  it('launch flags are minimal: no --enable-automation, no window/viewport emulation', () => {
+    const args = buildCdpLaunchArgs(9223, 'C:\\ud');
+    expect(args).toContain('--remote-debugging-port=9223');
+    expect(args).toContain('--user-data-dir=C:\\ud');
+    expect(args).toContain('--no-first-run');
+    expect(args.some((a) => a.includes('enable-automation'))).toBe(false);
+    expect(args.some((a) => a.includes('window-size') || a.includes('viewport'))).toBe(false);
+  });
+
+  it('labels the browser for the chat status line', () => {
+    expect(browserLabelFor('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')).toBe('Chrome');
+    expect(browserLabelFor('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe')).toBe('Edge');
+  });
+
+  it('pickFreePort hands back a boundable loopback port', async () => {
+    const port = await pickFreePort();
+    expect(port).toBeGreaterThan(0);
+    expect(port).toBeLessThan(65536);
+  });
+
+  it('copies Local State + Default as a profile snapshot; tolerates a missing source', () => {
+    const srcDir = mkdtempSync(join(tmpdir(), 'jobly-cdp-src-'));
+    const destDir = join(srcDir, 'dest');
+    writeFileSync(join(srcDir, 'Local State'), '{}');
+    expect(copyProfileSnapshot(srcDir, destDir)).toBe(true);
+    expect(existsSync(join(destDir, 'Local State'))).toBe(true);
+    expect(copyProfileSnapshot(join(srcDir, 'missing'), destDir)).toBe(false);
+  });
+
+  it('waitForCdpEndpoint returns false for a dead endpoint instead of hanging', async () => {
+    expect(await waitForCdpEndpoint('http://127.0.0.1:1', 400)).toBe(false);
+  });
+});

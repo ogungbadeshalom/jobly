@@ -40,11 +40,35 @@ function getParsedResumeLite(): ParsedResumeLite | null {
  * Slice #4 search pipeline: same contract as src/jobpond/ipc.js — search with
  * keywords only, then rank against the locally parsed resume.
  */
-async function searchJobPond(params: { keywords: string[] }): Promise<{ jobs: unknown[] }> {
+async function searchJobPond(params: {
+  keywords: string[];
+}): Promise<{ jobs: unknown[]; fallback?: boolean }> {
   const { searchJobs } = await import('../jobpond/client.js');
   const { rankJobs } = await import('../jobpond/fit-score.js');
   const base = resolveJobPondUrl(process.env);
-  const jobs = await searchJobs(base, params);
+  let jobs;
+  try {
+    jobs = await searchJobs(base, params);
+  } catch (err) {
+    // F1: the real feed is unreachable — fall back to the built-in sample
+    // jobs instead of an empty modal, and TELL the user via chat:status so
+    // sample data is never mistaken for live listings (PR #38 pattern).
+    const reason = String((err as Error).message ?? err);
+    console.error(`[jobpond] search failed (${reason}) — falling back to sample jobs`);
+    const { buildMockJobs } = await import('./mock-jobpond');
+    // Sample-job URLs stay on the loopback (never pointed at the production
+    // VPS — sample ATS pages must not look like real endpoints).
+    jobs = buildMockJobs(8787).map((j) => ({
+      id: j.id,
+      title: j.title,
+      company: j.company,
+      location: j.location,
+      url: j.url,
+      source: j.source,
+      description: j.description
+    }));
+    return { jobs, fallback: true };
+  }
   const parsedResume = getParsedResumeLite();
   if (!parsedResume) {
     return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
@@ -273,6 +297,11 @@ function registerIpc(): void {
         return r as { error: string };
       }
       const jobs = (r as { jobs: Array<{ title?: string; fit?: { score?: number } }> }).jobs;
+      // F1: when the pipeline fell back to sample jobs, say so BEFORE the
+      // "Found N roles" line so the user knows these are not live listings.
+      if ((r as { fallback?: boolean }).fallback) {
+        onStatus('⚠️ Job feed unreachable — showing sample data');
+      }
       if (Array.isArray(jobs) && jobs.length > 0) {
         onStatus(`Found ${jobs.length} matching roles`);
         await delay(300);
@@ -406,7 +435,8 @@ function registerIpc(): void {
     return { ok: true };
   });
 
-  // Issue #33 features-10: view/delete remembered answers.
+  // Issue #33 features-10: view/delete remembered answers. B3: only ONE
+  // registration survives, and it broadcasts so the panel refetches.
   ipcMain.handle('apply:learned-delete', (_e, id: number) => {
     learned!.delete(id);
     for (const win of BrowserWindow.getAllWindows()) {
@@ -416,11 +446,6 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:answers', () => learned!.list());
-  // Issue #33 features-10: view/delete remembered answers.
-  ipcMain.handle('apply:learned-delete', (_e, id: number) => {
-    learned!.delete(id);
-    return { ok: true };
-  });
 
   // User requirement: ATS application links open in the user's real browser
   // (Chrome) via the OS shell — never in an embedded view. shell.openExternal

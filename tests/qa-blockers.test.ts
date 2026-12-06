@@ -55,9 +55,11 @@ describe('QA blocker 2: agent never touches the main window', () => {
     expect(() => assertAgentWindowIsolated({ id: 2, isVisible: () => true }, [])).not.toThrow();
   });
 
-  it('v2: ApplyAgent runs in a separate Playwright process — no Electron window, dedicated profile dir', () => {
+  it('v2: ApplyAgent runs in a separate real-browser process — no Electron window, dedicated profile dir', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
-    expect(src).toContain('launchPersistentContext');
+    // B1: attach over CDP to the user's real browser instead of a
+    // Playwright-hosted persistent context.
+    expect(src).toContain('connectOverCDP');
     expect(src).toContain('chrome-profile');
     // no Electron BrowserWindow in the agent at all — isolation is structural
     expect(src).not.toMatch(/new BrowserWindow\(/);
