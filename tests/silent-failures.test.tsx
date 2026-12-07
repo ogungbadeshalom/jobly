@@ -63,7 +63,7 @@ describe('bugs-9: JobPond search failure surfaces in the jobs modal', () => {
     const onRetry = vi.fn();
     render(
       <JobsModal open jobs={ERROR_JOBS} busy={false} searchError="Job search failed: HTTP 500"
-        onClose={() => {}} onApprove={() => {}} onRetry={onRetry} />
+        onClose={() => {}} queue={[]} onRetry={onRetry} />
     );
     expect(screen.getByText(/Job search failed/)).toBeTruthy();
     const retry = screen.getByText(/Try again/i) as HTMLButtonElement;

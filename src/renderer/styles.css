@@ -255,6 +255,20 @@ body {
   padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
 }
 .apply-retry:hover { background: var(--accent-soft); }
+/* Approve-inverted queue toggles (V14-1: shared by ApplyPanel and JobsModal). */
+.apply-exclude, .apply-reinclude {
+  align-self: flex-start; margin-top: 6px; background: transparent;
+  border: 1px solid var(--border); color: var(--muted); border-radius: var(--radius-sm);
+  padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.apply-exclude:hover { border-color: var(--danger); color: var(--danger); }
+.apply-reinclude { border-color: var(--accent); color: var(--accent); }
+.apply-reinclude:hover { background: var(--accent-soft); }
+.apply-state.state-excluded { color: var(--warning); }
+/* V14-1: queue status + toggle strip inside the search results modal rows. */
+.job-queue-status { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.job-queue-status .apply-exclude, .job-queue-status .apply-reinclude { margin-top: 0; align-self: center; }
+.job-queue-status .apply-state { margin-top: 0; }
 .apply-review { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
 .apply-review h4 { font-size: 14px; font-weight: 600; color: var(--text); margin: 0 0 8px; }
 .apply-fields { width: 100%; border-collapse: collapse; font-size: 12px; }
