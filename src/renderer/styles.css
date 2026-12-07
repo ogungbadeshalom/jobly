@@ -215,6 +215,20 @@ body {
   padding: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); overflow-y: auto;
 }
 .apply-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.apply-head-actions { display: flex; align-items: center; gap: 8px; }
+.apply-collapse {
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); width: 26px; height: 26px; cursor: pointer;
+  font-size: 12px; line-height: 1; padding: 0; font-family: inherit;
+}
+.apply-collapse:hover { color: var(--text); border-color: var(--muted); }
+.apply-expand {
+  position: fixed; right: 20px; bottom: 20px; z-index: 50;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 8px 14px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.apply-expand:hover { border-color: var(--accent); }
 .apply-head h3 { font-size: 15px; font-weight: 600; color: var(--text); margin: 0; }
 .apply-start {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);

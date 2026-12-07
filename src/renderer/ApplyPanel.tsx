@@ -28,6 +28,13 @@ export interface ReviewPayloadView {
 
 interface Props {
   queue: ApplicationRowView[];
+  /** Panel visibility — collapsed by default; App auto-opens on a filling
+   * transition. Optional so existing tests render the open panel directly. */
+  open?: boolean;
+  /** User collapses the panel; it stays collapsed until the next agent run. */
+  onCollapse?: () => void;
+  /** User re-opens the panel from the collapsed affordance. */
+  onExpand?: () => void;
   review: ReviewPayloadView | null;
   /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
   submitting?: boolean;
@@ -68,6 +75,9 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
  */
 export function ApplyPanel({
   queue,
+  open = true,
+  onCollapse,
+  onExpand,
   review,
   submitting,
   submitError,
@@ -95,6 +105,20 @@ export function ApplyPanel({
     // Issue #33: remembered answers stay viewable/deletable even with no
     // application in flight. Fragment: renders null until answers load.
     return <RememberedAnswers refreshKey={learnedRefreshKey} />;
+  }
+
+  if (!open) {
+    // Collapsed: only a slim expand affordance stays visible. The panel also
+    // re-opens automatically on the next filling transition (handled by App).
+    return (
+      <button
+        className="apply-expand"
+        onClick={onExpand}
+        aria-label="Expand applications panel"
+      >
+        Applications
+      </button>
+    );
   }
 
   const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
@@ -142,9 +166,21 @@ export function ApplyPanel({
       <div aria-live="polite">
       <div className="apply-head">
         <h3>Applications</h3>
-        <button className="apply-start" onClick={onStart} disabled={!canStart}>
-          {canStart ? 'Start applying' : 'Nothing queued'}
-        </button>
+        <div className="apply-head-actions">
+          {onCollapse && (
+            <button
+              className="apply-collapse"
+              onClick={onCollapse}
+              aria-label="Collapse applications panel"
+              title="Collapse the applications panel"
+            >
+              ▾
+            </button>
+          )}
+          <button className="apply-start" onClick={onStart} disabled={!canStart}>
+            {canStart ? 'Start applying' : 'Nothing queued'}
+          </button>
+        </div>
       </div>
       <ul className="apply-queue">
         {queue.map((row) => (
