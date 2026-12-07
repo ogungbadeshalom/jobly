@@ -104,4 +104,31 @@ describe('ApplyPanel', () => {
     rerender(<ApplyPanel queue={[QUEUE[0]]} review={null} onStart={onStart} onSubmit={() => {}} onLearn={() => {}} />);
     expect((screen.getByText('Nothing queued') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  // v12 QA blocker D3: a row stuck in `Filling…` had no Cancel button, so a
+  // hung apply was un-cancellable from the UI.
+  it('shows a Cancel button on filling rows and wires it to onCancel (v12 D3)', () => {
+    const onCancel = vi.fn();
+    render(
+      <ApplyPanel
+        queue={[
+          { job_id: 'j3', title: 'Stuck Job', company: 'Initech', url: 'https://ats.example/j3', source: 'greenhouse', state: 'filling', error: '' }
+        ]}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onCancel={onCancel}
+        onLearn={() => {}}
+      />
+    );
+    const cancel = screen.getByText('Cancel') as HTMLButtonElement;
+    expect(cancel).toBeTruthy();
+    fireEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledWith('j3');
+  });
+
+  it('does not show Cancel on non-filling, non-review rows', () => {
+    render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onCancel={() => {}} onLearn={() => {}} />);
+    expect(screen.queryByText('Cancel')).toBeNull();
+  });
 });

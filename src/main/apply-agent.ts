@@ -324,6 +324,13 @@ async function clickSubmit(page: Page): Promise<{ ok: boolean; error?: string }>
 /** Small delay between fills so the typing looks human (user spec: fast but realistic). */
 const FIELD_DELAY_MS = 100;
 
+/**
+ * v12 QA blocker D1: per-navigation deadline. On an auth wall (LinkedIn) the
+ * goto can hang indefinitely; without a deadline the row sits in `filling`
+ * forever and the recovery sweep keeps resurrecting it. Exported for tests.
+ */
+export const DEFAULT_NAVIGATION_TIMEOUT_MS = 60_000;
+
 /** CSS ident/string escape usable in Node (CSS.escape is a browser-only global). */
 function cssEscape(value: string): string {
   return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
@@ -357,6 +364,8 @@ export interface AgentDeps {
    * to the CDP-attach launcher (spawn real browser → connectOverCDP).
    */
   launchContext?: (profileDir: string) => Promise<BrowserContext>;
+  /** v12 D1: per-navigation deadline in ms. Default DEFAULT_NAVIGATION_TIMEOUT_MS. */
+  navigationTimeoutMs?: number;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
@@ -394,6 +403,13 @@ export class ApplyAgent {
    * again, and a second processJob must not double-fill.
    */
   private inFlight: Promise<void> | null = null;
+
+  /**
+   * v12 QA blocker D3: cooperative cancellation. cancel() sets this while a
+   * fill is running; doProcessJob checks it at safe points (after navigation
+   * settles, before submit) and abandons the run without touching the form.
+   */
+  private cancelRequested = new Set<string>();
 
   /**
    * Run `task` under the single-flight guard. If another operation is in
@@ -583,9 +599,23 @@ export class ApplyAgent {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
     if (!row) throw new Error(`unknown application ${jobId}`);
+    /** v12 D3: bail out at a safe point, marking the row cancelled. */
+    const checkCancel = (): boolean => {
+      if (!this.cancelRequested.has(jobId)) return false;
+      this.cancelRequested.delete(jobId);
+      // cancel() already flipped the row; only transition if it's still filling
+      const current = applyStore.getByJobId(jobId)?.state;
+      if (current === 'filling') {
+        applyStore.setState(jobId, 'cancelled');
+        this.deps.onStateChange(jobId, 'cancelled', applyStore.getByJobId(jobId));
+        this.deps.onStatus?.(`Cancelled application at ${row.company}.`);
+      }
+      return true;
+    };
     try {
       applyStore.setState(jobId, 'filling');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      if (checkCancel()) return;
 
       // security-1 (issue #25): re-validate at the goto boundary — the
       // approval row may predate client-side validation or come from a
@@ -600,7 +630,28 @@ export class ApplyAgent {
       }
       this.deps.onStatus?.(`Opening application at ${row.company}…`);
       const page = await this.pageForJob();
-      await page.goto(row.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      // v12 D1: bound the navigation — an auth wall must never hang the agent
+      // forever. On timeout the row fails with a clear reason and the worker
+      // is released (the sweep cannot resurrect a failed row).
+      const navTimeoutMs = this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS;
+      try {
+        await page.goto(row.url, {
+          waitUntil: 'domcontentloaded',
+          timeout: Math.min(navTimeoutMs, 45_000)
+        });
+      } catch (err) {
+        const message = String((err as Error).message ?? err);
+        if (/timeout/i.test(message) || /Timeout.*exceeded/i.test(message)) {
+          const reason = `navigation timed out after ${Math.round(navTimeoutMs / 1000)}s (page never settled)`;
+          console.error(`[apply-agent] job ${jobId}:`, reason);
+          this.deps.onStatus?.(`⚠️ Application at ${row.company} failed: ${reason}`);
+          applyStore.setState(jobId, 'failed', reason);
+          this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
+          return;
+        }
+        throw err;
+      }
+      if (checkCancel()) return;
 
       const scrape = await scrapeFields(page);
       if (!scrape.ok) {
@@ -628,11 +679,13 @@ export class ApplyAgent {
       if (textFills.length > 0) {
         this.deps.onStatus?.('Filling contact details…');
         for (const m of textFills) {
+          if (checkCancel()) return; // v12 D3: cooperative cancel between steps
           const res = await fillOne(page, m.field.id, m.value as string).catch(() => ({ ok: false }));
           if (res.ok) fillOk = true;
         }
       }
 
+      if (checkCancel()) return; // v12 D3: last safe point before review/submit
       this.deps.onStatus?.('Attaching resume…');
       if (profile.resumePath) {
         const attached = await attachResume(page, profile.resumePath).catch(() => false);
@@ -671,6 +724,12 @@ export class ApplyAgent {
       // "Failed" row. Log to the main-process console AND narrate into chat.
       const message = String((err as Error).message ?? err);
       console.error(`[apply-agent] job ${jobId} failed:`, message);
+      // v12 D3: a cancelled row keeps its terminal state — a trailing
+      // rejection (e.g. from a page op racing the cancel) must not override it.
+      if (applyStore.getByJobId(jobId)?.state === 'cancelled') {
+        this.cancelRequested.delete(jobId);
+        return;
+      }
       this.deps.onStatus?.(`Apply failed at ${row.company}: ${message}`);
       applyStore.setState(jobId, 'failed', message);
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
@@ -745,6 +804,15 @@ export class ApplyAgent {
   cancel(jobId: string): void {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
+    // v12 D3: `filling` is now cancellable too — the flag makes the running
+    // apply loop stop at its next safe point. awaiting-review cancels
+    // immediately, exactly as before.
+    if (row && row.state === 'filling') {
+      this.cancelRequested.add(jobId);
+      applyStore.setState(jobId, 'cancelled');
+      this.deps.onStateChange(jobId, 'cancelled', applyStore.getByJobId(jobId));
+      return;
+    }
     if (!row || row.state !== 'awaiting-review') {
       throw new Error(`job ${jobId} is not awaiting review`);
     }
