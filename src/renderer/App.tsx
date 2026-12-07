@@ -40,6 +40,11 @@ export default function App(): React.ReactElement {
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
+  // Applications panel collapsed by default (user request): it opens only when
+  // the apply agent transitions a row into `filling`, and the user can collapse
+  // it any time — it stays collapsed until the NEXT filling transition.
+  const [applyOpen, setApplyOpen] = useState(false);
+  const applyWasFillingRef = useRef(false);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
   // so the remembered-answers panel re-fetches instead of going stale.
@@ -73,12 +78,14 @@ export default function App(): React.ReactElement {
     setConversations(await window.jobly.listConversations());
   };
 
-  const approveJobs = async (selected: Job[]) => {
-    for (const job of selected) {
+  // V14-1 (approve-inverted queue): search results are queued by default —
+  // every fetched job is auto-enqueued (enqueueJob is idempotent on job_id,
+  // so re-fetched jobs just update their row) and the apply queue is shown.
+  const autoEnqueueJobs = async (results: Job[]) => {
+    if (!results || results.length === 0) return;
+    for (const job of results) {
       await window.jobly.approveJob(job);
     }
-    setJobsOpen(false);
-    // slice #5: approvals feed the apply queue — show progress immediately
     await window.jobly.startApply();
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
@@ -172,12 +179,22 @@ export default function App(): React.ReactElement {
       } else {
         setJobsError(null);
         setJobs(r?.jobs ?? []);
+        // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
+        // default) — no approve step.
+        void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
       setJobsOpen(true);
     });
     const unsubQueue = window.jobly.onApplyQueue((rows) => {
-      setApplyQueue(rows as ApplicationRowView[]);
+      const next = (rows as ApplicationRowView[]) ?? [];
+      setApplyQueue(next);
+      // Auto-open the panel only on a filling transition: any row newly in
+      // `filling` state since the last queue update. Collapsed stays collapsed
+      // until the next run starts filling a job.
+      const anyFilling = next.some((r) => r.state === 'filling');
+      if (anyFilling && !applyWasFillingRef.current) setApplyOpen(true);
+      applyWasFillingRef.current = anyFilling;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
       setApplyReview(payload as ReviewPayloadView);
@@ -340,8 +357,9 @@ export default function App(): React.ReactElement {
         jobs={jobs}
         busy={jobsBusy}
         searchError={jobsError}
+        queue={applyQueue}
         onClose={() => setJobsOpen(false)}
-        onApprove={approveJobs}
+        onToggleExcluded={toggleExcluded}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);
@@ -349,6 +367,8 @@ export default function App(): React.ReactElement {
         }}
       />
       <ApplyPanel
+        open={applyOpen}
+        onCollapse={() => setApplyOpen(false)}
         queue={applyQueue}
         review={applyReview}
         onStart={startApply}
