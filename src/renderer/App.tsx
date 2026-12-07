@@ -307,7 +307,7 @@ export default function App(): React.ReactElement {
     <div className="app">
       <aside className="sidebar">
         <button className="sidebar-btn" onClick={() => openSettings('Billing')}>
-          📊 Analytics
+          Analytics
         </button>
         <button className="new-chat" onClick={newChat} disabled={streaming}>
           + New chat
@@ -352,7 +352,7 @@ export default function App(): React.ReactElement {
           ))}
         </div>
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
-          ⚙️ Settings
+          Settings
         </button>
       </aside>
       <main className="chat">
