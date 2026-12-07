@@ -40,6 +40,11 @@ export default function App(): React.ReactElement {
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
+  // Applications panel collapsed by default (user request): it opens only when
+  // the apply agent transitions a row into `filling`, and the user can collapse
+  // it any time — it stays collapsed until the NEXT filling transition.
+  const [applyOpen, setApplyOpen] = useState(false);
+  const applyWasFillingRef = useRef(false);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
   // so the remembered-answers panel re-fetches instead of going stale.
@@ -177,7 +182,14 @@ export default function App(): React.ReactElement {
       setJobsOpen(true);
     });
     const unsubQueue = window.jobly.onApplyQueue((rows) => {
-      setApplyQueue(rows as ApplicationRowView[]);
+      const next = (rows as ApplicationRowView[]) ?? [];
+      setApplyQueue(next);
+      // Auto-open the panel only on a filling transition: any row newly in
+      // `filling` state since the last queue update. Collapsed stays collapsed
+      // until the next run starts filling a job.
+      const anyFilling = next.some((r) => r.state === 'filling');
+      if (anyFilling && !applyWasFillingRef.current) setApplyOpen(true);
+      applyWasFillingRef.current = anyFilling;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
       setApplyReview(payload as ReviewPayloadView);
@@ -349,6 +361,8 @@ export default function App(): React.ReactElement {
         }}
       />
       <ApplyPanel
+        open={applyOpen}
+        onCollapse={() => setApplyOpen(false)}
         queue={applyQueue}
         review={applyReview}
         onStart={startApply}
