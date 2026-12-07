@@ -21,13 +21,6 @@ interface Conversation {
   title: string;
 }
 
-interface ResumeProfileView {
-  title: string;
-  skills: string[];
-  summary: string;
-  fileName: string;
-}
-
 interface MessageRow {
   role: 'user' | 'assistant';
   content: string;
@@ -39,8 +32,6 @@ export default function App(): React.ReactElement {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [resume, setResume] = useState<ResumeProfileView | null>(null);
-  const [resumeBusy, setResumeBusy] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
@@ -48,7 +39,6 @@ export default function App(): React.ReactElement {
   // v2 item 2: pipeline narration ("Searching job feeds…") shown inline in the
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
-  const [resumeError, setResumeError] = useState<string | null>(null);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
@@ -81,39 +71,6 @@ export default function App(): React.ReactElement {
 
   const refreshConversations = async () => {
     setConversations(await window.jobly.listConversations());
-  };
-
-  const refreshResume = async () => {
-    setResume((await window.jobly.getResume()) as ResumeProfileView | null);
-  };
-
-  const uploadResume = async () => {
-    setResumeBusy(true);
-    setResumeError(null);
-    try {
-      const result = (await window.jobly.uploadResume()) as {
-        ok: boolean;
-        error?: string;
-        profile?: ResumeProfileView;
-      };
-      if (result?.ok) {
-        // v4 QA F4 / B6: always re-read the store after the upload resolves
-        // instead of trusting the returned payload — guarantees the sidebar
-        // refreshes even if the payload shape drifts.
-        setResume((await window.jobly.getResume()) as ResumeProfileView | null);
-      } else if (result?.error) setResumeError(result.error);
-    } catch (err) {
-      // Surface parse/copy failures — a corrupt PDF must not look like
-      // nothing happened.
-      setResumeError((err as Error).message || 'Resume upload failed');
-    } finally {
-      setResumeBusy(false);
-    }
-  };
-
-  const clearResume = async () => {
-    await window.jobly.clearResume();
-    setResume(null);
   };
 
   const approveJobs = async (selected: Job[]) => {
@@ -194,7 +151,6 @@ export default function App(): React.ReactElement {
   };
 
   useEffect(() => {
-    refreshResume();
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
@@ -312,32 +268,6 @@ export default function App(): React.ReactElement {
         <button className="new-chat" onClick={newChat} disabled={streaming}>
           + New chat
         </button>
-        <div className="resume-card">
-          {resume ? (
-            <>
-              <div className="resume-title">{resume.title || 'Your profile'}</div>
-              {resume.skills.length > 0 && (
-                <div className="resume-skills">
-                  {resume.skills.slice(0, 8).map((s) => (
-                    <span key={s} className="skill-chip">{s}</span>
-                  ))}
-                </div>
-              )}
-              <div className="resume-file">{resume.fileName}</div>
-              <button className="resume-btn" onClick={clearResume}>
-                Remove resume
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="resume-title">No resume yet</div>
-              {resumeError && <div className="resume-error" role="alert">{resumeError}</div>}
-              <button className="resume-btn" onClick={uploadResume} disabled={resumeBusy}>
-                {resumeBusy ? 'Parsing…' : 'Upload resume (PDF / DOCX)'}
-              </button>
-            </>
-          )}
-        </div>
         <div className="conv-list" role="list">
           {conversations.map((c) => (
             <button

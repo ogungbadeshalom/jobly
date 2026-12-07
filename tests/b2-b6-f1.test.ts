@@ -50,12 +50,19 @@ describe('B5 — CSP allows review screenshots without loosening default-src', (
   });
 });
 
-describe('B6 — App refreshes resume state after resume:upload resolves', () => {
-  it('re-reads the store via getResume after the upload IPC resolves', () => {
-    // the success path must call getResume() — not trust only the returned payload
-    expect(appSrc).toMatch(
-      /if \(result\?\.ok\) \{[\s\S]{0,400}?window\.jobly\.getResume\(\)/
+describe('B6 — resume UI lives in Settings, not the chat sidebar', () => {
+  // The chat-side resume section was removed; App.tsx no longer uploads or
+  // displays resume state. SettingsModal owns the upload + re-read flow.
+  it('App.tsx no longer renders the resume card or upload flow', () => {
+    expect(appSrc).not.toMatch(/resume-card|uploadResume|resume-btn/);
+  });
+  it('SettingsModal re-reads the store via getResume after the upload IPC resolves', () => {
+    const settingsSrc = readFileSync(
+      join(__dirname, '..', 'src', 'renderer', 'SettingsModal.tsx'),
+      'utf8'
     );
+    expect(settingsSrc).toMatch(/uploadResume/);
+    expect(settingsSrc).toMatch(/window\.jobly\.getResume\(\)/);
   });
 });
 
