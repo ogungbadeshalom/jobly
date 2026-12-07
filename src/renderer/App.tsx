@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
+import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
@@ -280,6 +282,7 @@ export default function App(): React.ReactElement {
     <div className="app">
       <aside className="sidebar">
         <button className="sidebar-btn" onClick={() => openSettings('Billing')}>
+          <BarChart3 size={16} aria-hidden="true" className="sidebar-btn-icon" />
           Analytics
         </button>
         <button className="new-chat" onClick={newChat} disabled={streaming}>
@@ -299,6 +302,7 @@ export default function App(): React.ReactElement {
           ))}
         </div>
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
+          <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
           Settings
         </button>
       </aside>
