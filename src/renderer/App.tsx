@@ -182,6 +182,13 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
+  // Approve-inverted queue: toggle the "don't apply" exclusion flag on a
+  // queued row (exclude = agent skips it; re-include = back to queued).
+  const toggleExcluded = async (jobId: string, excluded: boolean) => {
+    await window.jobly.toggleExcluded(jobId, excluded);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   const learnAnswer = async (question: string, answer: string) => {
     await window.jobly.learnAnswer(question, answer);
   };
@@ -420,6 +427,7 @@ export default function App(): React.ReactElement {
         submitError={submitError}
         onCancel={cancelApplication}
         onRetry={retryApplication}
+        onToggleExcluded={toggleExcluded}
         onLearn={learnAnswer}
         learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}

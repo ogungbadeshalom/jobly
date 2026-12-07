@@ -342,6 +342,9 @@ export interface AgentDeps {
   learnedLookup: (question: string) => string | null;
   /** v2: Settings-wins lookup — checked before learnedLookup when set. */
   settingsLookup?: (question: string) => string | null;
+  /** C.Q ("Commonly Asked Questions") lookup — user-entered Q&A for fields
+   * the AI cannot infer. Checked after profile fields, before learned answers. */
+  cqLookup?: (question: string) => string | null;
   /** Called when the agent pauses for review (per-job). */
   onReview: (payload: ReviewPayload) => void;
   /** Called on queue state changes so the UI can update. The row (freshly
@@ -672,7 +675,8 @@ export class ApplyAgent {
       const lookup = this.deps.settingsLookup
         ? (q: string) => this.deps.settingsLookup!(q) ?? this.deps.learnedLookup(q)
         : this.deps.learnedLookup;
-      const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup);
+      // C.Q precedence: profile fields (inside mapForm) > C.Q pairs > learned.
+      const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup, this.deps.cqLookup);
 
       let fillOk = false;
       const textFills = mapped.filter((m) => m.value !== null && m.field.type !== 'file');
