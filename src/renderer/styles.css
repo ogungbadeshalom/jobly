@@ -25,6 +25,21 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* One consistent keyboard-focus treatment for every interactive control
+   (buttons, tabs, checkboxes, conversation items). */
+button:not(.conv-item):focus-visible,
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input[type='text']:focus-visible,
+input[type='email']:focus-visible,
+input[type='password']:focus-visible,
+input[type='number']:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
 /* Visually hidden but exposed to screen readers (issue #34 live region). */
 .sr-only {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
@@ -255,6 +270,13 @@ body {
   padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
 }
 .apply-retry:hover { background: var(--accent-soft); }
+/* Cancel-mid-fill button keeps the retry ghost treatment (unslop). */
+.apply-cancel-row {
+  align-self: flex-start; margin-top: 6px; background: transparent;
+  border: 1px solid var(--accent); color: var(--accent); border-radius: var(--radius-sm);
+  padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.apply-cancel-row:hover { background: var(--accent-soft); }
 /* Approve-inverted queue toggles (V14-1: shared by ApplyPanel and JobsModal). */
 .apply-exclude, .apply-reinclude {
   align-self: flex-start; margin-top: 6px; background: transparent;
@@ -293,6 +315,9 @@ body {
 .apply-screenshot {
   width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-top: 10px;
 }
+.apply-saved { font-size: 12px; color: var(--success); }
+.apply-learn-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.apply-submit-error { color: var(--danger); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .apply-review-actions { margin-top: 12px; display: flex; justify-content: flex-end; }
 .apply-submit {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
