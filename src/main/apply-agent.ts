@@ -74,6 +74,34 @@ export function buildCdpLaunchArgs(port: number, userDataDir: string): string[] 
   ];
 }
 
+/**
+ * B1 (final v2 blockers): recognize the profile-lock failure mode. When the
+ * user's own Chrome (or a stale jobly instance) holds the user-data-dir, the
+ * spawned browser exits immediately with "Opening in existing browser
+ * session" (or "profile ... already in use") instead of opening the debug
+ * socket. Detect it so the launcher can retry with a fresh dir rather than
+ * burning the full 15s endpoint timeout and failing the launch.
+ */
+export function isExistingSessionFailure(message: string): boolean {
+  if (!message) return false;
+  const m = message.toLowerCase();
+  return (
+    m.includes('existing browser session') ||
+    m.includes('already in use') ||
+    (m.includes('profile') && m.includes('in use'))
+  );
+}
+
+/**
+ * B1: the fallback user-data-dir for the retry path — a fresh subdirectory
+ * under the agent's own chrome-profile dir (never the same path, never the
+ * user's live default profile). The DPAPI snapshot is skipped here: when the
+ * snapshot dir is locked, a clean dedicated dir is the reliable option.
+ */
+export function cdpLaunchFallbackDir(primaryDir: string): string {
+  return path.join(primaryDir, 'session-' + Date.now().toString(36));
+}
+
 /** Bind an ephemeral loopback port and hand it back for the CDP endpoint. */
 export function pickFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -113,6 +141,10 @@ export function copyProfileSnapshot(srcDir: string, destDir: string): boolean {
       for (const entry of fs.readdirSync(srcDefault, { withFileTypes: true })) {
         if (!entry.isFile()) continue; // skip subdirs (Cache, Code Cache, GPUCache…)
         if (/cache/i.test(entry.name)) continue;
+        // B1: never copy Singleton* lock files — a running Chrome holds them,
+        // and a copied lock makes the snapshot dir look occupied, producing
+        // exactly the "Opening in existing browser session" failure.
+        if (/^singleton/i.test(entry.name)) continue;
         try {
           fs.copyFileSync(path.join(srcDefault, entry.name), path.join(destDefault, entry.name));
         } catch {
@@ -424,6 +456,30 @@ export class ApplyAgent {
    * Edge.
    */
   private async launchOverCdp(userDataDir: string): Promise<BrowserContext> {
+    try {
+      return await this.spawnAndConnect(userDataDir, true);
+    } catch (err) {
+      // B1: profile lock — the user's own Chrome (or a stale instance) is
+      // holding the snapshot dir. Retry ONCE with a fresh jobly-dedicated dir
+      // instead of failing every launch while Chrome is open.
+      const message = String((err as Error).message ?? err);
+      if (isExistingSessionFailure(message)) {
+        console.error(
+          '[apply-agent] user-data-dir appears locked — retrying with a fresh dir:',
+          message
+        );
+        return await this.spawnAndConnect(cdpLaunchFallbackDir(userDataDir), false);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * One spawn attempt: snapshot (optional), spawn the browser with minimal
+   * flags, wait for the debug socket, connectOverCDP. `snapshot` is false on
+   * the B1 retry — a locked dir means the copy itself may be poisoned.
+   */
+  private async spawnAndConnect(userDataDir: string, snapshot: boolean): Promise<BrowserContext> {
     const exe = findBrowserExecutable();
     if (!exe) {
       throw new Error(
@@ -433,7 +489,10 @@ export class ApplyAgent {
     const label = browserLabelFor(exe);
     // Snapshot the user's real profile (logins/preferences ride along). On
     // failure use the configured dir as-is (fresh/agent-owned).
-    if (!copyProfileSnapshot(this.deps.chromeProfileSourceDir ?? defaultChromeProfileSourceDir(), userDataDir)) {
+    if (
+      snapshot &&
+      !copyProfileSnapshot(this.deps.chromeProfileSourceDir ?? defaultChromeProfileSourceDir(), userDataDir)
+    ) {
       console.error('[apply-agent] profile snapshot failed — using a fresh user-data-dir');
       fs.mkdirSync(userDataDir, { recursive: true });
     }
