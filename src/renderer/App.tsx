@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
+import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
@@ -21,13 +23,6 @@ interface Conversation {
   title: string;
 }
 
-interface ResumeProfileView {
-  title: string;
-  skills: string[];
-  summary: string;
-  fileName: string;
-}
-
 interface MessageRow {
   role: 'user' | 'assistant';
   content: string;
@@ -39,8 +34,6 @@ export default function App(): React.ReactElement {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [resume, setResume] = useState<ResumeProfileView | null>(null);
-  const [resumeBusy, setResumeBusy] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
@@ -48,8 +41,12 @@ export default function App(): React.ReactElement {
   // v2 item 2: pipeline narration ("Searching job feeds…") shown inline in the
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
-  const [resumeError, setResumeError] = useState<string | null>(null);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
+  // Applications panel collapsed by default (user request): it opens only when
+  // the apply agent transitions a row into `filling`, and the user can collapse
+  // it any time — it stays collapsed until the NEXT filling transition.
+  const [applyOpen, setApplyOpen] = useState(false);
+  const applyWasFillingRef = useRef(false);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
   // so the remembered-answers panel re-fetches instead of going stale.
@@ -83,45 +80,14 @@ export default function App(): React.ReactElement {
     setConversations(await window.jobly.listConversations());
   };
 
-  const refreshResume = async () => {
-    setResume((await window.jobly.getResume()) as ResumeProfileView | null);
-  };
-
-  const uploadResume = async () => {
-    setResumeBusy(true);
-    setResumeError(null);
-    try {
-      const result = (await window.jobly.uploadResume()) as {
-        ok: boolean;
-        error?: string;
-        profile?: ResumeProfileView;
-      };
-      if (result?.ok) {
-        // v4 QA F4 / B6: always re-read the store after the upload resolves
-        // instead of trusting the returned payload — guarantees the sidebar
-        // refreshes even if the payload shape drifts.
-        setResume((await window.jobly.getResume()) as ResumeProfileView | null);
-      } else if (result?.error) setResumeError(result.error);
-    } catch (err) {
-      // Surface parse/copy failures — a corrupt PDF must not look like
-      // nothing happened.
-      setResumeError((err as Error).message || 'Resume upload failed');
-    } finally {
-      setResumeBusy(false);
-    }
-  };
-
-  const clearResume = async () => {
-    await window.jobly.clearResume();
-    setResume(null);
-  };
-
-  const approveJobs = async (selected: Job[]) => {
-    for (const job of selected) {
+  // V14-1 (approve-inverted queue): search results are queued by default —
+  // every fetched job is auto-enqueued (enqueueJob is idempotent on job_id,
+  // so re-fetched jobs just update their row) and the apply queue is shown.
+  const autoEnqueueJobs = async (results: Job[]) => {
+    if (!results || results.length === 0) return;
+    for (const job of results) {
       await window.jobly.approveJob(job);
     }
-    setJobsOpen(false);
-    // slice #5: approvals feed the apply queue — show progress immediately
     await window.jobly.startApply();
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
@@ -182,12 +148,18 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
+  // Approve-inverted queue: toggle the "don't apply" exclusion flag on a
+  // queued row (exclude = agent skips it; re-include = back to queued).
+  const toggleExcluded = async (jobId: string, excluded: boolean) => {
+    await window.jobly.toggleExcluded(jobId, excluded);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   const learnAnswer = async (question: string, answer: string) => {
     await window.jobly.learnAnswer(question, answer);
   };
 
   useEffect(() => {
-    refreshResume();
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
@@ -209,12 +181,22 @@ export default function App(): React.ReactElement {
       } else {
         setJobsError(null);
         setJobs(r?.jobs ?? []);
+        // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
+        // default) — no approve step.
+        void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
       setJobsOpen(true);
     });
     const unsubQueue = window.jobly.onApplyQueue((rows) => {
-      setApplyQueue(rows as ApplicationRowView[]);
+      const next = (rows as ApplicationRowView[]) ?? [];
+      setApplyQueue(next);
+      // Auto-open the panel only on a filling transition: any row newly in
+      // `filling` state since the last queue update. Collapsed stays collapsed
+      // until the next run starts filling a job.
+      const anyFilling = next.some((r) => r.state === 'filling');
+      if (anyFilling && !applyWasFillingRef.current) setApplyOpen(true);
+      applyWasFillingRef.current = anyFilling;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
       setApplyReview(payload as ReviewPayloadView);
@@ -300,37 +282,12 @@ export default function App(): React.ReactElement {
     <div className="app">
       <aside className="sidebar">
         <button className="sidebar-btn" onClick={() => openSettings('Billing')}>
-          📊 Analytics
+          <BarChart3 size={16} aria-hidden="true" className="sidebar-btn-icon" />
+          Analytics
         </button>
         <button className="new-chat" onClick={newChat} disabled={streaming}>
           + New chat
         </button>
-        <div className="resume-card">
-          {resume ? (
-            <>
-              <div className="resume-title">{resume.title || 'Your profile'}</div>
-              {resume.skills.length > 0 && (
-                <div className="resume-skills">
-                  {resume.skills.slice(0, 8).map((s) => (
-                    <span key={s} className="skill-chip">{s}</span>
-                  ))}
-                </div>
-              )}
-              <div className="resume-file">{resume.fileName}</div>
-              <button className="resume-btn" onClick={clearResume}>
-                Remove resume
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="resume-title">No resume yet</div>
-              {resumeError && <div className="resume-error" role="alert">{resumeError}</div>}
-              <button className="resume-btn" onClick={uploadResume} disabled={resumeBusy}>
-                {resumeBusy ? 'Parsing…' : 'Upload resume (PDF / DOCX)'}
-              </button>
-            </>
-          )}
-        </div>
         <div className="conv-list" role="list">
           {conversations.map((c) => (
             <button
@@ -345,7 +302,8 @@ export default function App(): React.ReactElement {
           ))}
         </div>
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
-          ⚙️ Settings
+          <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
+          Settings
         </button>
       </aside>
       <main className="chat">
@@ -403,8 +361,9 @@ export default function App(): React.ReactElement {
         jobs={jobs}
         busy={jobsBusy}
         searchError={jobsError}
+        queue={applyQueue}
         onClose={() => setJobsOpen(false)}
-        onApprove={approveJobs}
+        onToggleExcluded={toggleExcluded}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);
@@ -412,6 +371,9 @@ export default function App(): React.ReactElement {
         }}
       />
       <ApplyPanel
+        open={applyOpen}
+        onCollapse={() => setApplyOpen(false)}
+        onExpand={() => setApplyOpen(true)}
         queue={applyQueue}
         review={applyReview}
         onStart={startApply}
@@ -420,6 +382,7 @@ export default function App(): React.ReactElement {
         submitError={submitError}
         onCancel={cancelApplication}
         onRetry={retryApplication}
+        onToggleExcluded={toggleExcluded}
         onLearn={learnAnswer}
         learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}

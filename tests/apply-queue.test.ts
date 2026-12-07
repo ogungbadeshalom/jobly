@@ -72,9 +72,17 @@ describe('apply queue state machine', () => {
     expect(canTransition('cancelled', 'filling')).toBe(false);
     expect(canTransition('cancelled', 'submitted')).toBe(false);
     expect(canTransition('cancelled', 'failed')).toBe(false);
-    // cancellation never bypasses the review pause
+    // cancellation never bypasses the review pause from queued
     expect(canTransition('queued', 'cancelled')).toBe(false);
-    expect(canTransition('filling', 'cancelled')).toBe(false);
+  });
+
+  // v12 QA blocker D3: a job stuck in `filling` (e.g. hung on a LinkedIn auth
+  // wall) must be cancellable — the user has no other way to stop it.
+  it('allows cancelling from filling (v12 D3)', () => {
+    expect(canTransition('filling', 'cancelled')).toBe(true);
+    // cancelled stays terminal no matter where it came from
+    expect(canTransition('cancelled', 'queued')).toBe(false);
+    expect(canTransition('cancelled', 'filling')).toBe(false);
   });
 });
 
@@ -158,6 +166,41 @@ describe('ApplyStore', () => {
   it('sweepStaleLoopbackRows returns [] on a fresh db', async () => {
     const store = await tmpStore();
     expect(store.sweepStaleLoopbackRows()).toEqual([]);
+    store.close();
+  });
+
+  // v12 QA blocker D1: the recovery sweep must never resurrect a row that
+  // already reached a terminal state, and a fresh recovery must be idempotent.
+  it('recoverInterrupted sweeps stuck filling rows to failed with a retryable reason (v12 D1)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    // simulate a quit mid-fill (as the agent would have left it)
+    store.db.run(
+      "UPDATE applications SET state = 'filling' WHERE job_id = 'j1'"
+    );
+    const recovered = store.recoverInterrupted();
+    expect(recovered.map((r) => r.job_id)).toEqual(['j1']);
+    expect(store.getByJobId('j1')!.state).toBe('failed');
+    expect(store.getByJobId('j1')!.error).toContain('interrupted');
+    // idempotent: a second sweep finds nothing new
+    expect(store.recoverInterrupted().map((r) => r.job_id)).toEqual([]);
+    store.close();
+  });
+
+  it('recoverInterrupted never re-flips a failed row back to filling, and cancelled rows are untouched (v12 D1)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    store.enqueue({ ...JOB, id: 'j2' });
+    // j1 already failed with a navigation-timeout reason; j2 cancelled
+    store.setState('j1', 'filling');
+    store.setState('j1', 'failed', 'navigation timed out after 60s');
+    store.setState('j2', 'filling');
+    store.setState('j2', 'cancelled');
+    const recovered = store.recoverInterrupted();
+    expect(recovered.map((r) => r.job_id)).toEqual([]);
+    expect(store.getByJobId('j1')!.state).toBe('failed');
+    expect(store.getByJobId('j1')!.error).toBe('navigation timed out after 60s');
+    expect(store.getByJobId('j2')!.state).toBe('cancelled');
     store.close();
   });
 

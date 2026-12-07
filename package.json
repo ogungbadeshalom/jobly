@@ -1,6 +1,6 @@
 {
   "name": "jobly",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Windows-first desktop AI chat app for job applications",
   "main": "out/main/index.js",
@@ -55,6 +55,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "lucide-react": "^1.88.0",
     "mammoth": "^1.13.0",
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.65.2",
@@ -78,6 +79,9 @@
     "vitest": "^2.1.8"
   },
   "allowScripts": {
-    "electron@33.4.11": true
+    "electron@33.4.11": true,
+    "electron-winstaller@5.4.0": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.21.5": true
   }
 }

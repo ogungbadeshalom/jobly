@@ -52,7 +52,13 @@ export interface FieldMapping {
   profileKey: ProfileKey | null;
   /** 0–1. Rules: 1. Embedding: cosine similarity. Unmatched: 0. */
   confidence: number;
-  source: 'rule' | 'embedding' | 'unmatched';
+  source: 'rule' | 'embedding' | 'unmatched' | 'cq';
+  /**
+   * C.Q tier (approve-inverted/C.Q feature): when the field's question text
+   * matches a user-entered C.Q ("Commonly Asked Questions") pair, the user's
+   * stored answer. Present only when source === 'cq'.
+   */
+  cqAnswer?: string;
 }
 
 export interface MatchResult {
@@ -66,6 +72,13 @@ export interface MatchOptions {
   embed: EmbedFn | null;
   /** Cosine-similarity cutoff for the embedding tier. Default 0.75. */
   threshold?: number;
+  /**
+   * C.Q tier lookup: question text → the user's stored answer. Runs BEFORE
+   * the embedding tier (user-entered knowledge beats similarity guessing)
+   * but after the rule tier (explicit profile fields always win). A throw
+   * is swallowed and treated as no match.
+   */
+  cqLookup?: (question: string) => string | null;
 }
 
 // Alias table: first match wins, so specific rules precede generic ones.
@@ -126,9 +139,23 @@ export async function matchFields(
     const key = ruleMatch(field, profileKeys);
     if (key) {
       mappings[field.id] = { profileKey: key, confidence: 1, source: 'rule' };
-    } else {
-      needEmbedding.push(field);
+      continue;
     }
+    // C.Q tier: the user pre-answered this question. Runs before embeddings
+    // so a stored answer always beats similarity guessing; a lookup failure
+    // degrades to no match, never throws past the matcher.
+    if (opts.cqLookup) {
+      try {
+        const cqAnswer = opts.cqLookup(fieldTexts(field)[0] ?? field.id);
+        if (cqAnswer) {
+          mappings[field.id] = { profileKey: null, confidence: 1, source: 'cq', cqAnswer };
+          continue;
+        }
+      } catch {
+        // treat as no match — fall through to embeddings
+      }
+    }
+    needEmbedding.push(field);
   }
 
   if (needEmbedding.length > 0 && opts.embed) {

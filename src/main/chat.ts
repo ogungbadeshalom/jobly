@@ -1,6 +1,6 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
-import { buildLlmMessages } from './system-prompt';
+import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent } from './intent-router';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
@@ -21,6 +21,8 @@ export interface ChatStreamHandlers {
   jobSearch?: (text: string, onStatus: (s: string) => void) => Promise<JobSearchOutcome>;
   /** Intent predicate override (index.ts adds its legacy isJobIntent patterns). */
   detectIntent?: (text: string) => boolean;
+  /** Optional Settings-derived context (career history roles) for the system prompt. */
+  context?: PromptContext;
 }
 
 /**
@@ -39,7 +41,7 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
   }
   const best = jobs.find((j) => j?.fit && typeof j.fit.score === 'number');
   const top = best ? ` The strongest match so far is ${best.title ?? 'untitled role'} at ${best.fit!.score}%.` : '';
-  return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel — tick the ones you want me to apply to.`;
+  return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel. I'll work through these in order — use 'Don't apply' on any you want me to skip.`;
 }
 
 /**
@@ -90,7 +92,8 @@ export async function handleChatSend(
   // System prompt is prepended here (not persisted) so the model always knows
   // it has tools — see system-prompt.ts.
   const llmMessages: ChatMessage[] = buildLlmMessages(
-    history.map((m) => ({ role: m.role, content: m.content }))
+    history.map((m) => ({ role: m.role, content: m.content })),
+    handlers.context
   );
 
   let assistantText = '';

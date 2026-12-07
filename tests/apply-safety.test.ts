@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApplyStore } from '../src/main/apply-queue';
-import { ApplyAgent, agentWindowMatchesJob } from '../src/main/apply-agent';
+import { ApplyAgent, agentWindowMatchesJob, DEFAULT_NAVIGATION_TIMEOUT_MS } from '../src/main/apply-agent';
 import type { ApplicationRow } from '../src/main/apply-queue';
 import type { BrowserContext, Page } from 'playwright-core';
 
@@ -287,6 +287,94 @@ describe('bug 3 — stuck transient rows', () => {
     (agent as unknown as { processNextQueued: () => Promise<void> }).processNextQueued();
     await new Promise((r) => setTimeout(r, 10));
     expect(store.getByJobId('j2')!.state).toBe('awaiting-review');
+    store.close();
+  });
+});
+
+describe('v12 QA blockers', () => {
+  // D1: on a LinkedIn auth wall the goto never settles and the agent stalls
+  // forever while the recovery sweep keeps flipping the row back to filling.
+  it('marks the row failed and narrates when navigation times out (D1)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    const { page } = fakePage();
+    // goto hangs and rejects with Playwright's timeout error at the deadline
+    (page as { goto: unknown }).goto = (async (
+      _url: string,
+      opts?: { timeout?: number }
+    ) => {
+      await new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error(`Timeout ${opts?.timeout}ms exceeded.`)),
+          (opts?.timeout ?? 30_000)
+        )
+      );
+    }) as unknown as Page['goto'];
+    const statuses: string[] = [];
+    const agent = new ApplyAgent({
+      applyStore: store,
+      profileDir: 'X:\\irrelevant',
+      getProfile: () => ({
+        title: 'Engineer', skills: ['js'], summary: '', firstName: 'A', lastName: 'B', email: 'a@b.c'
+      }),
+      learnedLookup: () => null,
+      onReview: () => {},
+      onStateChange: () => {},
+      onStatus: (t) => statuses.push(t),
+      launchContext: async () => fakeContext(page),
+      navigationTimeoutMs: 50
+    });
+    await agent.processJob(JOB.id);
+    expect(store.getByJobId(JOB.id)!.state).toBe('failed');
+    expect(store.getByJobId(JOB.id)!.error).toMatch(/timed out|timeout/i);
+    expect(statuses.some((t) => /timed out|failed/i.test(t))).toBe(true);
+    store.close();
+  });
+
+  it('navigation timeout is ~60s by default (D1)', () => {
+    expect(DEFAULT_NAVIGATION_TIMEOUT_MS).toBe(60_000);
+  });
+
+  // D3: cancel must work from `filling` — set a flag the apply loop checks
+  // between steps, stop work, never reach the form submit.
+  it('cancel from filling stops the apply loop before submit and marks cancelled (D3)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    const { page, state } = fakePage();
+    const agent = makeAgent(store, fakeContext(page));
+    // Slow the fill loop so cancel lands mid-fill
+    let fillCount = 0;
+    const origFill = (state as { filled: unknown[] }).filled;
+    void origFill;
+    const origLocator = page.locator.bind(page);
+    (page as { locator: unknown }).locator = ((selector: string) => {
+      const stub = origLocator(selector) as { fill: (v: string) => Promise<void> };
+      const origFillFn = stub.fill.bind(stub);
+      stub.fill = async (v: string) => {
+        fillCount += 1;
+        if (fillCount === 1) agent.cancel(JOB.id); // cancel between steps
+        await origFillFn(v);
+      };
+      return stub;
+    }) as unknown as Page['locator'];
+
+    await agent.processJob(JOB.id);
+    // Cancelled mid-fill: never reached awaiting-review, never submitted,
+    // and the single-flight lock is released so the chain can continue.
+    expect(store.getByJobId(JOB.id)!.state).toBe('cancelled');
+    expect(state.clicks).toBe(0);
+    expect(agent.isBusy()).toBe(false);
+    store.close();
+  });
+
+  it('cancel from filling when no processJob is running still marks the row cancelled (D3)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    store.setState(JOB.id, 'filling');
+    const { page } = fakePage();
+    const agent = makeAgent(store, fakeContext(page));
+    expect(() => agent.cancel(JOB.id)).not.toThrow();
+    expect(store.getByJobId(JOB.id)!.state).toBe('cancelled');
     store.close();
   });
 });

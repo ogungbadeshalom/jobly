@@ -63,7 +63,7 @@ describe('bugs-9: JobPond search failure surfaces in the jobs modal', () => {
     const onRetry = vi.fn();
     render(
       <JobsModal open jobs={ERROR_JOBS} busy={false} searchError="Job search failed: HTTP 500"
-        onClose={() => {}} onApprove={() => {}} onRetry={onRetry} />
+        onClose={() => {}} queue={[]} onRetry={onRetry} />
     );
     expect(screen.getByText(/Job search failed/)).toBeTruthy();
     const retry = screen.getByText(/Try again/i) as HTMLButtonElement;
@@ -88,17 +88,19 @@ describe('bugs-9: JobPond search failure surfaces in the jobs modal', () => {
 });
 
 // ── bugs-6: resume parse failure ────────────────────────────────────────
+// The chat sidebar resume section was removed (resume UI now lives in
+// Settings → Resume tab); the chat UI must no longer offer upload at all.
 
-describe('bugs-6: resume parse failure surfaces in the resume card', () => {
-  it('App shows an error message when uploadResume rejects', async () => {
+describe('bugs-6: resume upload lives in Settings, not the chat UI', () => {
+  it('App renders no resume upload control even when uploadResume would reject', async () => {
     const helpers = await import('./app-test-helpers');
     helpers.__setApiOverride({
       uploadResume: () => Promise.reject(new Error('Unsupported resume format: .exe'))
     });
     const { container } = render(helpers.renderApp());
-    fireEvent.click(screen.getByText(/Upload resume/));
-    // wait for the rejection to surface
-    await new Promise((r) => setTimeout(r, 10));
-    expect(container.textContent).toMatch(/Unsupported resume format/);
+    await screen.findByRole('button', { name: 'Analytics' });
+    expect(screen.queryByText(/Upload resume/)).toBeNull();
+    expect(container.querySelector('.resume-card')).toBeNull();
+    expect(container.textContent).not.toMatch(/Unsupported resume format/);
   });
 });

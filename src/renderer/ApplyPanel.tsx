@@ -9,6 +9,8 @@ export interface ApplicationRowView {
   source: string;
   state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'failed' | 'cancelled';
   error: string;
+  /** Approve-inverted queue: 1 = user said "don't apply" (skipped by the agent). */
+  excluded?: number;
 }
 
 export interface ReviewFieldView {
@@ -26,6 +28,13 @@ export interface ReviewPayloadView {
 
 interface Props {
   queue: ApplicationRowView[];
+  /** Panel visibility — collapsed by default; App auto-opens on a filling
+   * transition. Optional so existing tests render the open panel directly. */
+  open?: boolean;
+  /** User collapses the panel; it stays collapsed until the next agent run. */
+  onCollapse?: () => void;
+  /** User re-opens the panel from the collapsed affordance. */
+  onExpand?: () => void;
   review: ReviewPayloadView | null;
   /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
   submitting?: boolean;
@@ -40,6 +49,9 @@ interface Props {
   /** "Don't apply": cancel without submitting (issue #32, ux-1). */
   onCancel?: (jobId: string) => void;
   onRetry: (jobId: string) => void;
+  /** Approve-inverted queue: toggle the "don't apply" flag on a queue row.
+   * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
+  onToggleExcluded?: (jobId: string, excluded: boolean) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
   /** v8 QA D3: bumped after every learned-answer save so the remembered
    * answers panel re-fetches (chat-driven saves leave it stale otherwise). */
@@ -63,6 +75,9 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
  */
 export function ApplyPanel({
   queue,
+  open = true,
+  onCollapse,
+  onExpand,
   review,
   submitting,
   submitError,
@@ -70,6 +85,7 @@ export function ApplyPanel({
   onSubmit,
   onCancel,
   onRetry,
+  onToggleExcluded,
   onLearn,
   learnedRefreshKey = 0,
   onDismissReview
@@ -91,7 +107,21 @@ export function ApplyPanel({
     return <RememberedAnswers refreshKey={learnedRefreshKey} />;
   }
 
-  const canStart = queue.some((r) => r.state === 'queued');
+  if (!open) {
+    // Collapsed: only a slim expand affordance stays visible. The panel also
+    // re-opens automatically on the next filling transition (handled by App).
+    return (
+      <button
+        className="apply-expand"
+        onClick={onExpand}
+        aria-label="Expand applications panel"
+      >
+        Applications
+      </button>
+    );
+  }
+
+  const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
 
   const learn = async (q: { id: string; label: string }) => {
     const answer = answers[q.id];
@@ -136,9 +166,21 @@ export function ApplyPanel({
       <div aria-live="polite">
       <div className="apply-head">
         <h3>Applications</h3>
-        <button className="apply-start" onClick={onStart} disabled={!canStart}>
-          {canStart ? 'Start applying' : 'Nothing queued'}
-        </button>
+        <div className="apply-head-actions">
+          {onCollapse && (
+            <button
+              className="apply-collapse"
+              onClick={onCollapse}
+              aria-label="Collapse applications panel"
+              title="Collapse the applications panel"
+            >
+              ▾
+            </button>
+          )}
+          <button className="apply-start" onClick={onStart} disabled={!canStart}>
+            {canStart ? 'Start applying' : 'Nothing queued'}
+          </button>
+        </div>
       </div>
       <ul className="apply-queue">
         {queue.map((row) => (
@@ -149,6 +191,30 @@ export function ApplyPanel({
               {STATE_LABEL[row.state]}
               {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
             </span>
+            {/* Approve-inverted queue: every fetched job is queued by default;
+                the user's only action is to EXCLUDE jobs they don't want.
+                Re-include returns the row to the working queue. */}
+            {onToggleExcluded && row.state === 'queued' && !row.excluded && (
+              <button
+                className="apply-exclude"
+                onClick={() => onToggleExcluded(row.job_id, true)}
+                title="Don't apply to this job — skip it in the queue"
+              >
+                Don&apos;t apply
+              </button>
+            )}
+            {onToggleExcluded && !!row.excluded && (
+              <>
+                <span className="apply-state state-excluded">Excluded</span>
+                <button
+                  className="apply-reinclude"
+                  onClick={() => onToggleExcluded(row.job_id, false)}
+                  title="Return this job to the apply queue"
+                >
+                  Re-include
+                </button>
+              </>
+            )}
             {row.state === 'failed' && (
               <button
                 className="apply-retry"
@@ -156,6 +222,17 @@ export function ApplyPanel({
                 title="Retry this application"
               >
                 Retry
+              </button>
+            )}
+            {/* v12 D3: a hung fill (auth wall, dead page) must be stoppable
+                from the UI — cancel from `filling`, same IPC as review cancel. */}
+            {row.state === 'filling' && onCancel && (
+              <button
+                className="apply-cancel-row"
+                onClick={() => onCancel(row.job_id)}
+                title="Stop filling this application"
+              >
+                Cancel
               </button>
             )}
           </li>

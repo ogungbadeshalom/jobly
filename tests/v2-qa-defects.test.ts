@@ -75,6 +75,12 @@ describe('defect 1: job intent never reaches the LLM', () => {
     store.close();
   });
 
+  it('narration uses queued-model copy, not stale checkbox copy (v15-2)', () => {
+    const ok = jobSearchNarration({ jobs: [{ title: 'SE', fit: { score: 80 } }] });
+    expect(ok).toContain("use 'Don't apply' on any you want me to skip");
+    expect(ok).not.toMatch(/tick the ones/i);
+  });
+
   it('narration describes results and never claims incapacity', () => {
     const ok = jobSearchNarration({ jobs: [{ title: 'SE', fit: { score: 80 } }] });
     expect(ok).toMatch(/found 1 role/i);

@@ -86,16 +86,26 @@ describe('ux-5: keyboard navigation and labels', () => {
     });
   });
 
-  it('JobsModal checkboxes have an accessible name', () => {
-    render(<JobsModal open jobs={JOBS} busy={false} onClose={() => {}} onApprove={() => {}} />);
-    const box = screen.getByRole('checkbox');
-    expect((box as HTMLInputElement).labels && box.labels!.length > 0).toBe(true);
-    expect(box.labels![0].textContent).toContain('Senior Software Engineer');
+  it('JobsModal exclude toggles have an accessible name (V14-1: no checkboxes)', () => {
+    render(
+      <JobsModal
+        open
+        jobs={JOBS}
+        busy={false}
+        onClose={() => {}}
+        queue={[{ job_id: 'a', excluded: 0 } as ApplicationRowView, { job_id: 'j2', excluded: 1 } as ApplicationRowView]}
+        onToggleExcluded={() => {}}
+      />
+    );
+    // No checkboxes remain in the approve-inverted queue modal.
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    const toggle = screen.getByRole('button', { name: /don.t apply/i });
+    expect(toggle.getAttribute('title')).toBeTruthy();
   });
 
   it('JobsModal closes on Escape', () => {
     const onClose = vi.fn();
-    render(<JobsModal open jobs={JOBS} busy={false} onClose={onClose} onApprove={() => {}} />);
+    render(<JobsModal open jobs={JOBS} busy={false} onClose={onClose} queue={[]} />);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });

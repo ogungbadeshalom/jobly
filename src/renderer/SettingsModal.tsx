@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 
 /**
- * Settings modal (v2 item 1) — 7 tabs, Linear-clean dark (existing tokens).
+ * Settings modal (v2 item 1) — 8 tabs, Linear-clean dark (existing tokens).
  * Data source: settings:get IPC via window.jobly.
  */
 
 export interface SettingsView {
   profile: { name: string; email: string; phone: string; location: string };
   answers: Array<{ id: number; question: string; answer: string }>;
+  /** C.Q ("Commonly Asked Questions") pairs — user-entered Q&A the AI can't infer. */
+  cqPairs?: Array<{ id: number; question: string; answer: string }>;
   emailConfigured: boolean;
   email: { host: string; port: number; user: string; hasPassword: boolean } | null;
   onboardingStatus: string;
@@ -19,6 +21,7 @@ const TABS = [
   'Resume',
   'Career history',
   'Answers library',
+  'C.Q',
   'Email access',
   'Billing',
   'Preferences'
@@ -177,6 +180,8 @@ export default function SettingsModal(props: {
                 ) : null}
               </div>
             )}
+
+            {settings && tab === 'C.Q' && <CqTab cqPairs={settings.cqPairs ?? []} onFlash={flash} onSaved={reload} />}
 
             {settings && tab === 'Resume' && <ResumeTab onFlash={flash} />}
 
@@ -341,6 +346,105 @@ export default function SettingsModal(props: {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * C.Q ("Commonly Asked Questions") tab — the 8th settings section. User-entered
+ * question→answer pairs for fields the AI cannot infer (e.g. "U.S. Standard
+ * Demographic Questions"). Wired into the field matcher: question text → the
+ * user's stored answer, below profile fields and above chat-learned answers.
+ */
+function CqTab(props: {
+  cqPairs: Array<{ id: number; question: string; answer: string }>;
+  onFlash: (m: string) => void;
+  onSaved: () => Promise<void>;
+}): React.ReactElement {
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [editingId, setEditingId] = useState<number | null>(null);
+
+  const save = async () => {
+    if (!question.trim() || !answer.trim()) return;
+    await window.jobly.saveCqPair(question.trim(), answer.trim());
+    setQuestion('');
+    setAnswer('');
+    setEditingId(null);
+    props.onFlash('C.Q pair saved');
+    await props.onSaved();
+  };
+
+  const startEdit = (row: { id: number; question: string; answer: string }) => {
+    setEditingId(row.id);
+    setQuestion(row.question);
+    setAnswer(row.answer);
+  };
+
+  const remove = async (id: number) => {
+    await window.jobly.deleteCqPair(id);
+    props.onFlash('C.Q pair deleted');
+    await props.onSaved();
+  };
+
+  return (
+    <div className="form-col">
+      <p className="hint">
+        Questions you keep getting asked that the AI can&apos;t answer for you (e.g.
+        U.S. Standard Demographic Questions). Saved pairs are filled in
+        automatically — below your profile, above chat-learned answers.
+      </p>
+      {props.cqPairs.length === 0 && <div className="empty">No C.Q pairs yet.</div>}
+      {props.cqPairs.map((p) => (
+        <div key={p.id} className="answer-row">
+          <div className="answer-q">{p.question}</div>
+          <div className="answer-a">{p.answer}</div>
+          <button
+            className="secondary-btn small"
+            aria-label={`Edit answer: ${p.question}`}
+            onClick={() => startEdit(p)}
+          >
+            Edit
+          </button>
+          <button
+            className="danger-btn small"
+            aria-label={`Delete C.Q pair: ${p.question}`}
+            onClick={() => remove(p.id)}
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+      <h3>{editingId ? 'Edit C.Q pair' : 'Add a C.Q pair'}</h3>
+      <label htmlFor="cq-q">Question</label>
+      <input
+        id="cq-q"
+        value={question}
+        onChange={(e) => setQuestion(e.target.value)}
+        placeholder="e.g. U.S. Standard Demographic Questions"
+      />
+      <label htmlFor="cq-a">Answer</label>
+      <input
+        id="cq-a"
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+        placeholder="Your answer"
+      />
+      <button className="primary-btn" onClick={save}>
+        {editingId ? 'Update C.Q pair' : 'Save C.Q pair'}
+      </button>
+      {editingId !== null && (
+        <button
+          className="secondary-btn"
+          onClick={() => {
+            setEditingId(null);
+            setQuestion('');
+            setAnswer('');
+          }}
+        >
+          Cancel edit
+        </button>
+      )}
     </div>
   );
 }

@@ -44,6 +44,50 @@ export const EDGE_EXE_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 ];
 
+/**
+ * Input-leak guard: the user reported keystrokes landing in OTHER apps while
+ * the agent filled fields. That can only come from OS-level/global input
+ * injection, never from page-scoped Playwright handles. All agent input MUST
+ * go through locator.fill / selectOption / setInputFiles / page.evaluate on
+ * the Page the agent opened itself (connectOverCDP context) — CDP dispatches
+ * input events inside the browser process and cannot reach other windows.
+ * These patterns are the APIs that would reintroduce a foreground-window
+ * leak; scanForGlobalInputInjection is asserted against src/main in tests.
+ */
+export const FORBIDDEN_INPUT_PATTERNS: RegExp[] = [
+  /\bkeyboard\s*\.\s*(type|press|insertText|down|up)\s*\(/i,
+  /\bpressSequentially\s*\(/i,
+  /\bInput\s*\.\s*(dispatchKeyEvent|insertText)\s*\(/i,
+  /\bwebContents\s*\.\s*sendInputEvent\s*\(/i,
+  /require\s*\(\s*['"](robotjs|nut-js)['"]\s*\)/,
+  /from\s+['"](robotjs|nut-js)['"]/,
+  /\bSendInput\s*\(/,
+  /\bglobalKeyboard\b/
+];
+
+/** Scan source files for forbidden global-input APIs. Overridable content
+ * map exists for tests; production callers pass only file paths. */
+export function scanForGlobalInputInjection(
+  files: string[],
+  contentOverrides?: Record<string, string>
+): { file: string; pattern: RegExp; match: string }[] {
+  const offenders: { file: string; pattern: RegExp; match: string }[] = [];
+  for (const file of files) {
+    const content = contentOverrides?.[file] ?? (() => {
+      try {
+        return fs.readFileSync(file, 'utf8');
+      } catch {
+        return '';
+      }
+    })();
+    for (const pattern of FORBIDDEN_INPUT_PATTERNS) {
+      const match = content.match(pattern);
+      if (match) offenders.push({ file, pattern, match: match[0] });
+    }
+  }
+  return offenders;
+}
+
 /** Return the first candidate that exists on disk, or null. */
 export function findBrowserExecutable(
   exists: (p: string) => boolean = (p) => !!p && fs.existsSync(p)
@@ -72,6 +116,34 @@ export function buildCdpLaunchArgs(port: number, userDataDir: string): string[] 
     '--no-first-run',
     '--no-default-browser-check'
   ];
+}
+
+/**
+ * B1 (final v2 blockers): recognize the profile-lock failure mode. When the
+ * user's own Chrome (or a stale jobly instance) holds the user-data-dir, the
+ * spawned browser exits immediately with "Opening in existing browser
+ * session" (or "profile ... already in use") instead of opening the debug
+ * socket. Detect it so the launcher can retry with a fresh dir rather than
+ * burning the full 15s endpoint timeout and failing the launch.
+ */
+export function isExistingSessionFailure(message: string): boolean {
+  if (!message) return false;
+  const m = message.toLowerCase();
+  return (
+    m.includes('existing browser session') ||
+    m.includes('already in use') ||
+    (m.includes('profile') && m.includes('in use'))
+  );
+}
+
+/**
+ * B1: the fallback user-data-dir for the retry path — a fresh subdirectory
+ * under the agent's own chrome-profile dir (never the same path, never the
+ * user's live default profile). The DPAPI snapshot is skipped here: when the
+ * snapshot dir is locked, a clean dedicated dir is the reliable option.
+ */
+export function cdpLaunchFallbackDir(primaryDir: string): string {
+  return path.join(primaryDir, 'session-' + Date.now().toString(36));
 }
 
 /** Bind an ephemeral loopback port and hand it back for the CDP endpoint. */
@@ -113,6 +185,10 @@ export function copyProfileSnapshot(srcDir: string, destDir: string): boolean {
       for (const entry of fs.readdirSync(srcDefault, { withFileTypes: true })) {
         if (!entry.isFile()) continue; // skip subdirs (Cache, Code Cache, GPUCache…)
         if (/cache/i.test(entry.name)) continue;
+        // B1: never copy Singleton* lock files — a running Chrome holds them,
+        // and a copied lock makes the snapshot dir look occupied, producing
+        // exactly the "Opening in existing browser session" failure.
+        if (/^singleton/i.test(entry.name)) continue;
         try {
           fs.copyFileSync(path.join(srcDefault, entry.name), path.join(destDefault, entry.name));
         } catch {
@@ -292,6 +368,13 @@ async function clickSubmit(page: Page): Promise<{ ok: boolean; error?: string }>
 /** Small delay between fills so the typing looks human (user spec: fast but realistic). */
 const FIELD_DELAY_MS = 100;
 
+/**
+ * v12 QA blocker D1: per-navigation deadline. On an auth wall (LinkedIn) the
+ * goto can hang indefinitely; without a deadline the row sits in `filling`
+ * forever and the recovery sweep keeps resurrecting it. Exported for tests.
+ */
+export const DEFAULT_NAVIGATION_TIMEOUT_MS = 60_000;
+
 /** CSS ident/string escape usable in Node (CSS.escape is a browser-only global). */
 function cssEscape(value: string): string {
   return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
@@ -344,6 +427,9 @@ export interface AgentDeps {
   learnedLookup: (question: string) => string | null;
   /** v2: Settings-wins lookup — checked before learnedLookup when set. */
   settingsLookup?: (question: string) => string | null;
+  /** C.Q ("Commonly Asked Questions") lookup — user-entered Q&A for fields
+   * the AI cannot infer. Checked after profile fields, before learned answers. */
+  cqLookup?: (question: string) => string | null;
   /** Called when the agent pauses for review (per-job). */
   onReview: (payload: ReviewPayload) => void;
   /** Called on queue state changes so the UI can update. The row (freshly
@@ -366,6 +452,8 @@ export interface AgentDeps {
    * to the CDP-attach launcher (spawn real browser → connectOverCDP).
    */
   launchContext?: (profileDir: string) => Promise<BrowserContext>;
+  /** v12 D1: per-navigation deadline in ms. Default DEFAULT_NAVIGATION_TIMEOUT_MS. */
+  navigationTimeoutMs?: number;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
@@ -403,6 +491,13 @@ export class ApplyAgent {
    * again, and a second processJob must not double-fill.
    */
   private inFlight: Promise<void> | null = null;
+
+  /**
+   * v12 QA blocker D3: cooperative cancellation. cancel() sets this while a
+   * fill is running; doProcessJob checks it at safe points (after navigation
+   * settles, before submit) and abandons the run without touching the form.
+   */
+  private cancelRequested = new Set<string>();
 
   /**
    * Run `task` under the single-flight guard. If another operation is in
@@ -465,6 +560,30 @@ export class ApplyAgent {
    * Edge.
    */
   private async launchOverCdp(userDataDir: string): Promise<BrowserContext> {
+    try {
+      return await this.spawnAndConnect(userDataDir, true);
+    } catch (err) {
+      // B1: profile lock — the user's own Chrome (or a stale instance) is
+      // holding the snapshot dir. Retry ONCE with a fresh jobly-dedicated dir
+      // instead of failing every launch while Chrome is open.
+      const message = String((err as Error).message ?? err);
+      if (isExistingSessionFailure(message)) {
+        console.error(
+          '[apply-agent] user-data-dir appears locked — retrying with a fresh dir:',
+          message
+        );
+        return await this.spawnAndConnect(cdpLaunchFallbackDir(userDataDir), false);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * One spawn attempt: snapshot (optional), spawn the browser with minimal
+   * flags, wait for the debug socket, connectOverCDP. `snapshot` is false on
+   * the B1 retry — a locked dir means the copy itself may be poisoned.
+   */
+  private async spawnAndConnect(userDataDir: string, snapshot: boolean): Promise<BrowserContext> {
     const exe = findBrowserExecutable();
     if (!exe) {
       throw new Error(
@@ -474,7 +593,10 @@ export class ApplyAgent {
     const label = browserLabelFor(exe);
     // Snapshot the user's real profile (logins/preferences ride along). On
     // failure use the configured dir as-is (fresh/agent-owned).
-    if (!copyProfileSnapshot(this.deps.chromeProfileSourceDir ?? defaultChromeProfileSourceDir(), userDataDir)) {
+    if (
+      snapshot &&
+      !copyProfileSnapshot(this.deps.chromeProfileSourceDir ?? defaultChromeProfileSourceDir(), userDataDir)
+    ) {
       console.error('[apply-agent] profile snapshot failed — using a fresh user-data-dir');
       fs.mkdirSync(userDataDir, { recursive: true });
     }
@@ -565,9 +687,23 @@ export class ApplyAgent {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
     if (!row) throw new Error(`unknown application ${jobId}`);
+    /** v12 D3: bail out at a safe point, marking the row cancelled. */
+    const checkCancel = (): boolean => {
+      if (!this.cancelRequested.has(jobId)) return false;
+      this.cancelRequested.delete(jobId);
+      // cancel() already flipped the row; only transition if it's still filling
+      const current = applyStore.getByJobId(jobId)?.state;
+      if (current === 'filling') {
+        applyStore.setState(jobId, 'cancelled');
+        this.deps.onStateChange(jobId, 'cancelled', applyStore.getByJobId(jobId));
+        this.deps.onStatus?.(`Cancelled application at ${row.company}.`);
+      }
+      return true;
+    };
     try {
       applyStore.setState(jobId, 'filling');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      if (checkCancel()) return;
 
       // security-1 (issue #25): re-validate at the goto boundary — the
       // approval row may predate client-side validation or come from a
@@ -582,7 +718,28 @@ export class ApplyAgent {
       }
       this.deps.onStatus?.(`Opening application at ${row.company}…`);
       const page = await this.pageForJob();
-      await page.goto(row.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      // v12 D1: bound the navigation — an auth wall must never hang the agent
+      // forever. On timeout the row fails with a clear reason and the worker
+      // is released (the sweep cannot resurrect a failed row).
+      const navTimeoutMs = this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS;
+      try {
+        await page.goto(row.url, {
+          waitUntil: 'domcontentloaded',
+          timeout: Math.min(navTimeoutMs, 45_000)
+        });
+      } catch (err) {
+        const message = String((err as Error).message ?? err);
+        if (/timeout/i.test(message) || /Timeout.*exceeded/i.test(message)) {
+          const reason = `navigation timed out after ${Math.round(navTimeoutMs / 1000)}s (page never settled)`;
+          console.error(`[apply-agent] job ${jobId}:`, reason);
+          this.deps.onStatus?.(`⚠️ Application at ${row.company} failed: ${reason}`);
+          applyStore.setState(jobId, 'failed', reason);
+          this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
+          return;
+        }
+        throw err;
+      }
+      if (checkCancel()) return;
 
       const scrape = await scrapeFields(page);
       if (!scrape.ok) {
@@ -603,7 +760,8 @@ export class ApplyAgent {
       const lookup = this.deps.settingsLookup
         ? (q: string) => this.deps.settingsLookup!(q) ?? this.deps.learnedLookup(q)
         : this.deps.learnedLookup;
-      const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup);
+      // C.Q precedence: profile fields (inside mapForm) > C.Q pairs > learned.
+      const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup, this.deps.cqLookup);
 
       // ── TIER 0: ATS recipe ──
       // Deterministic, per-ATS field naming. Claims what it can out of the
@@ -681,11 +839,13 @@ export class ApplyAgent {
       if (textFills.length > 0) {
         this.deps.onStatus?.('Filling contact details…');
         for (const m of textFills) {
+          if (checkCancel()) return; // v12 D3: cooperative cancel between steps
           const res = await fillOne(page, m.field.id, m.value as string).catch(() => ({ ok: false }));
           if (res.ok) fillOk = true;
         }
       }
 
+      if (checkCancel()) return; // v12 D3: last safe point before review/submit
       this.deps.onStatus?.('Attaching resume…');
       if (profile.resumePath) {
         const attached = await attachResume(page, profile.resumePath).catch(() => false);
@@ -724,6 +884,12 @@ export class ApplyAgent {
       // "Failed" row. Log to the main-process console AND narrate into chat.
       const message = String((err as Error).message ?? err);
       console.error(`[apply-agent] job ${jobId} failed:`, message);
+      // v12 D3: a cancelled row keeps its terminal state — a trailing
+      // rejection (e.g. from a page op racing the cancel) must not override it.
+      if (applyStore.getByJobId(jobId)?.state === 'cancelled') {
+        this.cancelRequested.delete(jobId);
+        return;
+      }
       this.deps.onStatus?.(`Apply failed at ${row.company}: ${message}`);
       applyStore.setState(jobId, 'failed', message);
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
@@ -819,6 +985,15 @@ export class ApplyAgent {
   cancel(jobId: string): void {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
+    // v12 D3: `filling` is now cancellable too — the flag makes the running
+    // apply loop stop at its next safe point. awaiting-review cancels
+    // immediately, exactly as before.
+    if (row && row.state === 'filling') {
+      this.cancelRequested.add(jobId);
+      applyStore.setState(jobId, 'cancelled');
+      this.deps.onStateChange(jobId, 'cancelled', applyStore.getByJobId(jobId));
+      return;
+    }
     if (!row || row.state !== 'awaiting-review') {
       throw new Error(`job ${jobId} is not awaiting review`);
     }

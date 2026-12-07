@@ -44,4 +44,29 @@ describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shi
   it('B2/B3: the apply:learned bridge (onLearnedSaved) ships in the preload bundle', () => {
     expect(preload).toContain('onLearnedSaved');
   });
+
+  // 6th required marker (final v2 blockers): the B1 CDP launcher's test seam /
+  // retry plumbing must be present in the shipped main bundle — a partially
+  // packaged main (like the 0.2.1 build's D3) would drop it.
+  it('B1: the launchContext test-seam property survives the bundle', () => {
+    expect(main).toContain('launchContext');
+  });
+
+  // Lens fixes (5th marker set): the fuzzy learned-answer lookup must be in
+  // the shipped main bundle, and the pdfjs worker registration (v8 QA D1 —
+  // no dynamic import in the packaged main process) must survive bundling.
+  it('lens fix: lookupBest (fuzzy learned lookup) is wired in the main bundle', () => {
+    expect(main).toContain('lookupBest');
+  });
+
+  // 6th marker: the launchContext test seam (CDP-attach launcher wiring) must
+  // survive the main bundle — proves the B1 launcher is injected, not dead code.
+  it('B1 wiring: launchContext (CDP-attach launcher seam) is in the main bundle', () => {
+    expect(main).toContain('launchContext');
+  });
+
+  it('v8 QA D1: the pdfjs static import + globalThis.pdfjsWorker registration ship in the main bundle', () => {
+    expect(main).toContain('pdfjsWorker');
+    expect(main).not.toMatch(/import\(\s*['"]pdfjs-dist/);
+  });
 });

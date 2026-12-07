@@ -30,7 +30,10 @@ export const QUEUE_STATES: QueueState[] = [
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   queued: ['filling', 'failed'],
-  filling: ['awaiting-review', 'failed'],
+  // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
+  // be cancellable by the user. The agent's apply loop checks for the cancel
+  // at its safe points and never reaches the form submit afterwards.
+  filling: ['awaiting-review', 'failed', 'cancelled'],
   'awaiting-review': ['submitted', 'failed', 'cancelled'],
   submitted: [],
   failed: ['queued'],
@@ -60,6 +63,12 @@ export interface ApplicationRow {
   source: string;
   state: QueueState;
   error: string;
+  /**
+   * Approve-inverted queue: 1 = the user said "don't apply" for this job.
+   * A boolean flag, NOT a queue state — excluded rows keep their state and
+   * can be re-included at any time. The agent skips excluded rows.
+   */
+  excluded: number;
   created_at: string;
   updated_at: string;
 }
@@ -105,6 +114,7 @@ export class ApplyStore {
 
   private migrate(): void {
     this.ensureCancelledState();
+    this.ensureExcludedColumn();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,6 +126,7 @@ export class ApplyStore {
         state TEXT NOT NULL DEFAULT 'queued'
           CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled')),
         error TEXT NOT NULL DEFAULT '',
+        excluded INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -154,6 +165,17 @@ export class ApplyStore {
       DROP TABLE applications;
       ALTER TABLE applications_new RENAME TO applications;
     `);
+  }
+
+  /**
+   * Approve-inverted queue: dbs created before the `excluded` flag carry no
+   * such column. SQLite can ADD COLUMN, so this is a simple in-place add.
+   * No-op when the column already exists.
+   */
+  private ensureExcludedColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'excluded')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0');
   }
 
   private flush(): void {
@@ -214,11 +236,28 @@ export class ApplyStore {
     return this.all<ApplicationRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
   }
 
-  /** Jobs still waiting to be worked, oldest first. */
+  /** Jobs still waiting to be worked, oldest first. Excluded rows are skipped. */
   queued(): ApplicationRow[] {
     return this.all<ApplicationRow>(
-      "SELECT * FROM applications WHERE state = 'queued' ORDER BY id ASC"
+      "SELECT * FROM applications WHERE state = 'queued' AND excluded = 0 ORDER BY id ASC"
     );
+  }
+
+  /**
+   * Approve-inverted queue: toggle the user's "don't apply" flag on a row.
+   * Works in any state — the flag only affects which queued rows the agent
+   * picks up, never the state machine. Re-enqueueing a job later (new
+   * search) preserves the user's exclusion.
+   */
+  setExcluded(jobId: string, excluded: boolean): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    this.db.run(
+      "UPDATE applications SET excluded = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [excluded ? 1 : 0, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
   }
 
   /** Transition an application, enforcing the state machine. Throws on illegal moves. */
@@ -248,16 +287,15 @@ export class ApplyStore {
     const stuck = this.all<ApplicationRow>(
       "SELECT * FROM applications WHERE state IN ('filling','awaiting-review')"
     );
+    const swept: ApplicationRow[] = [];
     for (const row of stuck) {
-      this.db.run(
-        "UPDATE applications SET state = 'failed', error = 'interrupted — retry', updated_at = datetime('now') WHERE job_id = ?",
-        [row.job_id]
-      );
+      // v12 D1 idempotency guard: only sweep rows still in a transient state.
+      // A row already 'failed' (e.g. by a navigation timeout) or 'cancelled'
+      // must never be re-flipped back to 'filling' by a later sweep.
+      swept.push(this.setState(row.job_id, 'failed', 'interrupted — retry'));
     }
-    if (stuck.length > 0) this.flush();
-    return this.all<ApplicationRow>(
-      "SELECT * FROM applications WHERE error = 'interrupted — retry' AND state = 'failed'"
-    );
+    if (swept.length > 0) this.flush();
+    return swept;
   }
 
   /**

@@ -150,6 +150,9 @@ async function initStore(): Promise<void> {
     learnedLookup: (q) => learned!.lookupBest(q),
     // v2 settings-wins: Settings answers beat learned answers on conflict.
     settingsLookup: (q) => settings!.lookupAnswer(q, () => null),
+    // C.Q ("Commonly Asked Questions") pairs: user-entered answers for fields
+    // the AI cannot infer — precedence profile > C.Q > learned (mapForm).
+    cqLookup: (q) => settings!.lookupCqAnswer(q),
     onReview: (payload) => {
       lastReview = payload;
       for (const win of BrowserWindow.getAllWindows()) {
@@ -330,7 +333,10 @@ function registerIpc(): void {
       },
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
-      detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t)
+      detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
+      // v2 settings spec: the agent pulls experience answers from the Career
+      // history tab's structured roles.
+      context: { careerRoles: settings!.getPreference('careerRoles') ?? [] }
     });
   });
 
@@ -406,6 +412,21 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
 
+  // Approve-inverted queue: toggle the "don't apply" flag on a queue row.
+  // Excluded rows keep their state; the agent's queued() skips them, and
+  // re-including returns the row to the working queue.
+  ipcMain.handle('apply:toggle-excluded', (_e, jobId: string, excluded: boolean) => {
+    try {
+      const row = applyStore!.setExcluded(String(jobId ?? ''), !!excluded);
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true, row };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
   ipcMain.handle('apply:submit', async (_e, jobId: string, answers?: Record<string, string>) => {
     // Issue #23 (bugs-7): a second submit while one is in flight is rejected
     // by the single-flight guard without clicking the form again.
@@ -479,6 +500,7 @@ function registerIpc(): void {
   ipcMain.handle('settings:get', () => ({
     profile: settings!.getProfile(),
     answers: settings!.listAnswers(),
+    cqPairs: settings!.listCqPairs().map((r) => ({ id: r.id, question: r.question, answer: r.answer })),
     emailConfigured: settings!.emailConfigured(),
     email: settings!.getEmailConfig()
       ? { host: settings!.getEmailConfig()!.host, port: settings!.getEmailConfig()!.port, user: settings!.getEmailConfig()!.user, hasPassword: true }
@@ -504,6 +526,23 @@ function registerIpc(): void {
 
   ipcMain.handle('settings:saveAnswer', (_e, question: string, answer: string) => {
     settings!.saveAnswer(String(question ?? ''), String(answer ?? ''));
+    return { ok: true };
+  });
+
+  // C.Q ("Commonly Asked Questions"): user-entered Q&A for fields the AI
+  // cannot infer. Returned by settings:get as cqPairs and consulted by the
+  // agent's field mapping below profile fields, above learned answers.
+  ipcMain.handle('settings:saveCqPair', (_e, question: string, answer: string) => {
+    try {
+      settings!.saveCqPair(String(question ?? ''), String(answer ?? ''));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('settings:deleteCqPair', (_e, id: number) => {
+    settings!.deleteCqPair(Number(id));
     return { ok: true };
   });
 
