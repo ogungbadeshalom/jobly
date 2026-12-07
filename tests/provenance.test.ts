@@ -52,6 +52,12 @@ describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shi
     expect(main).toContain('lookupBest');
   });
 
+  // 6th marker: the launchContext test seam (CDP-attach launcher wiring) must
+  // survive the main bundle — proves the B1 launcher is injected, not dead code.
+  it('B1 wiring: launchContext (CDP-attach launcher seam) is in the main bundle', () => {
+    expect(main).toContain('launchContext');
+  });
+
   it('v8 QA D1: the pdfjs static import + globalThis.pdfjsWorker registration ship in the main bundle', () => {
     expect(main).toContain('pdfjsWorker');
     expect(main).not.toMatch(/import\(\s*['"]pdfjs-dist/);
