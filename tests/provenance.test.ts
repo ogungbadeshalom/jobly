@@ -45,6 +45,13 @@ describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shi
     expect(preload).toContain('onLearnedSaved');
   });
 
+  // 6th required marker (final v2 blockers): the B1 CDP launcher's test seam /
+  // retry plumbing must be present in the shipped main bundle — a partially
+  // packaged main (like the 0.2.1 build's D3) would drop it.
+  it('B1: the launchContext test-seam property survives the bundle', () => {
+    expect(main).toContain('launchContext');
+  });
+
   // Lens fixes (5th marker set): the fuzzy learned-answer lookup must be in
   // the shipped main bundle, and the pdfjs worker registration (v8 QA D1 —
   // no dynamic import in the packaged main process) must survive bundling.
