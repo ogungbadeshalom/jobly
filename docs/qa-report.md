@@ -130,3 +130,40 @@ Chat streaming itself was **not re-verified live**: `chat:send` correctly errors
 ## Verdict — demoable?
 
 **Yes, for an offline demo.** All four first-run blockers are fixed and verified live end-to-end: clean checkout → build → launch → chat UI → offline fixture job search → approve → agent fills the loopback ATS form in its own window → awaiting-review with human-review panel. With `JOBLY_LLM_API_KEY` set, chat streaming comes from the real endpoint (verified in the first run; unchanged code path). Remaining issues (above) are polish, not launch blockers — the worst is that a brand-new profile with zero learned answers will fail its first apply with "could not fill any fields", which is visible-but-recoverable in a demo (teach one answer in the learning loop, retry).
+
+---
+
+# Final QA v13 — re-seal after D1/D3 fixes — 2026-12-07
+
+**Base:** `main` @ 5a01d9b (PR #63 merged: v12 D1 nav-timeout + D3 cancel-while-filling, 0.3.0). Fresh `dist:dir` build in the QA worktree only. **No installer built** (standing directive: QA finalizes before any installer).
+**Method:** 340-test suite → asar provenance greps → live app from `dist/win-unpacked/jobly.exe` (CDP `--remote-debugging-port=9233`, `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-gpu` for headless-drive screenshots) driven from `scratch/cdp.mjs`. Evidence: `scratch/01…09-*.png` (worktree-relative).
+**Environment notes:** electron-driver MCP was down ("Connection closed") the whole run — replaced by a direct CDP driver. `Page.captureScreenshot` needed the occlusion flags above. Port 9222 was held by another project's app, hence 9233.
+
+## Step results
+
+| # | Test | Verdict | Evidence |
+|---|------|---------|----------|
+| 0 | `npm test` | **PASS** — 340 passed / 9 skipped (matches expected exactly) | suite output |
+| 0 | `npm run dist:dir` | **PASS** — win-unpacked packaged, asar integrity updated | build log |
+| 0 | Asar provenance | **PASS** — all 6 established markers + new: `DEFAULT_NAVIGATION_TIMEOUT_MS`×2, "navigation timed out"×1, `recoverInterrupted`×2, `ApplyPanel`×2, `cancelled`×277, `onLearnedSaved`×2, pdfjs×1332. `MOCK_JOBS`/`v3-mock` absent. Acme/mock code exists in bundle but is opt-in only (`JOBLY_JOBPOND_MOCK=1` gate, `src/main/jobpond-url.ts:21`) | grep counts |
+| A | Intent routing → real VPS jobs | **PASS** — "Jobs found for you": Jobot, Oscar, BEL USA, Posh, Brivo… real linkedin/RSS sources; zero mock/Acme in results | `scratch/02-testA-jobs.png` |
+| B | Modal animations | **PASS** — `.jobs-modal` runs `jobs-modal-in` 200ms cubic-bezier, `.jobs-overlay` runs `jobs-overlay-in` 160ms (computed styles on the live modal) | `scratch/03-testB-modal.png` |
+| — | Resume upload (pdfjs + chips) | **PASS** — fresh PDF through the real native-dialog flow; pdfjs parsed; sidebar shows title + 6 skill chips (typescript, react, node.js, rest, postgresql, aws) | `scratch/04-resume-chips.png` |
+| C | **D1: fill never hangs in `filling`** | **PASS** — approved job attached a real Chrome (jobly-owned debug port), filled contact fields (firstName/lastName verified in review panel), reached review-pause. When Chrome debug endpoints were unavailable (earlier rows), rows transitioned to `failed` with a readable reason ("the Chrome debug endpoint did not open at http://127.0.0.1:PORT") + ⚠️ narration; queue kept processing subsequent rows. `recoverInterrupted` re-flip guard verified in code (`apply-queue.ts:250-263` sweeps only `filling`/`awaiting-review`) and in the state machine (`cancelled: []` terminal, `failed: ['queued']` only) | `scratch/05,06-*.png` |
+| D | **D3: cancel while filling** | **PASS** — Cancel button on the live fill (rendered per `ApplyPanel.tsx:163` for `state==='filling'`) flipped the row to `cancelled — won't apply`; "9 failed, 1 being filled" → "9 failed"; apply loop stopped (no further openings, no submit). Terminal-row cancel is a structural no-op: no Cancel button renders on non-filling rows; IPC-level probe on a bogus id returned clean `{ok:false,error}` with no toast/crash | `scratch/07-testD-cancelled.png` |
+| 7 | Learned answers live refresh | **PASS** — save via IPC bumped panel 6→7 within ~1s (`onLearnedSaved`); delete bumped 7→6 within ~2s | `scratch/08-test7-learned-7.png` |
+| R1 | Failure-path narration | **PASS** — per-row "Application at X failed — <reason>" lines in transcript; queue panel shows readable reasons + Retry buttons | transcript grep |
+| R2 | ApplyPanel rendering | **PASS** — panel present, 12 rows rendered with correct states | DOM probe |
+| R3 | Restart recovery | **PASS** — kill + relaunch: 0 rows in `filling`/`awaiting-review`; 3 cancelled + 7 failed preserved; "Nothing queued"; UI ready | `scratch/09-restart-recovery.png` |
+
+## D1/D3 verdict detail
+
+- **D1 (nav timeout):** no row ever stayed in `filling` indefinitely during the run. The live fill advanced (Chrome attach → fill → review-pause); the dead-endpoint fills failed with a readable reason instead of hanging. `DEFAULT_NAVIGATION_TIMEOUT_MS` marker present in the shipped asar.
+- **D3 (cancel while filling):** verified live end-to-end — cancel during a real fill transitions `filling → cancelled`, stops the loop, never submits. State machine forbids any exit from `cancelled`, and `recoverInterrupted` cannot re-flip `failed`/`cancelled` rows (only sweeps `filling`/`awaiting-review`).
+- **recoverInterrupted re-flip:** verified post-restart — the 3 cancelled rows from before the restart stayed `cancelled`; no row was resurrected to `filling`.
+
+## Final verdict
+
+**SEALED.**
+
+All steps pass on the current main build (0.3.0 + D1/D3). No new defects found. The v12 blockers D1 and D3 are verified fixed in the packaged app, not just in tests. No installer was built, per the standing directive — the next step after this report is the installer build, which now has a green QA gate behind it.
