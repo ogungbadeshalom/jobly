@@ -29,6 +29,21 @@ export interface SettingsAnswerRow {
   created_at: string;
 }
 
+/**
+ * C.Q ("Commonly Asked Questions") pair: user-entered question→answer for
+ * fields the AI cannot infer (e.g. "U.S. Standard Demographic Questions").
+ * Distinct from the answers library: C.Q pairs are matched by the field
+ * matcher against form question text; answers-library rows are the general
+ * fallback. Precedence: profile fields > C.Q > chat-learned answers.
+ */
+export interface CqPairRow {
+  id: number;
+  question: string;
+  normalized: string;
+  answer: string;
+  created_at: string;
+}
+
 export interface EmailConfig {
   host: string;
   port: number;
@@ -131,6 +146,13 @@ export class SettingsStore {
         user TEXT NOT NULL,
         password TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS settings_cq (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        question TEXT NOT NULL,
+        normalized TEXT NOT NULL UNIQUE,
+        answer TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
       CREATE TABLE IF NOT EXISTS settings_kv (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -232,8 +254,42 @@ export class SettingsStore {
     return learnedLookup(question);
   }
 
-  // ── Email access (IMAP) ───────────────────────────────────────────────
+  // ── C.Q (Commonly Asked Questions) ────────────────────────────────────
 
+  /** Save (or update) a C.Q pair. Blank questions/answers are ignored. */
+  saveCqPair(question: string, answer: string): CqPairRow {
+    const q = String(question ?? '').trim();
+    const a = String(answer ?? '').trim();
+    if (!q || !a) {
+      throw new Error('C.Q question and answer are required');
+    }
+    const normalized = normalizeQuestion(q);
+    this.db.run(
+      `INSERT INTO settings_cq (question, normalized, answer) VALUES (?, ?, ?)
+       ON CONFLICT(normalized) DO UPDATE SET answer = excluded.answer, question = excluded.question`,
+      [q, normalized, a]
+    );
+    this.flush();
+    return this.listCqPairs().find((r) => r.normalized === normalized)!;
+  }
+
+  listCqPairs(): CqPairRow[] {
+    return this.all<CqPairRow>('SELECT * FROM settings_cq ORDER BY id ASC');
+  }
+
+  deleteCqPair(id: number): void {
+    this.db.run('DELETE FROM settings_cq WHERE id = ?', [id]);
+    this.flush();
+  }
+
+  /** Normalized-question lookup over the C.Q pairs. Null when absent. */
+  lookupCqAnswer(question: string): string | null {
+    const normalized = normalizeQuestion(question);
+    const row = this.listCqPairs().find((r) => r.normalized === normalized);
+    return row ? row.answer : null;
+  }
+
+  // ── Email access (IMAP) ───────────────────────────────────────────────
   setEmailConfig(config: EmailConfig): void {
     this.db.run(
       'INSERT INTO settings_email (id, host, port, user, password) VALUES (1, ?, ?, ?, ?) ' +
@@ -296,7 +352,7 @@ export class SettingsStore {
   /** Preferences tab "data reset": wipe everything this store owns. */
   resetAll(): void {
     this.db.run(
-      'DELETE FROM settings_answers; DELETE FROM settings_email; DELETE FROM settings_kv; ' +
+      'DELETE FROM settings_answers; DELETE FROM settings_cq; DELETE FROM settings_email; DELETE FROM settings_kv; ' +
         "UPDATE settings_profile SET name = '', email = '', phone = '', location = '' WHERE id = 1"
     );
     this.flush();

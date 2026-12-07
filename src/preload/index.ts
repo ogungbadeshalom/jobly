@@ -32,6 +32,9 @@ const api = {
   // slice #5: apply-er
   startApply: () => ipcRenderer.invoke('apply:start'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
+  // Approve-inverted queue: toggle the "don't apply" exclusion flag.
+  toggleExcluded: (jobId: string, excluded: boolean) =>
+    ipcRenderer.invoke('apply:toggle-excluded', jobId, excluded),
   submitApplication: (jobId: string, answers?: Record<string, string>) =>
     ipcRenderer.invoke('apply:submit', jobId, answers ?? {}),
   cancelApplication: (jobId: string) => ipcRenderer.invoke('apply:cancel', jobId),
@@ -63,6 +66,10 @@ const api = {
     ipcRenderer.invoke('settings:setProfile', fields),
   saveSettingsAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('settings:saveAnswer', question, answer),
+  // C.Q ("Commonly Asked Questions") pairs — 8th settings tab.
+  saveCqPair: (question: string, answer: string) =>
+    ipcRenderer.invoke('settings:saveCqPair', question, answer),
+  deleteCqPair: (id: number) => ipcRenderer.invoke('settings:deleteCqPair', id),
   deleteSettingsAnswer: (id: number) => ipcRenderer.invoke('settings:deleteAnswer', id),
   setEmailConfig: (config: Record<string, unknown>) =>
     ipcRenderer.invoke('settings:setEmail', config),

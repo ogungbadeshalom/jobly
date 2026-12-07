@@ -9,6 +9,8 @@ export interface ApplicationRowView {
   source: string;
   state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'failed' | 'cancelled';
   error: string;
+  /** Approve-inverted queue: 1 = user said "don't apply" (skipped by the agent). */
+  excluded?: number;
 }
 
 export interface ReviewFieldView {
@@ -40,6 +42,9 @@ interface Props {
   /** "Don't apply": cancel without submitting (issue #32, ux-1). */
   onCancel?: (jobId: string) => void;
   onRetry: (jobId: string) => void;
+  /** Approve-inverted queue: toggle the "don't apply" flag on a queue row.
+   * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
+  onToggleExcluded?: (jobId: string, excluded: boolean) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
   /** v8 QA D3: bumped after every learned-answer save so the remembered
    * answers panel re-fetches (chat-driven saves leave it stale otherwise). */
@@ -70,6 +75,7 @@ export function ApplyPanel({
   onSubmit,
   onCancel,
   onRetry,
+  onToggleExcluded,
   onLearn,
   learnedRefreshKey = 0,
   onDismissReview
@@ -91,7 +97,7 @@ export function ApplyPanel({
     return <RememberedAnswers refreshKey={learnedRefreshKey} />;
   }
 
-  const canStart = queue.some((r) => r.state === 'queued');
+  const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
 
   const learn = async (q: { id: string; label: string }) => {
     const answer = answers[q.id];
@@ -149,6 +155,30 @@ export function ApplyPanel({
               {STATE_LABEL[row.state]}
               {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
             </span>
+            {/* Approve-inverted queue: every fetched job is queued by default;
+                the user's only action is to EXCLUDE jobs they don't want.
+                Re-include returns the row to the working queue. */}
+            {onToggleExcluded && row.state === 'queued' && !row.excluded && (
+              <button
+                className="apply-exclude"
+                onClick={() => onToggleExcluded(row.job_id, true)}
+                title="Don't apply to this job — skip it in the queue"
+              >
+                Don&apos;t apply
+              </button>
+            )}
+            {onToggleExcluded && !!row.excluded && (
+              <>
+                <span className="apply-state state-excluded">Excluded</span>
+                <button
+                  className="apply-reinclude"
+                  onClick={() => onToggleExcluded(row.job_id, false)}
+                  title="Return this job to the apply queue"
+                >
+                  Re-include
+                </button>
+              </>
+            )}
             {row.state === 'failed' && (
               <button
                 className="apply-retry"
