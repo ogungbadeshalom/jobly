@@ -380,7 +380,48 @@ function cssEscape(value: string): string {
   return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
 }
 
+// ─── TIER 2 + CACHE + TIER 3 (final architecture) ──────────────────────────
+
+import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
+import { MappingCache, cacheKey } from './mapping-cache';
+import { fingerprintAts, applyRecipe } from './ats-recipes';
+
+/** Result of trying to fill one field (used by the Tier 3 planner). */
+export interface FillResult {
+  id: string;
+  ok: boolean;
+  reason?: string;
+}
+
+export interface Tier3Plan {
+  /** Fields that failed fill-verify and get ONE targeted retry. */
+  retry: Array<{ id: string; error: string }>;
+  /** True when the retry already ran and failed → surface needs-human in UI. */
+  needsHuman: boolean;
+}
+
+/**
+ * TIER 3: on fill-verify failure, plan ONE targeted retry per failing field
+ * (retryDepth = 1 → retry; retryDepth ≥ 2 → needs-human). Pure function.
+ */
+export function planTier3Retry(results: FillResult[], retryDepth: number): Tier3Plan {
+  const failed = results
+    .filter((r) => !r.ok)
+    .map((r) => ({ id: r.id, error: r.reason ?? 'fill failed' }));
+  if (failed.length === 0) return { retry: [], needsHuman: false };
+  if (retryDepth >= 2) return { retry: [], needsHuman: true };
+  return { retry: failed, needsHuman: false };
+}
+
+/** Per-session mapping cache (skips Tier 2 on a label-set hit). */
+export const mappingCache = new MappingCache();
+
 export interface AgentDeps {
+  /**
+   * TIER 2 test seam: the LLM call used for unmatched-field mapping. Defaults
+   * to the real temperature-0 chat-completions client.
+   */
+  llmCall?: import('./llm-mapper').LlmCallFn;
   applyStore: ApplyStore;
   getProfile: () => ProfileData | null;
   learnedLookup: (question: string) => string | null;
@@ -722,8 +763,79 @@ export class ApplyAgent {
       // C.Q precedence: profile fields (inside mapForm) > C.Q pairs > learned.
       const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup, this.deps.cqLookup);
 
+      // ── TIER 0: ATS recipe ──
+      // Deterministic, per-ATS field naming. Claims what it can out of the
+      // still-unmapped fields before any matching/LLM work.
+      const ats = fingerprintAts(row.url);
+      const recipeMappings = applyRecipe(scrape.fields, ats);
+
+      // ── TIER 2 (+ cache): LLM mapping of what Tier 0/1 left unmatched ──
+      // Cache key = ATS + company + label set. On a hit, Tier 2 is skipped
+      // entirely and the cached profile-key mapping is applied.
+      const recipeClaimed = new Set(Object.keys(recipeMappings));
+      const stillUnmapped = unmapped.filter((f) => !recipeClaimed.has(f.id));
+      let tier2Values: Record<string, string> = {};
+      const labels = scrape.fields.map((f) => f.label || f.nameAttr || f.id);
+      const ckey = cacheKey(ats, row.company, labels);
+      const cached = mappingCache.get(ckey);
+      if (stillUnmapped.length > 0) {
+        const answerLookupForTier2 = (q: string): string =>
+          this.deps.settingsLookup?.(q) ?? this.deps.learnedLookup(q) ?? '';
+        const answers: Record<string, string> = {};
+        for (const f of stillUnmapped) {
+          const a = answerLookupForTier2(f.label) ?? answerLookupForTier2(greenhouseLabel(f));
+          if (a) answers[f.label || greenhouseLabel(f)] = a;
+        }
+        if (cached) {
+          // Cache hit: cached field-id → profile-key mapping; resolve values
+          // from the profile only (same allowlist discipline as Tier 2).
+          const allow = buildValueAllowlist(profile, {});
+          for (const [fieldId, profileKey] of Object.entries(cached)) {
+            const value = (profile as unknown as Record<string, unknown>)[profileKey];
+            if (typeof value === 'string' && value.trim() !== '') {
+              tier2Values[fieldId] = value.trim();
+            } else if (allow[profileKey]) {
+              tier2Values[fieldId] = allow[profileKey];
+            }
+          }
+        } else {
+          const allowlist = buildValueAllowlist(profile, answers);
+          const budget = new LlmCallBudget();
+          const callLLM = this.deps.llmCall ?? makeLlmCall();
+          const tier2 = await mapUnmatched(
+            stillUnmapped.map((f) => ({ id: f.id, label: greenhouseLabel(f) || f.label, type: f.type })),
+            allowlist,
+            callLLM,
+            budget,
+          );
+          tier2Values = tier2.mappings;
+          // Cache the FIELD-ID → PROFILE-KEY direction (not values) so a hit
+          // never replays stale user data.
+          if (Object.keys(tier2.mappings).length > 0) {
+            // Re-derive keys by matching values back to the allowlist.
+            const valueToKey = new Map<string, string>();
+            for (const [k, v] of Object.entries(allowlist)) {
+              if (!valueToKey.has(v)) valueToKey.set(v, k);
+            }
+            const keyMapping: Record<string, string> = {};
+            for (const [fieldId, value] of Object.entries(tier2.mappings)) {
+              const k = valueToKey.get(value);
+              if (k) keyMapping[fieldId] = k;
+            }
+            if (Object.keys(keyMapping).length > 0) mappingCache.set(ckey, keyMapping);
+          }
+        }
+      }
+      const tier2Mapped = Object.entries(tier2Values).map(([fieldId, value]) => {
+        const field = scrape.fields.find((f) => f.id === fieldId)!;
+        return { field, value, source: 'profile' as const };
+      });
+      const tier2Ids = new Set(Object.keys(tier2Values));
+      const finalUnmapped = stillUnmapped.filter((f) => !tier2Ids.has(f.id));
+
       let fillOk = false;
-      const textFills = mapped.filter((m) => m.value !== null && m.field.type !== 'file');
+      const allMapped = [...mapped, ...tier2Mapped];
+      const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
       if (textFills.length > 0) {
         this.deps.onStatus?.('Filling contact details…');
         for (const m of textFills) {
@@ -751,13 +863,13 @@ export class ApplyAgent {
           label: greenhouseLabel(m.field),
           value: m.value ?? ''
         })),
-        unmapped: unmapped.map((f) => ({
+        unmapped: finalUnmapped.map((f) => ({
           id: f.id,
           label: greenhouseLabel(f) || f.id
         })),
         screenshot
       };
-      if (unmapped.length > 0 && !fillOk) {
+      if (finalUnmapped.length > 0 && !fillOk) {
         applyStore.setState(jobId, 'failed', 'could not fill any fields');
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
@@ -818,15 +930,36 @@ export class ApplyAgent {
       .filter(([id, value]) => typeof value === 'string' && value.trim() !== '')
       .map(([id, value]) => ({ id, value: value.trim() }));
     if (reviewAnswers.length > 0) {
-      let allOk = true;
+      // TIER 3: verify each fill; on failure, ONE targeted retry (the retry
+      // itself is fillOne with the error surfaced); still failing →
+      // needs-human. Never a second full re-fill of the form.
+      const results: FillResult[] = [];
       for (const { id, value } of reviewAnswers) {
         const res = await fillOne(page, id, value).catch(() => ({ ok: false }));
-        if (!res.ok) allOk = false;
+        results.push({ id, ok: res.ok, reason: res.reason });
       }
-      if (!allOk) {
-        applyStore.setState(jobId, 'failed', 'could not apply review answers to the form');
-        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-        throw new Error('could not apply review answers to the form');
+      const firstPass = planTier3Retry(results, 1);
+      if (firstPass.retry.length > 0) {
+        this.deps.onStatus?.(`Retrying ${firstPass.retry.length} field(s) that failed to fill…`);
+        const retryResults: FillResult[] = [];
+        for (const r of firstPass.retry) {
+          const value = reviewAnswers.find((a) => a.id === r.id)?.value ?? '';
+          const res = await fillOne(page, r.id, value).catch(() => ({ ok: false }));
+          retryResults.push({ id: r.id, ok: res.ok, reason: res.reason ?? r.error });
+        }
+        const secondPass = planTier3Retry(retryResults, 2);
+        if (secondPass.needsHuman) {
+          const ids = secondPass
+            ? retryResults.filter((r) => !r.ok).map((r) => r.id)
+            : [];
+          applyStore.setState(
+            jobId,
+            'failed',
+            `needs-human: could not fill field(s) ${ids.join(', ')} after retry`
+          );
+          this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+          throw new Error(`needs-human: fields ${ids.join(', ')} still failed after one retry`);
+        }
       }
     }
     const clicked = await clickSubmit(page).catch((err) => ({

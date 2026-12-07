@@ -229,7 +229,10 @@ describe('issue #32 — review answers filled before submit (features-6)', () =>
     const agent = makeAgent(store, fakeContext(page));
     (agent as unknown as { page: Page }).page = page;
 
-    await expect(agent.submit(JOB.id, { q1: 'x' })).rejects.toThrow(/review answers/);
+    // Tier 3: the fill failure now triggers ONE targeted retry; when the
+    // retry also fails the error is needs-human (state still 'failed',
+    // submit still never clicked — the original #32 guarantees).
+    await expect(agent.submit(JOB.id, { q1: 'x' })).rejects.toThrow(/needs-human/);
     expect(state.clicks).toBe(0);
     expect(store.getByJobId(JOB.id)!.state).toBe('failed');
     store.close();
