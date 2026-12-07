@@ -167,3 +167,28 @@ Chat streaming itself was **not re-verified live**: `chat:send` correctly errors
 **SEALED.**
 
 All steps pass on the current main build (0.3.0 + D1/D3). No new defects found. The v12 blockers D1 and D3 are verified fixed in the packaged app, not just in tests. No installer was built, per the standing directive — the next step after this report is the installer build, which now has a green QA gate behind it.
+
+---
+
+# Final QA v15 addendum — re-verify of PR #71 fixes — 2026-12-07
+
+**Base:** `main` @ db0f52d (PR #71 merged: v15-1 dead expand button + v15-2 stale checkbox-era chat copy, 0.3.0). Fresh `dist:dir` build in the QA worktree only. **No installer built.** QA-only session: no fixes made.
+**Method:** 344-test run → asar provenance greps → live app from `dist/win-unpacked/jobly.exe` (CDP `--remote-debugging-port=9233`, occlusion flags, driven from `scratch/cdp.mjs`). Evidence: `scratch/10-v15-expanded-panel.png`.
+
+## Step results
+
+| # | Check | Verdict | Evidence |
+|---|-------|---------|----------|
+| 0 | `npm test` | **PASS** — 330 vitest + 14 node-test = 344 passed / 9 skipped; only 4 suites failed, all the known worktree electron-load env issue ("Electron failed to install correctly"; npm install-scripts policy, no binary repair per rules) | suite output |
+| 0 | `npm run build` + `dist:dir` | **PASS** — win-unpacked packaged | build log |
+| 0 | Asar provenance | **PASS** — `onExpand`×3, "work through these in order"×1 present; "tick the ones" **absent** | grep counts |
+| 1 | **v15-1: expand button** | **PASS** — panel collapsed on start (no `.apply-panel` in DOM, only `button.apply-expand "Applications"`); clicking it opened the panel; `button.apply-collapse` ("▾", aria-label "Collapse applications panel") closed it again (panel gone, pill back) | live DOM probes, `scratch/10-v15-expanded-panel.png` |
+| 2 | **v15-1: auto-open on queue** | **PASS** — sending "find me software engineering roles" auto-enqueued and the panel auto-opened on filling (PR #68 behavior intact): `.apply-panel` visible with 59 rows, auto-attached Chrome began fills ("Filling…" rows with Cancel buttons) | DOM probe |
+| 3 | **v15-2: chat narration copy** | **PASS** — narration bubble reads: "I searched the job feeds and found 20 roles for you. … I'll work through these in order — use 'Don't apply' on any you want me to skip." Old checkbox-era "tick the ones" copy: **zero matches** anywhere in the live DOM | bubble text extract |
+| 4 | Regression: auto-enqueue | **PASS** — footer count "59 queued" after search; jobs modal shows per-job "Queued" chips and "Don't apply" buttons | `scratch/10-v15-expanded-panel.png` |
+
+## Final verdict
+
+**SEALED.**
+
+Both v15 findings are verified fixed in the packaged app, live — not just in tests. The v15-1 expand affordance opens/closes the Applications panel and the PR #68 auto-open-on-queue path still works; v15-2 chat narration ships the new queued-model copy with the stale checkbox-era wording fully gone. Auto-enqueue regression spot-check green. No new defects found. No installer was built, per the standing directive.
