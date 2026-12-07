@@ -76,23 +76,12 @@ body {
 .conv-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .conv-item.active { background: var(--accent-soft); color: var(--text); }
 
-.resume-card {
-  margin: 0 12px 12px; padding: 12px; background: var(--surface2);
-  border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 13px;
-}
-.resume-title { font-weight: 600; color: var(--text); margin-bottom: 6px; }
+/* Shared resume display styles (Settings → Resume tab + onboarding wizard) */
 .resume-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .skill-chip {
   background: var(--accent-soft); color: var(--accent); border-radius: var(--radius-sm);
   padding: 2px 8px; font-size: 11px; font-family: var(--font-mono);
 }
-.resume-file { color: var(--faint); font-size: 11px; margin-bottom: 8px; font-family: var(--font-mono); }
-.resume-btn {
-  width: 100%; padding: 8px; background: var(--surface2); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px;
-}
-.resume-btn:hover { border-color: var(--accent); }
-.resume-btn:disabled { opacity: 0.5; cursor: default; }
 
 /* ── Chat ────────────────────────────────────────────────────────────── */
 .chat { flex: 1; display: flex; flex-direction: column; }
@@ -194,12 +183,6 @@ body {
   font-size: 13px;
 }
 .jobs-retry:hover { background: rgba(110, 121, 244, 0.25); }
-.resume-error {
-  color: var(--danger);
-  font-size: 12px;
-  margin-bottom: 8px;
-  overflow-wrap: anywhere;
-}
 .job-card {
   display: block; background: var(--surface2); border: 1px solid var(--border);
   border-radius: var(--radius-md); padding: 14px; cursor: pointer;
