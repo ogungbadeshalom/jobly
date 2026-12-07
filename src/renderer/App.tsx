@@ -73,12 +73,14 @@ export default function App(): React.ReactElement {
     setConversations(await window.jobly.listConversations());
   };
 
-  const approveJobs = async (selected: Job[]) => {
-    for (const job of selected) {
+  // V14-1 (approve-inverted queue): search results are queued by default —
+  // every fetched job is auto-enqueued (enqueueJob is idempotent on job_id,
+  // so re-fetched jobs just update their row) and the apply queue is shown.
+  const autoEnqueueJobs = async (results: Job[]) => {
+    if (!results || results.length === 0) return;
+    for (const job of results) {
       await window.jobly.approveJob(job);
     }
-    setJobsOpen(false);
-    // slice #5: approvals feed the apply queue — show progress immediately
     await window.jobly.startApply();
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
@@ -172,6 +174,9 @@ export default function App(): React.ReactElement {
       } else {
         setJobsError(null);
         setJobs(r?.jobs ?? []);
+        // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
+        // default) — no approve step.
+        void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
       setJobsOpen(true);
@@ -340,8 +345,9 @@ export default function App(): React.ReactElement {
         jobs={jobs}
         busy={jobsBusy}
         searchError={jobsError}
+        queue={applyQueue}
         onClose={() => setJobsOpen(false)}
-        onApprove={approveJobs}
+        onToggleExcluded={toggleExcluded}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);

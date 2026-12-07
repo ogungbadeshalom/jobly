@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { ApplicationRowView } from '../src/renderer/ApplyPanel';
 import { JobsModal, Job } from '../src/renderer/JobsModal';
 
 const JOBS: Job[] = [
@@ -33,20 +34,20 @@ const JOBS: Job[] = [
 describe('JobsModal', () => {
   afterEach(() => cleanup());
 
-  const setup = (props = {}) =>
+  const setup = (props: Record<string, unknown> = {}) =>
     render(
       <JobsModal
         open={true}
         jobs={JOBS}
         busy={false}
         onClose={() => {}}
-        onApprove={() => {}}
+        queue={(props.queue as ApplicationRowView[] | undefined) ?? []}
         {...props}
       />
     );
 
   it('renders nothing when closed', () => {
-    const { container } = render(<JobsModal open={false} jobs={JOBS} busy={false} onClose={() => {}} onApprove={() => {}} />);
+    const { container } = render(<JobsModal open={false} jobs={JOBS} busy={false} onClose={() => {}} queue={[]} />);
     expect(container.textContent).toBe('');
   });
 
@@ -64,30 +65,32 @@ describe('JobsModal', () => {
     expect(screen.getByText('node.js')).toBeTruthy();
   });
 
-  it('selects jobs via checkboxes and reports the count', () => {
-    const onApprove = vi.fn();
-    setup({ onApprove });
-    const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
-    fireEvent.click(checkboxes[0]);
-    expect((checkboxes[0] as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText('1 selected')).toBeTruthy();
+  it('shows no checkboxes and no Approve selected button (approve-inverted queue)', () => {
+    setup({ queue: [] });
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByText('Approve selected')).toBeNull();
   });
 
-  it('Approve selected passes only checked jobs and disables when none selected', () => {
-    const onApprove = vi.fn();
-    setup({ onApprove });
-    const approveBtn = screen.getByText('Approve selected') as HTMLButtonElement;
-    expect((approveBtn as HTMLButtonElement).disabled).toBe(true);
+  it('each result row shows its Queued status with a Don\'t apply toggle', () => {
+    const onToggleExcluded = vi.fn();
+    setup({ queue: [{ job_id: 'j1', excluded: 0 }, { job_id: 'j2', excluded: 0 }], onToggleExcluded });
+    expect(screen.getAllByText('Queued')).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: /don.t apply/i })[0]);
+    expect(onToggleExcluded).toHaveBeenCalledWith('j1', true);
+  });
 
-    fireEvent.click(screen.getAllByRole('checkbox')[0]);
-    fireEvent.click(screen.getByText('Approve selected'));
-    expect(onApprove).toHaveBeenCalledTimes(1);
-    expect(onApprove.mock.calls[0][0][0].id).toBe('j1');
-    expect(onApprove.mock.calls[0][0]).toHaveLength(1);
+  it('excluded rows show Excluded status with a Re-include toggle', () => {
+    const onToggleExcluded = vi.fn();
+    setup({ queue: [{ job_id: 'j1', excluded: 0 }, { job_id: 'j2', excluded: 1 }], onToggleExcluded });
+    expect(screen.getByText('Excluded')).toBeTruthy();
+    const buttons = screen.getAllByRole('button', { name: /re-include/i });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onToggleExcluded).toHaveBeenCalledWith('j2', false);
   });
 
   it('shows the empty state when no jobs', () => {
-    render(<JobsModal open={true} jobs={[]} busy={false} onClose={() => {}} onApprove={() => {}} />);
+    render(<JobsModal open={true} jobs={[]} busy={false} onClose={() => {}} queue={[]} />);
     expect(screen.getByText(/No jobs yet/)).toBeTruthy();
   });
 });
