@@ -103,6 +103,19 @@ export async function handleChatSend(
       handlers.onDelta(conversationId, delta);
     });
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // v0.3.1 gateway model: gateway-unreachable / busy never surfaces as a
+    // raw IPC error dump — it degrades gracefully into friendly narration
+    // (same pattern as the "⚠️ Job feed unreachable" mock-feed warning).
+    if (/gateway|LLM gateway|429|busy/i.test(message)) {
+      const busy = /429|busy/i.test(message);
+      const narration = busy
+        ? 'AI is busy right now (the gateway is rate-limiting requests) — try again in a moment.'
+        : '⚠️ AI gateway unreachable — I can\'t reply right now. Your message is saved; please try again shortly.';
+      const partial = assistantText.length > 0 ? assistantText : narration;
+      const assistant = store.appendMessage(conversationId, 'assistant', partial);
+      return { assistant, user, jobSearch: null };
+    }
     // Mid-stream failure: whatever was already streamed to the user must be
     // persisted, otherwise a reload shows the question with no reply at all.
     if (assistantText.length > 0) {

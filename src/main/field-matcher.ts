@@ -19,7 +19,7 @@
  * 'embedding' | 'unmatched' }. Pure TypeScript; tests inject a mock embed fn.
  */
 
-import { LLM_BASE_URL, getApiKey } from './config';
+import { resolveLlmGatewayUrl, getApiKey, isDirectDevMode } from './config';
 
 export const MATCH_THRESHOLD = 0.75;
 export const EMBEDDING_MODEL = 'bge-m3';
@@ -209,8 +209,10 @@ export async function fetchEmbeddings(
   texts: string[],
   opts: { baseUrl?: string; apiKey?: string; fetchImpl?: typeof fetch } = {},
 ): Promise<number[][]> {
-  const baseUrl = (opts.baseUrl ?? LLM_BASE_URL).replace(/\/+$/, '');
-  const apiKey = opts.apiKey ?? getApiKey();
+  // v0.3.1 gateway model: embeddings go through the same engraved gateway
+  // (key injected server-side); key only in direct-dev mode.
+  const baseUrl = (opts.baseUrl ?? resolveLlmGatewayUrl()).replace(/\/+$/, '');
+  const apiKey = opts.apiKey ?? (isDirectDevMode() ? getApiKey() : undefined);
   const fetchImpl = opts.fetchImpl ?? fetch;
   const res = await fetchImpl(`${baseUrl}/embeddings`, {
     method: 'POST',

@@ -12,7 +12,7 @@
  *     answers) — never free text. Anything else is rejected and reported.
  */
 
-import { LLM_BASE_URL, LLM_MODEL, getApiKey } from './config';
+import { resolveLlmGatewayUrl, LLM_MODEL, getApiKey, isDirectDevMode } from './config';
 
 /** Max LLM calls per job (Tier 2 + Tier 3 retry share this budget). */
 export const MAX_LLM_CALLS_PER_JOB = 3;
@@ -190,8 +190,11 @@ function stripFence(raw: string): string {
 export function makeLlmCall(opts: { fetchImpl?: typeof fetch } = {}): LlmCallFn {
   const fetchImpl = opts.fetchImpl ?? fetch;
   return async (prompt: string) => {
-    const apiKey = getApiKey();
-    const res = await fetchImpl(`${LLM_BASE_URL}/chat/completions`, {
+    // v0.3.1 gateway model: engraved gateway injects the key server-side; a
+    // key is only sent in direct-dev mode (see llm.ts).
+    const directDev = isDirectDevMode();
+    const apiKey = directDev ? getApiKey() : undefined;
+    const res = await fetchImpl(`${resolveLlmGatewayUrl()}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -205,6 +208,9 @@ export function makeLlmCall(opts: { fetchImpl?: typeof fetch } = {}): LlmCallFn 
       }),
     });
     if (!res.ok) {
+      if (res.status === 429) {
+        throw new Error('Tier 2 LLM request rate-limited (429) — retryable');
+      }
       throw new Error(`Tier 2 LLM request failed with HTTP ${res.status}`);
     }
     const payload = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
