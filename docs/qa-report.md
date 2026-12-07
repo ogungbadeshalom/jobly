@@ -4,6 +4,10 @@
 **Build:** `main` @ 97aaeb6, built with `npm run build`, run as packaged app (`npx electron out/main/index.js` with `JOBLY_LLM_API_KEY` injected via env, `JOBLY_JOBPOND_MOCK=1` for fixture jobs).
 **Test resume:** generated `test-resume.pdf` (Shalom Ogungbade — Software Engineer; TypeScript, Node.js, React, PostgreSQL) — content verified extractable with the same pdfjs parser the app uses.
 
+**Real-resume fixture (v8 QA):** a realistic multi-page PDF resume ("Daniel Morgan") is kept outside the repo for future QA sessions at
+`C:\Users\NEW USER\.codeden\artifacts\b40db0b2-9cd7-48ab-a110-09b97e2a421c\efbdf451-c15e-4eda-bffa-d83f548d5822\daniel morgan.pdf`
+(do not copy it into the repo — read it in place).
+
 ## Environment blockers found before the app could start (not app-code bugs)
 
 1. **Electron binary not installed.** `npm install` skips postinstall scripts (npm install-scripts policy), so `node_modules/electron/dist` contained only a license file and `npm run dev` aborted with "Electron failed to install correctly". Worked around by manually extracting the cached `electron-v33.4.11-win32-x64.zip` into `node_modules/electron/dist`. `npm run dev` will fail the same way for any first-time user on a locked-down machine — worth fixing in setup docs.
