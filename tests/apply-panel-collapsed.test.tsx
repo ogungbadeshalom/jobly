@@ -79,6 +79,20 @@ describe('Applications panel collapsed by default', () => {
     expect(screen.queryByText('Start applying')).toBeNull();
   });
 
+  it('expand button re-opens the panel after the user collapses it (v15-1)', async () => {
+    const push = captureQueueListener();
+    render(renderApp());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    push([row('j1', 'filling')]);
+    expect(screen.getByText('Applications')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /collapse/i }));
+    expect(screen.queryByText('Start applying')).toBeNull();
+    // the collapsed affordance itself must reopen the panel when clicked
+    fireEvent.click(screen.getByRole('button', { name: /expand applications panel/i }));
+    expect(screen.getByText('Applications')).toBeTruthy();
+    expect(screen.getByText('Job j1')).toBeTruthy();
+  });
+
   it('re-opens on the NEXT filling transition after being collapsed', async () => {
     const push = captureQueueListener();
     render(renderApp());

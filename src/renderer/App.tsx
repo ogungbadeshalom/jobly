@@ -373,6 +373,7 @@ export default function App(): React.ReactElement {
       <ApplyPanel
         open={applyOpen}
         onCollapse={() => setApplyOpen(false)}
+        onExpand={() => setApplyOpen(true)}
         queue={applyQueue}
         review={applyReview}
         onStart={startApply}
