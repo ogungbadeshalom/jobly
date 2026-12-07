@@ -98,7 +98,7 @@ describe('bugs-6: resume upload lives in Settings, not the chat UI', () => {
       uploadResume: () => Promise.reject(new Error('Unsupported resume format: .exe'))
     });
     const { container } = render(helpers.renderApp());
-    await screen.findByText('📊 Analytics');
+    await screen.findByText('Analytics');
     expect(screen.queryByText(/Upload resume/)).toBeNull();
     expect(container.querySelector('.resume-card')).toBeNull();
     expect(container.textContent).not.toMatch(/Unsupported resume format/);
