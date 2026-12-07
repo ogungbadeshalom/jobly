@@ -167,3 +167,73 @@ Chat streaming itself was **not re-verified live**: `chat:send` correctly errors
 **SEALED.**
 
 All steps pass on the current main build (0.3.0 + D1/D3). No new defects found. The v12 blockers D1 and D3 are verified fixed in the packaged app, not just in tests. No installer was built, per the standing directive — the next step after this report is the installer build, which now has a green QA gate behind it.
+
+---
+
+# QA v14 — approve-inverted queue + C.Q settings tab (2026-12-07)
+
+**Scope:** QA-only round for the two features merged in PR #65 (`7f88d0f`): approve-inverted queue (queued-by-default + Don't-apply/Re-include exclusion flag) and the C.Q ("Commonly Asked Questions") 8th Settings tab. Fresh `dist:dir` build in this session's worktree. **No installer built** (standing directive).
+
+**Method:** 366-test suite → asar provenance greps → live app from `dist/win-unpacked/jobly.exe` (CDP `--remote-debugging-port=9233`, direct CDP driver `scratch/cdp.mjs`, same pattern as v13). Evidence: `scratch/v14-*.png`.
+
+**Environment notes:** electron-driver MCP down all run (same as v13) → direct CDP driver again. Port 9222 held by another project's app → 9233. **Mid-run incident:** another project's jobly instance (worktree `0825dc8e`, same single-instance lock) repeatedly grabbed port 9233 / the app slot; all persistence verifications were REDONE against a verified `6f49867c` instance after killing the impostor (process paths confirmed via wmic). Per mid-run directive: form/apply testing restricted to Greenhouse/Lever/Ashby/WWR listings — LinkedIn rows excluded, not exercised.
+
+## Provenance (app.asar, dist/win-unpacked/resources/app.asar)
+
+12/12 markers FOUND (new-feature + 6 established):
+
+| Marker | Count |
+|---|---|
+| DEFAULT_NAVIGATION_TIMEOUT_MS | 2 |
+| navigation timed out | 1 |
+| setExcluded | 2 |
+| toggle-excluded | 2 |
+| lookupCqAnswer | 2 |
+| settings_cq | 5 |
+| launchPersistentContext | 26 |
+| setDefaultAutoSelectFamily | 2 |
+| 167.233.41.251 | 1 |
+| pool/search | 1 |
+| globalThis.pdfjsWorker | 15 |
+| onLearnedSaved | 2 |
+
+## Test/build results
+
+- `npm test`: **366 passed / 9 skipped** (41 suites passed, 1 skipped). Match expected counts exactly.
+  - Setup caveat (environment, not app): fresh worktree `npm install` skipped electron's postinstall → "Electron failed to install correctly" in 4 suites. Fixed by extracting the cached `electron-v33.4.11-win32-x64.zip` into `node_modules/electron/dist` (Expand-Archive; extract-zip stalls on this machine) + writing `path.txt`. Same caveat as v13's clean-checkout note.
+- `npm run dist:dir`: PASS — `dist/win-unpacked/jobly.exe`, asar integrity updated, no signing (dev build).
+
+## Per-step verdicts
+
+| Step | Verdict | Evidence |
+|---|---|---|
+| 0. Launch + bridge | **PASS** — CDP 9233, `window.jobly` 42 methods, dark UI renders | `scratch/v14-01-initial.png` |
+| 1. Jobs fetch → queue | **SEE FINDING V14-1** — search returned 20 real VPS jobs (zero-mock: real companies, linkedin/wwr sources, no mock markers), but the results modal still shows the OLD pick-a-job flow (checkboxes, "0 selected", "Approve selected") instead of queued-by-default. Once approved, rows DO enter `queued` with `excluded:0` (queued-by-default verified at the store level: fresh row lands `state:'queued', excluded:0`) | `scratch/v14-02-jobs-found.png`, `v14-03-queue-all-rows.png` |
+| 2. "Don't apply" → Excluded | **PASS** — UI click on queued row → `Excluded` label + Re-include control appear (IPC row: `excluded:1`, state untouched). Store-level: `setExcluded(id,true)` → `excluded:1`; agent `queued()` excludes it (SQL `AND excluded = 0`) | `scratch/v14-04-exclude-controls.png` |
+| 3. "Re-include" → queued | **PASS** — Re-include click → label gone, row back to working queue (`excluded:0, state:'queued'`). Exclusion preserved across re-approve/re-enqueue (upsert does not reset the flag; test `exclusion-sticky` green) | same |
+| 4. Agent skips excluded | **PASS** — with skip-a `excluded:1` and skip-b queued, start processed skip-b (→ its ATS URL) and left skip-a untouched in `queued/excluded:1`; skip-a never got a process attempt while excluded | queue-state reads |
+| 5. Exclusion survives restart | **PASS** — kill all jobly.exe + relaunch: skip-a still `state:'queued', excluded:1`. Re-verified after the port-incident redo on the confirmed 6f49867c instance | `scratch/v14-05-restart-exclusion-persisted.png` |
+| 6. Settings 8 tabs + C.Q visible | **PASS** — Profile / Resume / Career history / Answers library / C.Q / Email access / Billing / Preferences all present | `scratch/v14-06-cq-tab-empty.png` |
+| 7. C.Q add | **PASS** — pair ("Are you legally authorized to work in the U.S.?" → "Yes") saved and rendered with Edit/Delete | `scratch/v14-07-cq-pair-added.png` |
+| 8. C.Q edit | **PASS** — Edit pre-fills both inputs; updated answer saved and rendered | `scratch/v14-08-cq-pair-edited.png` |
+| 9. C.Q delete | **PASS** — Delete removes pair; "No C.Q pairs yet." re-appears | same run |
+| 10. C.Q persists across restart | **PASS** — kill + relaunch → pair present with saved answer. Redone post-port-incident on verified instance | `scratch/v14-12-cq-persisted-my-instance.png` |
+| 11. Regression: real VPS feed | **PASS** — fresh searches ("frontend engineering roles", "product manager roles") returned real listings (Posh, Damco, BEL USA…, linkedin/wwr sources); zero mock/sample markers | `scratch/v14-10-real-vps-feed.png` |
+| 12. Regression: D3 cancel-during-filling | **PASS** — live cancel landed during a real `filling` window on a real WWR listing → `{ok:true}`, row terminal `cancelled`, no submit, error empty | `scratch/v14-14-d3-cancelled.png` |
+| 13. Regression: learned answers live | **PASS** — "Remembered answers (6)" panel count live after restarts; `onLearnedSaved` marker in asar; panel rendered throughout | `scratch/v14-13-learned-answers-panel.png` |
+
+**First-pass vs redone:** Steps 1–9, 11, 13 passed first time. Steps 5 and 10 (both persistence checks) were redone after the port-crossing incident and passed on the verified instance; step 12 (D3) also finalized on the verified instance (earlier attempts hit fast-failing rows where no filling window existed — test artifact, not app defect).
+
+## Finding V14-1 (medium, UX-spec gap)
+
+**Search results modal did not invert to queued-by-default.** The brief (and PR #65's own test docstring: "every fetched job enters the apply queue as queued-by-default; the user's only action is EXCLUDE") says the pick-a-job approval step is replaced by a queued-by-default flow. Live: after a fresh search, the "Jobs found for you" modal still renders checkboxes + "N selected" + "Approve selected" (`JobsModal.tsx:133-135`, wired via `App.tsx` `approveJobs` → `approveJob` per job → `startApply`). Nothing auto-enqueues search results; the inversion exists only below the modal (queue rows are queued-by-default once enqueued, with working exclusion).
+
+**Repro:** fresh search → modal shows "0 selected"/"Approve selected" instead of all-rows-queued with per-row "Don't apply".
+
+**Impact:** feature half-shipped — the exclusion mechanics work (all of steps 2–5 PASS), but the user still must hand-pick jobs to get them into the queue. Either the modal needs the inversion (auto-enqueue results, per-row Don't-apply in the modal) or the modal should open the Applications panel directly.
+
+**Suggested fix location:** `src/main/index.ts` chat pipeline (`jobs:results` emitter) to enqueue all returned jobs (re-using `applyStore.enqueue`, which already preserves exclusions), and `JobsModal.tsx` to render Don't-apply/Re-include per row instead of checkboxes.
+
+## Final verdict
+
+**NOT SEALED** — one finding (V14-1): the approve-inverted queue's UI inversion is missing at the search-modal entry point; everything else (exclusion mechanics, persistence, C.Q full CRUD + persistence, provenance 12/12, 366/9 tests, D3 regression, real-feed regression) PASSes live. Queue for a fix round before the installer build.
