@@ -41,7 +41,7 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
   }
   const best = jobs.find((j) => j?.fit && typeof j.fit.score === 'number');
   const top = best ? ` The strongest match so far is ${best.title ?? 'untitled role'} at ${best.fit!.score}%.` : '';
-  return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel — tick the ones you want me to apply to.`;
+  return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel. I'll work through these in order — use 'Don't apply' on any you want me to skip.`;
 }
 
 /**
