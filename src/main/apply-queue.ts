@@ -30,7 +30,10 @@ export const QUEUE_STATES: QueueState[] = [
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   queued: ['filling', 'failed'],
-  filling: ['awaiting-review', 'failed'],
+  // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
+  // be cancellable by the user. The agent's apply loop checks for the cancel
+  // at its safe points and never reaches the form submit afterwards.
+  filling: ['awaiting-review', 'failed', 'cancelled'],
   'awaiting-review': ['submitted', 'failed', 'cancelled'],
   submitted: [],
   failed: ['queued'],
@@ -248,16 +251,15 @@ export class ApplyStore {
     const stuck = this.all<ApplicationRow>(
       "SELECT * FROM applications WHERE state IN ('filling','awaiting-review')"
     );
+    const swept: ApplicationRow[] = [];
     for (const row of stuck) {
-      this.db.run(
-        "UPDATE applications SET state = 'failed', error = 'interrupted — retry', updated_at = datetime('now') WHERE job_id = ?",
-        [row.job_id]
-      );
+      // v12 D1 idempotency guard: only sweep rows still in a transient state.
+      // A row already 'failed' (e.g. by a navigation timeout) or 'cancelled'
+      // must never be re-flipped back to 'filling' by a later sweep.
+      swept.push(this.setState(row.job_id, 'failed', 'interrupted — retry'));
     }
-    if (stuck.length > 0) this.flush();
-    return this.all<ApplicationRow>(
-      "SELECT * FROM applications WHERE error = 'interrupted — retry' AND state = 'failed'"
-    );
+    if (swept.length > 0) this.flush();
+    return swept;
   }
 
   /**

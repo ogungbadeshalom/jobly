@@ -158,6 +158,17 @@ export function ApplyPanel({
                 Retry
               </button>
             )}
+            {/* v12 D3: a hung fill (auth wall, dead page) must be stoppable
+                from the UI — cancel from `filling`, same IPC as review cancel. */}
+            {row.state === 'filling' && onCancel && (
+              <button
+                className="apply-cancel-row"
+                onClick={() => onCancel(row.job_id)}
+                title="Stop filling this application"
+              >
+                Cancel
+              </button>
+            )}
           </li>
         ))}
       </ul>
