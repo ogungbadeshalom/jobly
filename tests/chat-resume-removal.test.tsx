@@ -26,7 +26,7 @@ describe('chat UI: resume section removed', () => {
         })
     });
     const { container } = render(helpers.renderApp());
-    await screen.findByText('Analytics');
+    await screen.findByRole('button', { name: 'Analytics' });
     expect(container.querySelector('.resume-card')).toBeNull();
     expect(container.querySelector('.resume-skills')).toBeNull();
     expect(container.querySelector('.skill-chip')).toBeNull();
