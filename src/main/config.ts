@@ -1,14 +1,35 @@
-// Hard-coded LLM endpoint per project decision — not user-configurable.
-// The API key never enters the repo: it is injected via env at runtime, or
-// read from resources/jobly.env (gitignored) in packaged builds.
-// BASE_URL may be overridden by env for tests only (local mock SSE server);
-// the production value below is what ships.
+// Hard-coded LLM gateway endpoint per project decision (v0.3.1 gateway model)
+// — not user-configurable. The VPS gateway injects the API key server-side;
+// the app ships with NO key and never sends credentials to the gateway.
+// Dev machines only: set JOBLY_LLM_GATEWAY_URL to point elsewhere (e.g. the
+// freeinference endpoint) and JOBLY_LLM_API_KEY for direct-dev mode.
+export const LLM_GATEWAY_DEFAULT = 'https://jobly-gateway.pitchr.com.ng/v1';
+export const LLM_MODEL = 'glm-5.3-flash';
+
+/** Engraved gateway URL, with a dev-only env override (no settings UI). */
+export function resolveLlmGatewayUrl(env: { JOBLY_LLM_GATEWAY_URL?: string } = process.env): string {
+  if (env.JOBLY_LLM_GATEWAY_URL) return env.JOBLY_LLM_GATEWAY_URL;
+  return LLM_GATEWAY_DEFAULT;
+}
+
+/**
+ * Direct-dev mode only: the gateway URL was overridden away from the engraved
+ * default AND an explicit key is present. In that mode the client talks
+ * straight to the upstream provider and sends Bearer auth itself. Shipped
+ * default → no key, no Authorization header, ever.
+ */
+export function isDirectDevMode(env: {
+  JOBLY_LLM_GATEWAY_URL?: string;
+  JOBLY_LLM_API_KEY?: string;
+} = process.env): boolean {
+  return Boolean(env.JOBLY_LLM_GATEWAY_URL && env.JOBLY_LLM_API_KEY);
+}
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 
 export const LLM_BASE_URL = process.env.JOBLY_LLM_BASE_URL_OVERRIDE || 'https://freeinference.org/v1';
-export const LLM_MODEL = 'glm-5.3-flash';
 
 /**
  * Resolves the LLM API key. Priority:
@@ -59,12 +80,19 @@ export function resolveApiKey(
   return undefined;
 }
 
-export function getApiKey(): string {
-  const key = resolveApiKey();
-  if (!key) {
-    throw new Error('JOBLY_LLM_API_KEY is not set');
-  }
-  return key;
+/**
+ * Optional key for direct-dev mode only. Returns undefined when no key is
+ * configured — the gateway injects credentials server-side, so a missing key
+ * is NOT an error (v0.3.1 gateway model: no key = no failure).
+ */
+export function getApiKey(
+  env: NodeJS.ProcessEnv = process.env,
+  resourcesDir?: string,
+): string | undefined {
+  if (env.JOBLY_LLM_API_KEY) return env.JOBLY_LLM_API_KEY;
+  if (resolveLlmGatewayUrl(env) === LLM_GATEWAY_DEFAULT) return undefined;
+  // Direct-dev (overridden gateway): fall back to the jobly.env file too.
+  return resolveApiKey(env, resourcesDir);
 }
 
 /**
