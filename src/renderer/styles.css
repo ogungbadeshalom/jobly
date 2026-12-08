@@ -635,6 +635,9 @@ body {
   border-radius: var(--radius-md);
   background: var(--surface2);
   overflow: hidden;
+  /* Round 4: flex item inside .messages (flex column) — never let the
+     collapsed summary row shrink to nothing when the transcript overflows. */
+  flex-shrink: 0;
   animation: status-line-in 240ms ease-out both;
 }
 .agent-activity-live { border-color: rgba(110, 121, 244, 0.35); }
@@ -653,6 +656,12 @@ body {
   cursor: pointer;
 }
 .activity-toggle:hover { color: var(--text); }
+/* Round 4: compact collapsed summary ("✓ 4 steps · 12s") */
+.activity-summary {
+  color: var(--faint);
+  font-weight: 500;
+  letter-spacing: 0;
+}
 .activity-chevron { margin-left: auto; color: var(--faint); }
 .activity-live-dot {
   width: 6px; height: 6px; border-radius: 50%;

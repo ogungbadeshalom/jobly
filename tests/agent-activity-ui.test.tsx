@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { act } from '@testing-library/react';
 import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
 import { fireEvent } from '@testing-library/react';
@@ -132,5 +133,97 @@ describe('AgentActivity', () => {
   it('renders pending events muted', () => {
     render(<AgentActivity events={[ev({ status: 'pending' })]} />);
     expect(screen.getByLabelText(/Reading the application form.*pending/)).toBeTruthy();
+  });
+
+  describe('auto-minimize (round 4)', () => {
+    const doneEvents = () => [
+      ev({ status: 'completed', durationMs: 2500 }),
+      ev({ operation: 'fillFields', humanReadable: 'Filling in your details', status: 'completed', durationMs: 9000 })
+    ];
+
+    it('(a) stays expanded while the execution is running', () => {
+      render(<AgentActivity events={[ev({ status: 'running' })]} running />);
+      const toggle = screen.getByRole('button', { name: /Agent Activity/ });
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('(b) auto-collapses after terminal state + reply rendered, after a delay', () => {
+      vi.useFakeTimers();
+      try {
+        const { rerender } = render(<AgentActivity events={doneEvents()} running />);
+        const toggle = screen.getByRole('button', { name: /Agent Activity/ });
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+        // execution completed AND reply rendered
+        rerender(<AgentActivity events={doneEvents()} running={false} />);
+        expect(toggle.getAttribute('aria-expanded')).toBe('true'); // before the delay elapses
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('(c) does not override a manual expand during that execution', () => {
+      vi.useFakeTimers();
+      try {
+        const { rerender } = render(<AgentActivity events={doneEvents()} running />);
+        const toggle = screen.getByRole('button', { name: /Agent Activity/ });
+        // user collapses then re-expands manually while running
+        fireEvent.click(toggle);
+        fireEvent.click(toggle);
+        rerender(<AgentActivity events={doneEvents()} running={false} />);
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('(d) failed executions stay expanded (error must remain visible)', () => {
+      vi.useFakeTimers();
+      try {
+        const failed = [ev({ type: 'tool_failed', status: 'failed', detail: 'gateway unreachable' })];
+        const { rerender } = render(<AgentActivity events={failed} running />);
+        rerender(<AgentActivity events={failed} running={false} />);
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+        const toggle = screen.getByRole('button', { name: /Agent Activity/ });
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('(e) collapsed header shows step count and total duration', () => {
+      render(<AgentActivity events={doneEvents()} running={false} />);
+      const toggle = screen.getByRole('button', { name: /Agent Activity/ });
+      fireEvent.click(toggle); // collapse
+      expect(toggle.textContent).toMatch(/2 steps/);
+      expect(toggle.textContent).toMatch(/11\.5s/); // 2.5 + 9.0
+    });
+
+    it('(f) clicking the collapsed row re-expands the full tree', () => {
+      vi.useFakeTimers();
+      try {
+        const { rerender } = render(<AgentActivity events={doneEvents()} running />);
+        rerender(<AgentActivity events={doneEvents()} running={false} />);
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+        const toggle = screen.getByRole('button', { name: /Agent Activity/ });
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(screen.getByText('Reading the application form')).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
