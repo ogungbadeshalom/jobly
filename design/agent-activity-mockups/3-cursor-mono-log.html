@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>Option 3 — Cursor-style compact monospace step log</title>
+<style>
+  :root, [data-theme='dark'] {
+    --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+    --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076; --accent:#6e79f4;
+    --accent-soft:rgba(110,121,244,.14); --success:#4cb782; --warning:#d8a03d;
+    --danger:#e5484d; --mono:'JetBrains Mono',Consolas,monospace;
+  }
+  [data-theme='light'] {
+    --bg:#f9f9f8; --surface:#ffffff; --surface2:#f1f1ef; --border:#e0e0de;
+    --text:#1c1c1a; --muted:#6b7076; --faint:#9ca0a6; --accent:#5a64e8;
+    --accent-soft:rgba(90,100,232,.12); --success:#2f9e6a; --warning:#b07c22; --danger:#d13438;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font:14px/1.45 -apple-system,'Segoe UI',Inter,sans-serif;
+         display:flex; justify-content:center; padding:40px 16px; }
+  .chat { width:640px; }
+  .chat-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
+  .chat-head h1 { font-size:15px; font-weight:600; }
+  .theme-btn { background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+               border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .theme-btn:hover { color:var(--text); }
+  .msg.user { display:flex; justify-content:flex-end; margin-bottom:20px; }
+  .msg.user .bubble { background:var(--accent-soft); border-radius:14px; padding:10px 14px; max-width:80%; }
+  .assistant-name { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:10px; }
+  .reply { margin-top:14px; }
+  .paused { display:flex; align-items:center; gap:10px; margin-top:12px; padding:10px 12px;
+            border:1px solid rgba(216,160,61,.4); background:rgba(216,160,61,.08);
+            border-radius:10px; font-size:13px; }
+  .paused .badge { font-size:11px; font-weight:600; color:var(--warning); text-transform:uppercase; letter-spacing:.04em; }
+  .paused button { margin-left:auto; background:var(--accent); color:#fff; border:none; border-radius:6px;
+                   padding:5px 12px; font-size:12px; cursor:pointer; }
+
+  /* ---- the pattern: dense monospace log, status glyphs, gutter tree lines ---- */
+  .log { background:var(--surface); border:1px solid var(--border); border-radius:10px;
+         font-family:var(--mono); font-size:12px; overflow:hidden; }
+  .log-head { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--border);
+              color:var(--muted); font-family:-apple-system,'Segoe UI',sans-serif; font-size:12.5px; cursor:pointer; }
+  .log-head:hover { background:var(--surface2); }
+  .log-head .live { color:var(--accent); }
+  .log-head .t { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--faint); }
+  .log-head .chev { color:var(--faint); font-size:10px; }
+  .rows { padding:6px 0; }
+  .row { display:flex; align-items:baseline; gap:0; padding:2px 12px; min-height:22px; cursor:pointer; position:relative; }
+  .row:hover { background:var(--surface2); }
+  .row .g { width:18px; flex:none; text-align:center; color:var(--faint); font-size:11px; }
+  .row .op { color:var(--accent); flex:none; width:92px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .txt { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .dur { margin-left:auto; padding-left:12px; color:var(--faint); font-size:11px; flex:none; }
+  .row.run .txt, .row.run .op { color:var(--text); }
+  .row.run .g { color:var(--accent); animation:pulse 1.4s ease-in-out infinite; }
+  .row.pend .txt { color:var(--faint); }
+  .row.pend .g { color:var(--faint); opacity:.5; }
+  .row.ok .g { color:var(--success); }
+  .row.err .g, .row.err .txt { color:var(--danger); }
+  .row.n1 { padding-left:30px; }
+  .row.n1::before { content:''; position:absolute; left:24px; top:0; bottom:0; width:1px; background:var(--border); }
+  .row .x { display:none; padding:4px 12px 6px 42px; color:var(--faint); font-size:11px; white-space:pre-wrap; }
+  .row.xopen .x { display:block; }
+  .row.err .x { color:var(--danger); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+  .note { margin-top:24px; font-size:12px; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="chat-head">
+    <h1>Option 3 — Cursor-style compact monospace step log</h1>
+    <button class="theme-btn" onclick="toggleTheme()">Toggle theme</button>
+  </div>
+
+  <div class="msg user"><div class="bubble">Apply to the Senior Frontend role at Linear</div></div>
+
+  <div class="msg">
+    <div class="assistant-name">jobly</div>
+
+    <div class="log">
+      <div class="log-head" onclick="toggleLog(this)">
+        <span class="live">●</span> Agent activity — 4 steps <span class="t">0:48</span>
+        <span class="chev">▼</span>
+      </div>
+      <div class="rows">
+        <div class="row ok" onclick="ox(this)"><span class="g">✓</span><span class="op">search</span><span class="txt">jobs — “senior frontend”, 3 boards → 12 hits</span><span class="dur">4.2s</span>
+          <div class="x">boards: linkedin greenhouse lever · filters: react ts eu</div></div>
+        <div class="row ok" onclick="ox(this)"><span class="g">✓</span><span class="op">read</span><span class="txt">application form — Linear / Greenhouse · 9 fields</span><span class="dur">1.8s</span>
+          <div class="x">required: 6 · file inputs: 1 (resume)</div></div>
+        <div class="row ok n1" ><span class="g">└✓</span><span class="op">fill</span><span class="txt">name, email, linkedin, portfolio</span><span class="dur">1.2s</span></div>
+        <div class="row run n1"><span class="g">└◈</span><span class="op">upload</span><span class="txt">resume_shalom.pdf</span><span class="dur"></span></div>
+        <div class="row pend"><span class="g">○</span><span class="op">fill</span><span class="txt">years_experience, why_linear</span><span class="dur"></span></div>
+        <div class="row pend"><span class="g">○</span><span class="op">submit</span><span class="txt">application for review (paused)</span><span class="dur"></span></div>
+      </div>
+    </div>
+
+    <div class="paused">
+      <span class="badge">Paused</span>
+      Form filled — review before jobly submits.
+      <button onclick="alert('mock only')">Review</button>
+    </div>
+
+    <div class="reply">5 of 9 fields done, resume uploading. Pausing before submit for your review.</div>
+  </div>
+
+  <p class="note">Pattern source: Cursor Composer / agent step list — a dense monospace log where the operation is a colored verb column, the tree gutter carries status glyphs, durations right-align, and clicking a row reveals raw detail. Maximum information density, minimum chrome.</p>
+</div>
+
+<script>
+function toggleTheme(){
+  const h=document.documentElement;
+  h.dataset.theme = h.dataset.theme==='dark'?'light':'dark';
+}
+function toggleLog(head){
+  const rows=head.nextElementSibling;
+  const open=rows.style.display!=='none';
+  rows.style.display=open?'none':'';
+  head.querySelector('.chev').textContent=open?'▶':'▼';
+}
+function ox(row){ if(!row.classList.contains('run')&&!row.classList.contains('pend')) row.classList.toggle('xopen'); }
+</script>
+</body>
+</html>

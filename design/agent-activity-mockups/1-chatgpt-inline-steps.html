@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>Option 1 — ChatGPT-style inline collapsible steps</title>
+<style>
+  :root, [data-theme='dark'] {
+    --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+    --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076; --accent:#6e79f4;
+    --accent-soft:rgba(110,121,244,.14); --success:#4cb782; --warning:#d8a03d;
+    --danger:#e5484d; --mono:'JetBrains Mono',Consolas,monospace;
+  }
+  [data-theme='light'] {
+    --bg:#f9f9f8; --surface:#ffffff; --surface2:#f1f1ef; --border:#e0e0de;
+    --text:#1c1c1a; --muted:#6b7076; --faint:#9ca0a6; --accent:#5a64e8;
+    --accent-soft:rgba(90,100,232,.12); --success:#2f9e6a; --warning:#b07c22; --danger:#d13438;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font:14px/1.45 -apple-system,'Segoe UI',Inter,sans-serif;
+         display:flex; justify-content:center; padding:40px 16px; min-height:100vh; }
+  .chat { width:640px; }
+  .chat-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
+  .chat-head h1 { font-size:15px; font-weight:600; }
+  .theme-btn { background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+               border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .theme-btn:hover { color:var(--text); }
+  .msg { margin-bottom:20px; }
+  .msg.user { display:flex; justify-content:flex-end; }
+  .msg.user .bubble { background:var(--accent-soft); color:var(--text); border-radius:14px;
+                      padding:10px 14px; max-width:80%; }
+  .assistant-name { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:8px; }
+  .reply { color:var(--text); margin-top:14px; }
+
+  /* ---- the pattern: one collapsible "thinking/working" strip under the message ---- */
+  .steps { border:1px solid var(--border); border-radius:10px; background:var(--surface);
+           overflow:hidden; margin-top:12px; }
+  .steps.live { border-color:rgba(110,121,244,.35); }
+  .steps-head { width:100%; display:flex; align-items:center; gap:8px; padding:9px 12px;
+                background:none; border:none; color:var(--muted); font-size:13px; cursor:pointer;
+                text-align:left; font-family:inherit; }
+  .steps-head:hover { color:var(--text); background:var(--surface2); }
+  .steps-head .label { color:var(--text); font-weight:500; }
+  .steps-head .meta { color:var(--faint); font-family:var(--mono); font-size:11px; }
+  .chev { margin-left:auto; transition:transform .15s ease; color:var(--faint); font-size:11px; }
+  .steps.open .chev { transform:rotate(90deg); }
+
+  .step { display:flex; align-items:baseline; gap:10px; padding:7px 12px 7px 14px;
+          border-top:1px solid var(--border); font-size:13px; color:var(--muted); cursor:pointer; }
+  .step:hover { background:var(--surface2); }
+  .step .ind { width:16px; flex:none; text-align:center; font-size:11px; }
+  .step.done .ind { color:var(--success); }
+  .step.done { color:var(--muted); }
+  .step.running { color:var(--text); }
+  .step.pending { color:var(--faint); }
+  .step.failed { color:var(--danger); }
+  .step .t { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--faint); }
+  .step .detail { display:none; padding:6px 12px 8px 40px; font-family:var(--mono); font-size:11.5px;
+                  color:var(--muted); white-space:pre-wrap; }
+  .step.expanded .detail { display:block; }
+  .step.failed .detail { color:var(--danger); }
+
+  /* status glyphs */
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--faint);
+         border:1px solid var(--faint); }
+  .step.running .dot { background:var(--accent); border-color:var(--accent);
+                       animation:pulse 1.4s ease-in-out infinite; }
+  .step.running .label-text::after { content:'…'; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .spin { display:inline-block; width:10px; height:10px; border:1.5px solid var(--accent-soft);
+          border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to{transform:rotate(360deg)} }
+
+  .paused { display:flex; align-items:center; gap:10px; margin-top:12px; padding:10px 12px;
+            border:1px solid rgba(216,160,61,.4); background:rgba(216,160,61,.08);
+            border-radius:10px; font-size:13px; color:var(--text); }
+  .paused .badge { font-size:11px; font-weight:600; color:var(--warning);
+                   text-transform:uppercase; letter-spacing:.04em; }
+  .paused button { margin-left:auto; background:var(--accent); color:#fff; border:none;
+                   border-radius:6px; padding:5px 12px; font-size:12px; cursor:pointer; }
+  .paused button:hover { filter:brightness(1.1); }
+  .note { margin-top:28px; font-size:12px; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="chat-head">
+    <h1>Option 1 — ChatGPT-style inline collapsible steps</h1>
+    <button class="theme-btn" onclick="toggleTheme()">Toggle theme</button>
+  </div>
+
+  <div class="msg user"><div class="bubble">Apply to the Senior Frontend role at Linear</div></div>
+
+  <div class="msg">
+    <div class="assistant-name">jobly</div>
+
+    <div class="steps open live" id="steps">
+      <button class="steps-head" onclick="toggleSteps()">
+        <span id="headInd" class="spin" style="border:none;background:none"></span>
+        <span class="label" id="headLabel">Working</span>
+        <span class="meta" id="headMeta">· 3 steps · 48s</span>
+        <span class="chev" id="chev">▶</span>
+      </button>
+      <div id="stepList">
+        <div class="step done" onclick="toggleDetail(this)">
+          <span class="ind">✓</span><span class="label-text">Searched jobs — “senior frontend”, 3 boards</span>
+          <span class="t">4.2s</span>
+          <div class="detail">query: senior frontend remote
+boards: LinkedIn · Greenhouse · Lever
+hits: 27 → 12 after filters (React, TS, EU-friendly)</div>
+        </div>
+        <div class="step done" onclick="toggleDetail(this)">
+          <span class="ind">✓</span><span class="label-text">Read application form — Linear / Greenhouse</span>
+          <span class="t">1.8s</span>
+          <div class="detail">form: #application
+fields: 9 (name, email, resume, linkedin, portfolio, 4 custom)
+required: 6 · file inputs: 1</div>
+        </div>
+        <div class="step running" onclick="toggleDetail(this)">
+          <span class="ind"><span class="dot"></span></span><span class="label-text">Filling fields</span>
+          <span class="t"></span>
+          <div class="detail">name ✓ · email ✓ · linkedin ✓ · portfolio ✓
+now: resume upload → resume_shalom.pdf</div>
+        </div>
+        <div class="step pending">
+          <span class="ind"><span class="dot"></span></span><span class="label-text">Submit for review</span>
+          <span class="t"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="paused">
+      <span class="badge">Paused</span>
+      Review the filled form before jobly submits it.
+      <button onclick="alert('mock only')">Review</button>
+    </div>
+
+    <div class="reply">I found the role and started the application. I’ll pause before submitting so you can check the answers.</div>
+  </div>
+
+  <p class="note">Pattern source: ChatGPT o1 / Operator — a single collapsible strip under the assistant message; steps tick inside it and the whole block summarizes (“Thought for 12s · 3 steps”) when done. Click any step to expand its detail; click the header to collapse the whole strip.</p>
+</div>
+
+<script>
+function toggleTheme(){
+  const h=document.documentElement;
+  h.dataset.theme = h.dataset.theme==='dark'?'light':'dark';
+}
+function toggleSteps(){
+  const s=document.getElementById('steps');
+  s.classList.toggle('open');
+  const open=s.classList.contains('open');
+  document.getElementById('chev').textContent=open?'▼':'▶';
+  document.getElementById('stepList').style.display=open?'':'none';
+}
+function toggleDetail(row){
+  if(row.classList.contains('running')||row.classList.contains('pending'))return;
+  row.classList.toggle('expanded');
+}
+</script>
+</body>
+</html>
