@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>Option 5 — Card-based grouped phases (Plan / Execute / Review)</title>
+<style>
+  :root, [data-theme='dark'] {
+    --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+    --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076; --accent:#6e79f4;
+    --accent-soft:rgba(110,121,244,.14); --success:#4cb782; --warning:#d8a03d;
+    --danger:#e5484d; --mono:'JetBrains Mono',Consolas,monospace;
+  }
+  [data-theme='light'] {
+    --bg:#f9f9f8; --surface:#ffffff; --surface2:#f1f1ef; --border:#e0e0de;
+    --text:#1c1c1a; --muted:#6b7076; --faint:#9ca0a6; --accent:#5a64e8;
+    --accent-soft:rgba(90,100,232,.12); --success:#2f9e6a; --warning:#b07c22; --danger:#d13438;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font:14px/1.45 -apple-system,'Segoe UI',Inter,sans-serif;
+         display:flex; justify-content:center; padding:40px 16px; }
+  .chat { width:640px; }
+  .chat-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
+  .chat-head h1 { font-size:15px; font-weight:600; }
+  .theme-btn { background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+               border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .theme-btn:hover { color:var(--text); }
+  .msg.user { display:flex; justify-content:flex-end; margin-bottom:20px; }
+  .msg.user .bubble { background:var(--accent-soft); border-radius:14px; padding:10px 14px; max-width:80%; }
+  .assistant-name { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:10px; }
+  .reply { margin-top:16px; }
+
+  /* ---- the pattern: 3 phase cards; each with progress meter + expandable step rows ---- */
+  .phase { border:1px solid var(--border); border-radius:14px; background:var(--surface);
+           margin-bottom:10px; overflow:hidden; }
+  .phase.live { border-color:rgba(110,121,244,.35); }
+  .phase.dimm { opacity:.72; }
+  .phase-head { width:100%; display:flex; align-items:center; gap:10px; padding:11px 14px;
+                background:none; border:none; cursor:pointer; font-family:inherit; text-align:left; }
+  .phase-head:hover { background:var(--surface2); }
+  .phase-num { width:22px; height:22px; border-radius:50%; border:1.5px solid var(--border);
+               color:var(--muted); font-size:11px; font-family:var(--mono); display:inline-flex;
+               align-items:center; justify-content:center; flex:none; }
+  .phase.done .phase-num { border-color:var(--success); color:var(--success); }
+  .phase.live .phase-num { border-color:var(--accent); color:var(--accent); }
+  .phase-name { font-weight:600; font-size:13.5px; color:var(--text); }
+  .phase-sub { font-size:12px; color:var(--faint); }
+  .phase-stat { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--faint); flex:none; }
+  .phase-stat.ok { color:var(--success); }
+  .meter { height:3px; background:var(--surface2); }
+  .meter i { display:block; height:100%; background:var(--accent); border-radius:2px; transition:width .3s; }
+  .phase.done .meter i { background:var(--success); }
+  .steps { display:none; border-top:1px solid var(--border); }
+  .phase.open .steps { display:block; }
+  .srow { display:flex; align-items:baseline; gap:10px; padding:7px 14px; font-size:13px;
+          color:var(--muted); border-top:1px solid var(--border); cursor:pointer; }
+  .srow:first-child { border-top:none; }
+  .srow:hover { background:var(--surface2); }
+  .srow .g { width:14px; flex:none; text-align:center; font-size:11px; }
+  .srow.done .g { color:var(--success); }
+  .srow.run { color:var(--text); }
+  .srow.run .g { color:var(--accent); animation:pulse 1.4s ease-in-out infinite; }
+  .srow.pend { color:var(--faint); }
+  .srow.pend .g { color:var(--faint); opacity:.5; }
+  .srow.fail { color:var(--danger); }
+  .srow .t { margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--faint); flex:none; }
+  .srow .det { display:none; padding:4px 12px 6px 36px; font-family:var(--mono); font-size:11.5px;
+               color:var(--faint); white-space:pre-wrap; width:100%; }
+  .srow.xopen .det { display:block; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .paused { display:flex; align-items:center; gap:10px; margin-top:12px; padding:10px 12px;
+            border:1px solid rgba(216,160,61,.4); background:rgba(216,160,61,.08);
+            border-radius:10px; font-size:13px; }
+  .paused .badge { font-size:11px; font-weight:600; color:var(--warning); text-transform:uppercase; letter-spacing:.04em; }
+  .paused button { margin-left:auto; background:var(--accent); color:#fff; border:none; border-radius:6px;
+                   padding:5px 12px; font-size:12px; cursor:pointer; }
+  .note { margin-top:24px; font-size:12px; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="chat-head">
+    <h1>Option 5 — Card-based grouped phases (Plan / Execute / Review)</h1>
+    <button class="theme-btn" onclick="toggleTheme()">Toggle theme</button>
+  </div>
+
+  <div class="msg user"><div class="bubble">Apply to the Senior Frontend role at Linear</div></div>
+
+  <div class="msg">
+    <div class="assistant-name">jobly</div>
+
+    <div class="phase done dimm open" onclick="if(event.target.closest('.srow'))return; togglePhase(this)">
+      <button class="phase-head">
+        <span class="phase-num">✓</span>
+        <span><span class="phase-name">Plan</span><br><span class="phase-sub">target found, strategy set</span></span>
+        <span class="phase-stat ok">2 steps · 6.0s</span>
+      </button>
+      <div class="meter"><i style="width:100%"></i></div>
+      <div class="steps">
+        <div class="srow done" onclick="ox(event,this)"><span class="g">✓</span>Search jobs — “senior frontend”, 3 boards<span class="t">4.2s</span>
+          <span class="det">27 hits → 12 after filters (react, ts, eu)</span></div>
+        <div class="srow done" onclick="ox(event,this)"><span class="g">✓</span>Pick best match — Linear / Senior Frontend<span class="t">1.8s</span>
+          <span class="det">greenhouse listing · 9-field application</span></div>
+      </div>
+    </div>
+
+    <div class="phase live open" onclick="if(event.target.closest('.srow'))return; togglePhase(this)">
+      <button class="phase-head">
+        <span class="phase-num">2</span>
+        <span><span class="phase-name">Execute</span><br><span class="phase-sub">filling the application</span></span>
+        <span class="phase-stat">3 of 5 · 14s</span>
+      </button>
+      <div class="meter"><i style="width:60%"></i></div>
+      <div class="steps">
+        <div class="srow done" onclick="ox(event,this)"><span class="g">✓</span>Read application form<span class="t">1.8s</span>
+          <span class="det">required: 6 · file inputs: 1</span></div>
+        <div class="srow done" onclick="ox(event,this)"><span class="g">✓</span>Fill identity fields<span class="t">1.2s</span>
+          <span class="det">name · email · linkedin · portfolio</span></div>
+        <div class="srow run"><span class="g">●</span>Upload resume — resume_shalom.pdf<span class="t"></span></div>
+        <div class="srow pend"><span class="g">○</span>Fill remaining fields<span class="t"></span></div>
+        <div class="srow pend"><span class="g">○</span>Draft why_linear answer<span class="t"></span></div>
+      </div>
+    </div>
+
+    <div class="phase dimm" onclick="togglePhase(this)">
+      <button class="phase-head">
+        <span class="phase-num">3</span>
+        <span><span class="phase-name">Review</span><br><span class="phase-sub">you approve before submit</span></span>
+        <span class="phase-stat">paused</span>
+      </button>
+      <div class="meter"><i style="width:0%"></i></div>
+      <div class="steps">
+        <div class="srow pend"><span class="g">○</span>Present filled form for human review<span class="t"></span></div>
+        <div class="srow pend"><span class="g">○</span>Submit application<span class="t"></span></div>
+      </div>
+    </div>
+
+    <div class="paused">
+      <span class="badge">Paused</span>
+      Form filled — review before jobly submits.
+      <button onclick="alert('mock only')">Review</button>
+    </div>
+
+    <div class="reply">Plan is done and I’m mid-execute: resume uploading, 2 fields left. Execution pauses at Review, where you approve the submit.</div>
+  </div>
+
+  <p class="note">Pattern source: Copilot Workspace / Devin plan panel — the run is grouped into 3 human-legible phases (Plan → Execute → Review), each a card with a progress meter, step count, and expandable step rows. Best when phases map to jobly’s real workflow (search → apply → human approval).</p>
+</div>
+
+<script>
+function toggleTheme(){
+  const h=document.documentElement;
+  h.dataset.theme = h.dataset.theme==='dark'?'light':'dark';
+}
+function togglePhase(card){ card.classList.toggle('open'); }
+function ox(e,row){ e.stopPropagation(); if(!row.classList.contains('run')&&!row.classList.contains('pend')) row.classList.toggle('xopen'); }
+</script>
+</body>
+</html>
