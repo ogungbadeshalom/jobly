@@ -9,6 +9,10 @@ import { join } from 'node:path';
  * Defect V1: AI replies rendered in a bubbled card, but the spec says
  * assistant replies are PLAIN TEXT on the background (user messages keep
  * blue bubbles, right-aligned). Action row sits under the AI text.
+ *
+ * Reconciled with main (ffcd2b3): the plain-text styling now lives on the
+ * dedicated `.assistant-text` / `.assistant-actions` classes instead of a
+ * bubble-transparent override.
  */
 
 describe('defect V1: assistant replies are plain text, not bubbles', () => {
@@ -19,11 +23,15 @@ describe('defect V1: assistant replies are plain text, not bubbles', () => {
     expect(css).toMatch(/\.msg\.user \.bubble\s*{[^}]*background:\s*var\(--accent\)/);
   });
 
-  it('assistant messages have NO bubble background or border', () => {
-    const body = css.match(/\.msg\.assistant \.bubble\s*{([^}]*)}/)?.[1] ?? '';
-    expect(body, 'assistant bubble must be transparent (plain text)').toContain('background: transparent');
-    expect(body).toContain('border: none');
-    expect(body).not.toMatch(/background:\s*var\(/);
+  it('assistant text has NO bubble background or border (plain text on surface)', () => {
+    const body = css.match(/\.assistant-text\s*{([^}]*)}/)?.[1] ?? '';
+    expect(body, 'assistant text must be transparent (plain text)').toContain('background: transparent');
     expect(body).not.toMatch(/border:\s*1px/);
+    expect(body).not.toMatch(/background:\s*var\(/);
+  });
+
+  it('action row sits under the AI text with ghost buttons', () => {
+    expect(css).toMatch(/\.assistant-actions\s*{[^}]*display:\s*flex/);
+    expect(css).toMatch(/\.assistant-actions button\s*{[^}]*background:\s*transparent/);
   });
 });
