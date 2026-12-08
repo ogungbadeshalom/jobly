@@ -4,6 +4,7 @@ import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
 
@@ -34,6 +35,8 @@ export default function App(): React.ReactElement {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  // Round 3: real-time agent activity events (sanitized, from the main proc).
+  const [activityEvents, setActivityEvents] = useState<ActivityEventView[]>([]);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
@@ -219,6 +222,17 @@ export default function App(): React.ReactElement {
     const unsubStatus = window.jobly.onChatStatus((text) => {
       setStatusLines((prev) => [...prev, text]);
     });
+    // Round 3: subscribe to the agent activity stream. The subscribe reply is
+    // the current snapshot (reconnect support); then events stream in.
+    let unsubActivity: (() => void) | undefined;
+    void window.jobly.getAgentActivitySnapshot().then((snapshot) => {
+      setActivityEvents(((snapshot ?? []) as ActivityEventView[]) || []);
+      unsubActivity = window.jobly.onAgentActivity((event) => {
+        const e = event as ActivityEventView;
+        if (!e || typeof e.executionId !== 'string') return;
+        setActivityEvents((prev) => [...prev, e]);
+      });
+    });
     return () => {
       unsub();
       unsubJobs();
@@ -226,6 +240,7 @@ export default function App(): React.ReactElement {
       unsubReview();
       unsubLearned?.();
       unsubStatus();
+      unsubActivity?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -340,6 +355,7 @@ export default function App(): React.ReactElement {
               <div className="bubble">{s}</div>
             </div>
           ))}
+          <AgentActivity events={activityEvents} />
         </div>
         <div className="composer">
           <textarea
