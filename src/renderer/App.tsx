@@ -5,6 +5,12 @@ import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
 import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
 import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
 import { default as X } from 'lucide-react/dist/esm/icons/x';
+import { default as Copy } from 'lucide-react/dist/esm/icons/copy';
+import { default as ThumbsUp } from 'lucide-react/dist/esm/icons/thumbs-up';
+import { default as ThumbsDown } from 'lucide-react/dist/esm/icons/thumbs-down';
+import { default as RefreshCw } from 'lucide-react/dist/esm/icons/refresh-cw';
+import { default as MoreHorizontal } from 'lucide-react/dist/esm/icons/more-horizontal';
+import { plainAssistantText } from './lib/plain-text';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
@@ -33,6 +39,41 @@ declare global {
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+}
+
+// Chat layout redesign: small muted action row under each assistant reply
+// (copy / thumbs up / thumbs down / retry / more), like the reference image.
+function AssistantActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable — no-op
+    }
+  };
+  return (
+    <div className="assistant-actions">
+      <button type="button" title="Copy" aria-label="Copy" onClick={copy}>
+        <Copy size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Good response" aria-label="Good response">
+        <ThumbsUp size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Bad response" aria-label="Bad response">
+        <ThumbsDown size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Retry" aria-label="Retry">
+        <RefreshCw size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="More" aria-label="More">
+        <MoreHorizontal size={13} aria-hidden="true" />
+      </button>
+      {copied && <span className="assistant-actions-copied">Copied</span>}
+    </div>
+  );
 }
 
 interface Conversation {
@@ -488,11 +529,18 @@ export default function App(): React.ReactElement {
           {messages.length === 0 && (
             <div className="empty">Chat with Jobly to get started.</div>
           )}
-          {messages.map((m, i) => (
-            <div key={i} className={`msg ${m.role}`}>
-              <div className="bubble">{m.content}</div>
-            </div>
-          ))}
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div key={i} className="msg user">
+                <div className="bubble">{m.content}</div>
+              </div>
+            ) : (
+              <div key={i} className="msg assistant">
+                <div className="assistant-text">{plainAssistantText(m.content)}</div>
+                <AssistantActions text={m.content} />
+              </div>
+            )
+          )}
           {statusLines.map((s, i) => (
             <div key={`status-${i}`} className="msg status-line" role="status">
               <div className="bubble">{s}</div>
