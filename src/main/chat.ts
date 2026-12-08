@@ -159,6 +159,18 @@ export async function handleChatSend(
   }
 
   emitPhase('tool_completed', 'composingReply');
+  // Bug fix (activity completes, no reply appears): the reasoning model behind
+  // the gateway sometimes streams ONLY reasoning tokens — zero content deltas —
+  // so streamChat resolves with ''. Persisting that renders a silent turn: the
+  // user sees the activity tree finish but no reply ever. Degrade to a friendly
+  // fallback narration instead of an empty message (same graceful-gateway
+  // pattern as the unreachable/429 narration above).
+  if (assistantText.trim() === '') {
+    const fallback =
+      "⚠️ The AI returned an empty reply this time (the model spent its whole turn reasoning without producing an answer). Please try again — it usually succeeds on retry.";
+    const assistant = store.appendMessage(conversationId, 'assistant', fallback);
+    return { assistant, user, jobSearch: null };
+  }
   const assistant = store.appendMessage(conversationId, 'assistant', assistantText);
   return { assistant, user, jobSearch: null };
 }
