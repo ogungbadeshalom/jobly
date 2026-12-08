@@ -21,6 +21,7 @@ import {
 } from './field-mapping';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
+import type { ActivityType } from './agent-activity';
 
 /**
  * Apply-er v2 agent: attaches to a real Chrome window (full-size, dedicated
@@ -439,6 +440,19 @@ export interface AgentDeps {
   /** Optional per-step narration ("Filling contact details…") for chat status. */
   onStatus?: (text: string) => void;
   /**
+   * Round 3: real-time agent-activity emitter. Called at every REAL step of
+   * the pipeline; the shell maps it onto the tracker (timestamp, humanize,
+   * sanitize live there). `executionId` defaults to the jobId when the agent
+   * emits per-job activity.
+   */
+  onActivity?: (event: {
+    executionId: string;
+    type: ActivityType;
+    operation: string;
+    detail?: string;
+    parentExecutionId?: string;
+  }) => void;
+  /**
    * Directory for the agent browser profile. In CDP mode this is FIRST the
    * user's real Chrome profile dir to snapshot, then the agent's own
    * user-data-dir receives the copy. Falls back to a fresh dir when the
@@ -703,6 +717,12 @@ export class ApplyAgent {
     try {
       applyStore.setState(jobId, 'filling');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'started',
+        operation: 'processJob',
+        detail: row.company
+      });
       if (checkCancel()) return;
 
       // security-1 (issue #25): re-validate at the goto boundary — the
@@ -717,7 +737,9 @@ export class ApplyAgent {
         return;
       }
       this.deps.onStatus?.(`Opening application at ${row.company}…`);
+      this.deps.onActivity?.({ executionId: jobId, type: 'browser_started', operation: 'launchOverCdp' });
       const page = await this.pageForJob();
+      this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
       // v12 D1: bound the navigation — an auth wall must never hang the agent
       // forever. On timeout the row fails with a clear reason and the worker
       // is released (the sweep cannot resurrect a failed row).
@@ -733,6 +755,7 @@ export class ApplyAgent {
           const reason = `navigation timed out after ${Math.round(navTimeoutMs / 1000)}s (page never settled)`;
           console.error(`[apply-agent] job ${jobId}:`, reason);
           this.deps.onStatus?.(`⚠️ Application at ${row.company} failed: ${reason}`);
+          this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'navigate', detail: reason });
           applyStore.setState(jobId, 'failed', reason);
           this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
           return;
@@ -742,7 +765,14 @@ export class ApplyAgent {
       if (checkCancel()) return;
 
       const scrape = await scrapeFields(page);
+      this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'extractFormFields' });
       if (!scrape.ok) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'extractFormFields',
+          detail: scrape.error
+        });
         applyStore.setState(jobId, 'failed', scrape.error);
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
@@ -750,6 +780,12 @@ export class ApplyAgent {
 
       const profile = this.deps.getProfile();
       if (!profile) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'failed',
+          operation: 'processJob',
+          detail: 'no resume/profile uploaded'
+        });
         applyStore.setState(jobId, 'failed', 'no resume/profile uploaded');
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
@@ -762,6 +798,13 @@ export class ApplyAgent {
         : this.deps.learnedLookup;
       // C.Q precedence: profile fields (inside mapForm) > C.Q pairs > learned.
       const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup, this.deps.cqLookup);
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_completed',
+        operation: 'extractFormFields',
+        detail: `${scrape.fields.length} fields found`
+      });
+      this.deps.onActivity?.({ executionId: jobId, type: 'planning', operation: 'mapForm' });
 
       // ── TIER 0: ATS recipe ──
       // Deterministic, per-ATS field naming. Claims what it can out of the
@@ -838,6 +881,7 @@ export class ApplyAgent {
       const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
       if (textFills.length > 0) {
         this.deps.onStatus?.('Filling contact details…');
+        this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'fillFields' });
         for (const m of textFills) {
           if (checkCancel()) return; // v12 D3: cooperative cancel between steps
           const res = await fillOne(page, m.field.id, m.value as string).catch(() => ({ ok: false }));
@@ -846,10 +890,29 @@ export class ApplyAgent {
       }
 
       if (checkCancel()) return; // v12 D3: last safe point before review/submit
+      if (textFills.length > 0) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_completed',
+          operation: 'fillFields',
+          detail: `${textFills.length} field(s) filled`
+        });
+      }
       this.deps.onStatus?.('Attaching resume…');
       if (profile.resumePath) {
+        this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachResume' });
         const attached = await attachResume(page, profile.resumePath).catch(() => false);
-        if (attached) this.deps.onStatus?.('Resume attached.');
+        if (attached) {
+          this.deps.onStatus?.('Resume attached.');
+          this.deps.onActivity?.({ executionId: jobId, type: 'tool_completed', operation: 'attachResume' });
+        } else {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_failed',
+            operation: 'attachResume',
+            detail: 'no file input accepted the resume'
+          });
+        }
       }
 
       const screenshot = await page
@@ -877,6 +940,12 @@ export class ApplyAgent {
       applyStore.setState(jobId, 'awaiting-review');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       this.deps.onStatus?.('Paused for review — check the form, then approve.');
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'waiting_input',
+        operation: 'processJob',
+        detail: 'Paused for your review'
+      });
       this.deps.onReview(payload);
     } catch (err) {
       // v8 QA: failures here (browser launch, navigation) were swallowed —
@@ -891,6 +960,7 @@ export class ApplyAgent {
         return;
       }
       this.deps.onStatus?.(`Apply failed at ${row.company}: ${message}`);
+      this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'processJob', detail: message });
       applyStore.setState(jobId, 'failed', message);
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
     }
@@ -962,6 +1032,7 @@ export class ApplyAgent {
         }
       }
     }
+    this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'submitApplication' });
     const clicked = await clickSubmit(page).catch((err) => ({
       ok: false,
       error: String((err as Error).message ?? err)
@@ -973,6 +1044,7 @@ export class ApplyAgent {
     }
     applyStore.setState(jobId, 'submitted');
     this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+    this.deps.onActivity?.({ executionId: jobId, type: 'completed', operation: 'submitApplication' });
   }
 
   /**
