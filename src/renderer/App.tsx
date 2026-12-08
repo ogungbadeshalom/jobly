@@ -546,7 +546,7 @@ export default function App(): React.ReactElement {
               <div className="bubble">{s}</div>
             </div>
           ))}
-          <AgentActivity events={activityEvents} />
+          <AgentActivity events={activityEvents} running={streaming} />
         </div>
         <div className="composer">
           <textarea
