@@ -15,6 +15,7 @@ const baseApi: Api = {
   listConversations: () => Promise.resolve([]),
   createConversation: () => Promise.resolve({ id: 1, title: '' }),
   loadConversation: () => Promise.resolve({ conversation: { id: 1, title: '' }, messages: [] }),
+  deleteConversation: () => Promise.resolve({ ok: true }),
   sendMessage: () => Promise.resolve({ assistant: { role: 'assistant', content: 'ok' }, user: { role: 'user', content: '' } }),
   getResume: () => Promise.resolve(null),
   uploadResume: () => Promise.resolve({ ok: true }),

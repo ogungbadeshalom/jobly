@@ -5,7 +5,8 @@
  *   text #f7f8f8 · muted #9ca0a6 · accent #6e79f4 (soft rgba(110,121,244,.14))
  *   success #4cb782 · warning #d8a03d · mono: JetBrains Mono for numbers
  */
-:root {
+:root,
+[data-theme='dark'] {
   --bg: #08090a;
   --surface: #101113;
   --surface2: #16181b;
@@ -15,13 +16,37 @@
   --faint: #6b7076;
   --accent: #6e79f4;
   --accent-soft: rgba(110, 121, 244, 0.14);
+  --accent-hover: var(--accent-hover);
+  --overlay: var(--overlay);
   --success: #4cb782;
   --warning: #d8a03d;
   --danger: #e5484d;
+  --on-accent: #fff;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  color-scheme: dark;
+}
+
+/* UI round 2 #6: light theme — same structure, light palette. */
+[data-theme='light'] {
+  --bg: #f9f9f8;
+  --surface: #ffffff;
+  --surface2: #f1f1ef;
+  --border: #e0e0de;
+  --text: #1c1c1a;
+  --muted: #6b7076;
+  --faint: #9ca0a6;
+  --accent: #5a64e8;
+  --accent-soft: rgba(90, 100, 232, 0.12);
+  --accent-hover: #6e79f4;
+  --overlay: rgba(240, 240, 238, 0.7);
+  --success: #2f9e6a;
+  --warning: #b07c22;
+  --danger: #d13438;
+  --on-accent: #fff;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -63,7 +88,7 @@ body {
   margin: 12px; padding: 10px; background: var(--accent); color: #fff;
   border: none; border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; font-weight: 500;
 }
-.new-chat:hover { background: #7d87f6; }
+.new-chat:hover { background: var(--accent-hover); }
 .new-chat:disabled { opacity: 0.5; cursor: default; }
 .conv-list { flex: 1; overflow-y: auto; }
 .conv-item {
@@ -127,12 +152,12 @@ body {
   padding: 0 24px; background: var(--accent); color: #fff; border: none;
   border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; font-weight: 500;
 }
-.composer button:hover { background: #7d87f6; }
+.composer button:hover { background: var(--accent-hover); }
 .composer button:disabled { opacity: 0.5; cursor: default; }
 
 /* ── Jobs modal ──────────────────────────────────────────────────────── */
 .jobs-overlay {
-  position: fixed; inset: 0; background: rgba(8, 9, 10, 0.7);
+  position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 100;
   animation: jobs-overlay-in 160ms ease-out;
 }
@@ -219,7 +244,7 @@ body {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
   padding: 10px 22px; font-weight: 600; font-size: 14px; cursor: pointer; font-family: inherit;
 }
-.jobs-approve:hover { background: #7d87f6; }
+.jobs-approve:hover { background: var(--accent-hover); }
 .jobs-approve:disabled { opacity: 0.45; cursor: default; }
 
 /* ── Apply panel ─────────────────────────────────────────────────────── */
@@ -249,7 +274,7 @@ body {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
   padding: 6px 14px; font-weight: 600; font-size: 12px; cursor: pointer; font-family: inherit;
 }
-.apply-start:hover { background: #7d87f6; }
+.apply-start:hover { background: var(--accent-hover); }
 .apply-start:disabled { opacity: 0.45; cursor: default; }
 .apply-queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .apply-row {
@@ -323,7 +348,7 @@ body {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
   padding: 10px 22px; font-weight: 600; font-size: 13px; cursor: pointer; font-family: inherit;
 }
-.apply-submit:hover { background: #7d87f6; }
+.apply-submit:hover { background: var(--accent-hover); }
 
 /* ── Remembered answers (issue #33 features-10) ───────────────────────── */
 .remembered { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
@@ -374,7 +399,7 @@ body {
 
 /* ── v2: Settings modal (7 tabs) ─────────────────────────────────────── */
 .modal-overlay {
-  position: fixed; inset: 0; background: rgba(8, 9, 10, 0.7);
+  position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 200;
 }
 .modal {
@@ -416,7 +441,7 @@ body {
   border-radius: var(--radius-sm); padding: 9px 16px; font-weight: 600; font-size: 13px;
   cursor: pointer; font-family: inherit; align-self: flex-start;
 }
-.primary-btn:hover { background: #7d87f6; }
+.primary-btn:hover { background: var(--accent-hover); }
 .primary-btn:disabled { opacity: 0.45; cursor: default; }
 .secondary-btn {
   background: var(--surface2); color: var(--text); border: 1px solid var(--border);
@@ -466,3 +491,54 @@ body {
   font-size: 13px; font-family: inherit; text-decoration: underline;
 }
 .onboarding-modal .form-col { margin-top: 10px; }
+
+/* ── UI round 2 #2: backdrop blur behind modals ───────────────────────── */
+.modal-overlay {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* ── UI round 2 #3: conversation context menu ─────────────────────────── */
+.ctx-overlay {
+  position: fixed; inset: 0; z-index: 300;
+}
+.ctx-menu {
+  position: fixed; min-width: 160px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  background: none; border: none; color: var(--danger);
+  padding: 7px 10px; font-size: 13px; font-family: inherit;
+  cursor: pointer; border-radius: var(--radius-sm); text-align: left;
+}
+.ctx-item:hover { background: rgba(229, 72, 77, 0.12); }
+
+/* ── UI round 2 #4: analytics view ────────────────────────────────────── */
+.analytics-modal { width: 480px; max-width: 92vw; }
+.analytics-body { padding: 18px 22px; }
+.analytics-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+}
+.analytics-tile {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 14px 10px; text-align: center;
+}
+.analytics-num {
+  font-size: 22px; font-weight: 600; color: var(--text); font-family: var(--font-mono);
+}
+.analytics-label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+/* ── UI round 2 #1: settings tab icons + C.Q preset rows ──────────────── */
+.tab-btn { display: flex; align-items: center; gap: 8px; }
+.tab-btn-icon { flex-shrink: 0; }
+.tab-btn.active .tab-btn-icon { color: var(--accent); }
+.cq-presets { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cq-presets h3 { font-size: 14px; margin-top: 4px; }
+.cq-preset-row input {
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px;
+  background: var(--bg); color: var(--text); font-family: inherit; font-size: 12px;
+}
+.cq-preset-row input:focus { outline: none; border-color: var(--accent); }
+.cq-preset-row .secondary-btn { align-self: flex-start; }

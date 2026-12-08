@@ -130,6 +130,13 @@ export class ChatStore {
     return this.loadMessages(conversationId).find((m) => m.id === id)!;
   }
 
+  /** Delete a conversation and all of its messages (right-click → Delete chat). */
+  deleteConversation(id: number): void {
+    this.db.run('DELETE FROM messages WHERE conversation_id = ?', [id]);
+    this.db.run('DELETE FROM conversations WHERE id = ?', [id]);
+    this.flush();
+  }
+
   /** Set the conversation title from its first user message if still default. */
   maybeAutoTitle(conversationId: number, firstUserMessage: string): void {
     const conv = this.getConversation(conversationId);
