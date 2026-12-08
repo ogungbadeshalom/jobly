@@ -95,8 +95,7 @@ describe('right-click chat delete', () => {
     expect(fresh.listConversations()).toHaveLength(0);
   });
 
-  it('context menu on a conversation offers Delete chat and deletes after confirm', async () => {
-    window.confirm = vi.fn(() => true);
+  it('context menu on a conversation offers Delete chat and deletes after AlertDialog confirm', async () => {
     const deleteConversation = vi.fn(() => Promise.resolve({ ok: true }));
     __setApiOverride({
       listConversations: () => Promise.resolve(conversationFixture()),
@@ -106,12 +105,13 @@ describe('right-click chat delete', () => {
     const item = await screen.findByRole('button', { name: 'Find me jobs' });
     fireEvent.contextMenu(item);
     fireEvent.click(screen.getByRole('menuitem', { name: /delete chat/i }));
+    // Fix 5: the confirm is now the shadcn AlertDialog, not window.confirm.
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteConversation).toHaveBeenCalledWith(5));
-    expect(window.confirm).toHaveBeenCalled();
   });
 
-  it('cancelling the confirm keeps the chat', async () => {
-    window.confirm = vi.fn(() => false);
+  it('cancelling the AlertDialog keeps the chat', async () => {
     const deleteConversation = vi.fn(() => Promise.resolve({ ok: true }));
     __setApiOverride({
       listConversations: () => Promise.resolve(conversationFixture()),
@@ -121,12 +121,13 @@ describe('right-click chat delete', () => {
     const item = await screen.findByRole('button', { name: 'Find me jobs' });
     fireEvent.contextMenu(item);
     fireEvent.click(screen.getByRole('menuitem', { name: /delete chat/i }));
-    await waitFor(() => expect(window.confirm).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(deleteConversation).not.toHaveBeenCalled();
   });
 
   it('a deleted active chat clears the message pane', async () => {
-    window.confirm = vi.fn(() => true);
     let conversations: Array<{ id: number; title: string }> = [{ id: 5, title: 'Find me jobs' }];
     __setApiOverride({
       listConversations: () => Promise.resolve(conversations),
@@ -146,6 +147,7 @@ describe('right-click chat delete', () => {
     expect(await screen.findByText('hello')).toBeTruthy();
     fireEvent.contextMenu(item);
     fireEvent.click(screen.getByRole('menuitem', { name: /delete chat/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByText('hello')).toBeNull());
   });
 });
@@ -281,7 +283,7 @@ describe('light/dark theme toggle', () => {
     await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
   });
 
-  it('sidebar quick toggle switches theme and persists via setPreference', async () => {
+  it('top-right theme Switch toggles theme and persists via setPreference', async () => {
     const setPreference = vi.fn(() => Promise.resolve({ ok: true }));
     __setApiOverride({
       listConversations: () => Promise.resolve([]),
@@ -289,13 +291,13 @@ describe('light/dark theme toggle', () => {
     });
     render(React.createElement(App));
     await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
-    fireEvent.click(screen.getByRole('button', { name: /switch to light mode/i }));
+    // Fix 4: the toggle is now a top-right Switch (role="switch"), not a sidebar button.
+    fireEvent.click(screen.getByRole('switch'));
     await waitFor(() => {
       expect(document.documentElement.getAttribute('data-theme')).toBe('light');
       expect(setPreference).toHaveBeenCalledWith('theme', 'light');
     });
-    // The toggle label flips for the next click
-    expect(screen.getByRole('button', { name: /switch to dark mode/i })).toBeTruthy();
+    expect(screen.getByRole('switch').getAttribute('aria-label')).toMatch(/dark/i);
   });
 
   it('Appearance tab in Settings offers the same toggle and persists', async () => {
