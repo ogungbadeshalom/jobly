@@ -15,23 +15,60 @@ Filling fields → Paused for review).
 | 4 | `4-timeline-rail.html` | Perplexity Pro Search / Manus progress rail | Calmest; single vertical rail, one node per step, hover-to-peek detail; near-zero chrome | Weakest for failures/detail; nesting is subtle |
 | 5 | `5-phase-cards.html` | Copilot Workspace / Devin plan panel | Groups the run into human phases (Plan → Execute → Review) with progress meters; matches jobly's pause-for-review workflow | Requires mapping raw events → phases; most build effort |
 
-## Research findings (cross-product patterns)
+## Research findings (per product)
 
-- **Collapse when done.** Nearly every product auto-collapses completed activity to a
-  one-line summary (ChatGPT "Thought for 12s", Claude header-only blocks) and keeps only
-  the current step expanded.
-- **Small left-aligned status glyphs** (12–16px) with color reserved for state:
-  success green, error red, running accent, pending faint gray.
-- **One running indicator at a time** gets motion (spinner or pulsing dot); everything
-  else is static.
-- **Durations right-aligned in mono** — ChatGPT, Cursor and Devin all set timings in a
-  monospace face, de-emphasized.
-- **Verb + object headline** ("Searched jobs", "Read application form") with the result
-  count as a stat chip (Claude, Cursor, Perplexity).
-- **Detail on demand**: raw payloads/results are always one click (or hover) away, never
-  shown by default.
-- **Human-legible grouping**: Copilot Workspace and Devin bucket steps into named phases
-  instead of exposing raw event trees.
+- **ChatGPT (o1/Operator):** one collapsible strip under the reply; running shows
+  shimmering "Thinking…" label (no spinner glyph); done collapses to "Thought for 1m 19s"
+  — verb phrase + exact duration, muted gray, clickable. Expanded = first-person
+  paraphrased bullets, deliberately lower contrast than the answer. Flat, no tree.
+- **Claude (tool-use rows + artifacts):** each tool call is a full-width row (icon +
+  animated "Searching the web…" label); done collapses to "Searched the web · 4 results"
+  with chevron re-expand; only the active step animates; heavy output moves to a side
+  panel (artifacts) so the chat stays clean.
+- **Cursor (Composer):** dense ledger of uniform-height tool rows ("Read file src/x.ts"),
+  mono for paths, diffstat chips ("+12 −3") as edit summaries, terminal cards collapse to
+  last line + exit status, grouped sub-results inside one collapsed row.
+- **Copilot Workspace (sunset):** plan-as-checklist — the plan *is* the progress UI;
+  Spec → Plan → Implementation tabs, checkmarks fill in, git checkpoints as undo chips.
+- **Perplexity Pro Search:** linear pipeline chips (Searching → Reading → Reasoning →
+  Writing); favicons as the icon language; completed steps vanish, leaving only a
+  "Sources" row as residue.
+- **Manus:** chat + "Manus's Computer" live panel + progress timeline; verb-phrase
+  narration labels ("Browsing LinkedIn…"); tool detail opens in the computer panel, not
+  inline; produces a task replay when done.
+- **v0.dev:** "Thinking" panel auto-collapses; progress = the artifact streaming;
+  monochrome restraint — only the streaming region animates; file chips as summaries.
+- **Devin:** one unified activity log cross-linking chat updates to raw shell commands;
+  time-travel scrubbing instead of inline output dumps; plan checklist at session start.
+
+## Cross-product patterns (ranked, adoptable)
+
+1. **Everyone auto-collapses completed steps to one muted summary line**; only the
+   active step stays expanded/animated. (The current always-open tree is the main
+   noise source.)
+2. **Completion summary = outcome, not event**: "Thought for 1m 19s", "Searched · 4
+   results", "+12 −3". One measurable number, past tense.
+3. **Three contrast tiers**: answer = full contrast, completed trace = muted, pending =
+   barely visible.
+4. **Animate only the active row** — shimmer on the label reads calmer than a spinner.
+5. **Flat beats tree** — nesting as grouped children inside one collapsed row
+   (Cursor) or click-through (Devin); no top-tier product uses tree connectors in chat.
+6. **Past-tense narration labels** ("Reading jobly.com/careers…"), not event-type nouns.
+7. **Residue over history**: after collapse keep a "receipt" row (sources/links/jobs
+   submitted), Perplexity-style.
+8. **Uniform 14–16px left-rail glyphs, uniform row height** so a 40-step run scans
+   like a ledger (Cursor).
+9. **Error is the only color in the collapsed state**; reserve green for the final
+   outcome, not per-step.
+10. **Separate plan from activity** (Copilot Workspace): checklist of intended steps
+    as its own block, trace subordinate to it.
+11. **Task replay** (Manus/Devin): when done, offer "View full log" instead of keeping
+    the trace expanded.
+
+*(Confidence note: ChatGPT, Claude-artifacts and Devin pages were fetched live; Cursor,
+Copilot Workspace, Perplexity and Manus specifics come from widely-shared public UI —
+their docs are gone, 404, or blocked. Details marked uncertain in the research were not
+used as the basis for any mockup decision.)*
 
 ## Recommendation
 
