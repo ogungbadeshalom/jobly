@@ -281,12 +281,31 @@ export default function App(): React.ReactElement {
     });
     // Round 3: subscribe to the agent activity stream. The subscribe reply is
     // the current snapshot (reconnect support); then events stream in.
+    // Bug fix (activity persists into new chats): events are scoped by
+    // executionId — chat turns are `chat-<conversationId>-…`, job searches
+    // `search-<conversationId>-…`, applies `<jobId>`. Only events belonging to
+    // the active conversation (or non-chat executions like applies, which are
+    // global) are shown; the snapshot is filtered the same way so reopening a
+    // conversation never replays another chat's tree. A brand-new chat
+    // (activeId null) shows nothing until its first turn runs.
+    const belongsToActive = (executionId: string): boolean => {
+      // Apply-flow executions key by jobId (no chat-/search- prefix) and are
+      // global — always show them.
+      if (!/^(chat|search)-/.test(executionId)) return true;
+      if (activeId === null) return false;
+      return (
+        executionId.startsWith(`chat-${activeId}-`) ||
+        executionId.startsWith(`search-${activeId}-`)
+      );
+    };
     let unsubActivity: (() => void) | undefined;
     void window.jobly.getAgentActivitySnapshot().then((snapshot) => {
-      setActivityEvents(((snapshot ?? []) as ActivityEventView[]) || []);
+      const all = ((snapshot ?? []) as ActivityEventView[]) || [];
+      setActivityEvents(all.filter((e) => belongsToActive(e.executionId)));
       unsubActivity = window.jobly.onAgentActivity((event) => {
         const e = event as ActivityEventView;
         if (!e || typeof e.executionId !== 'string') return;
+        if (!belongsToActive(e.executionId)) return;
         setActivityEvents((prev) => {
           // Fix 4: the main-process tracker pairs tool_call→completed/failed by
           // mutating the row and re-emitting it. Upsert on
@@ -324,6 +343,11 @@ export default function App(): React.ReactElement {
 
   const openConversation = async (id: number) => {
     setActiveId(id);
+    // Bug fix (activity persists into new chats): activity events carry an
+    // executionId scoped to the conversation that produced them — switching
+    // conversations must clear the view so another chat's tree never leaks in.
+    // Live events are dropped below while the fetch resolves.
+    setActivityEvents([]);
     const { messages: msgs } = await window.jobly.loadConversation(id);
     setMessages(msgs.map((m: MessageRow) => ({ role: m.role, content: m.content })));
   };
@@ -331,6 +355,7 @@ export default function App(): React.ReactElement {
   const newChat = () => {
     setActiveId(null);
     setMessages([]);
+    setActivityEvents([]);
   };
 
   const send = async () => {
