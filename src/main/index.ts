@@ -281,6 +281,10 @@ function registerIpc(): void {
 
   ipcMain.handle('conversations:list', () => store!.listConversations());
   ipcMain.handle('conversations:create', (_e, title?: string) => store!.createConversation(title));
+  ipcMain.handle('conversations:delete', (_e, id: number) => {
+    store!.deleteConversation(Number(id));
+    return { ok: true };
+  });
   ipcMain.handle('conversations:load', (_e, id: number) => ({
     conversation: store!.getConversation(id),
     messages: store!.loadMessages(id)

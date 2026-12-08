@@ -1,4 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { default as User } from 'lucide-react/dist/esm/icons/user';
+import { default as FileText } from 'lucide-react/dist/esm/icons/file-text';
+import { default as Briefcase } from 'lucide-react/dist/esm/icons/briefcase';
+import { default as BookOpen } from 'lucide-react/dist/esm/icons/book-open';
+import { default as CircleHelp } from 'lucide-react/dist/esm/icons/circle-help';
+import { default as Mail } from 'lucide-react/dist/esm/icons/mail';
+import { default as CreditCard } from 'lucide-react/dist/esm/icons/credit-card';
+import { default as Palette } from 'lucide-react/dist/esm/icons/palette';
+import { default as SlidersHorizontal } from 'lucide-react/dist/esm/icons/sliders-horizontal';
+import { CQ_PRESETS } from './cq-presets';
 
 /**
  * Settings modal (v2 item 1) — 8 tabs, Linear-clean dark (existing tokens).
@@ -23,9 +33,23 @@ const TABS = [
   'Answers library',
   'C.Q',
   'Email access',
+  'Appearance',
   'Billing',
   'Preferences'
 ] as const;
+
+/** UI round 2 #1: lucide icon per tab, same sizing as the sidebar buttons. */
+const TAB_ICONS: Record<string, React.ComponentType<{ size: number; 'aria-hidden': boolean; className?: string }>> = {
+  Profile: User,
+  Resume: FileText,
+  'Career history': Briefcase,
+  'Answers library': BookOpen,
+  'C.Q': CircleHelp,
+  'Email access': Mail,
+  Appearance: Palette,
+  Billing: CreditCard,
+  Preferences: SlidersHorizontal
+};
 
 export default function SettingsModal(props: {
   open: boolean;
@@ -130,6 +154,10 @@ export default function SettingsModal(props: {
                 className={`tab-btn ${tab === t ? 'active' : ''}`}
                 onClick={() => setTab(t)}
               >
+                {(() => {
+                  const Icon = TAB_ICONS[t];
+                  return Icon ? <Icon size={14} aria-hidden={true} className="tab-btn-icon" /> : null;
+                })()}
                 {t}
               </button>
             ))}
@@ -294,6 +322,10 @@ export default function SettingsModal(props: {
               </div>
             )}
 
+            {settings && tab === 'Appearance' && (
+              <AppearanceTab />
+            )}
+
             {settings && tab === 'Billing' && (
               <div className="form-col">
                 <h3>License activation</h3>
@@ -387,6 +419,22 @@ function CqTab(props: {
     await props.onSaved();
   };
 
+  const [presetDrafts, setPresetDrafts] = useState<Record<string, string>>({});
+
+  const savePreset = async (preset: string) => {
+    const answer = (presetDrafts[preset] ?? '').trim();
+    if (!answer) return;
+    await window.jobly.saveCqPair(preset, answer);
+    setPresetDrafts((d) => ({ ...d, [preset]: '' }));
+    props.onFlash('C.Q pair saved');
+    await props.onSaved();
+  };
+
+  // A preset with a saved answer is already listed below as a normal pair —
+  // hide its entry row so it doesn't appear twice.
+  const answered = new Set(props.cqPairs.map((p) => p.question.toLowerCase()));
+  const openPresets = CQ_PRESETS.filter((q) => !answered.has(q.toLowerCase()));
+
   return (
     <div className="form-col">
       <p className="hint">
@@ -394,7 +442,32 @@ function CqTab(props: {
         U.S. Standard Demographic Questions). Saved pairs are filled in
         automatically — below your profile, above chat-learned answers.
       </p>
-      {props.cqPairs.length === 0 && <div className="empty">No C.Q pairs yet.</div>}
+      {openPresets.length > 0 && (
+        <div className="cq-presets">
+          <h3>Common questions</h3>
+          {openPresets.map((preset) => (
+            <div key={preset} className="answer-row cq-preset-row">
+              <div className="answer-q">{preset}</div>
+              <input
+                aria-label={`Answer for ${preset}`}
+                value={presetDrafts[preset] ?? ''}
+                placeholder="Your answer"
+                onChange={(e) => setPresetDrafts((d) => ({ ...d, [preset]: e.target.value }))}
+              />
+              <button
+                className="secondary-btn small"
+                aria-label={`Save answer for ${preset}`}
+                onClick={() => void savePreset(preset)}
+              >
+                Save
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {props.cqPairs.length === 0 && openPresets.length === 0 && (
+        <div className="empty">No C.Q pairs yet.</div>
+      )}
       {props.cqPairs.map((p) => (
         <div key={p.id} className="answer-row">
           <div className="answer-q">{p.question}</div>
@@ -445,6 +518,39 @@ function CqTab(props: {
           Cancel edit
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Appearance tab (UI round 2 #6): light/dark toggle. Reads the current theme
+ * from <html data-theme> (App applies it on launch), persists via the
+ * settings store, and applies immediately on switch.
+ */
+function AppearanceTab(): React.ReactElement {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'
+  );
+
+  const set = async (next: 'dark' | 'light') => {
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+    await window.jobly.setPreference('theme', next);
+  };
+
+  return (
+    <div className="form-col">
+      <h3>Theme</h3>
+      <label className="toggle-row" htmlFor="theme-light">
+        <input
+          id="theme-light"
+          type="checkbox"
+          checked={theme === 'light'}
+          onChange={(e) => void set(e.target.checked ? 'light' : 'dark')}
+        />
+        Light mode
+      </label>
+      <p className="hint">Uncheck for dark mode (default). Your choice is remembered.</p>
     </div>
   );
 }

@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
 import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
+import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
+import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
+import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
+import { default as X } from 'lucide-react/dist/esm/icons/x';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
@@ -63,6 +67,15 @@ export default function App(): React.ReactElement {
   // v2: settings page + onboarding
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string>('Profile');
+  // UI round 2 #4: the Analytics button opens the analytics view (submission
+  // stats from the apply queue) instead of Settings.
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  // UI round 2 #3: right-click context menu on a sidebar conversation.
+  const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
+  // UI round 2 #6: 'dark' (default) | 'light' — persisted via the settings store.
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
+  );
   // 'unknown' until the first checkApplyGate resolves — banner hidden then.
   const [gateBlocked, setGateBlocked] = useState<string[] | null | 'unknown'>('unknown');
   // null = onboarding not started yet / done; 'wizard' = show it
@@ -81,6 +94,28 @@ export default function App(): React.ReactElement {
 
   const refreshConversations = async () => {
     setConversations(await window.jobly.listConversations());
+  };
+
+  // UI round 2 #6: apply the theme to <html data-theme> and persist it.
+  const applyTheme = (next: 'dark' | 'light', persist: boolean) => {
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+    if (persist) void window.jobly.setPreference('theme', next);
+  };
+
+  // UI round 2 #3: right-click on a chat → confirm → delete chat + messages.
+  const deleteConversation = async (id: number) => {
+    if (!window.confirm('Delete this chat? Its messages will be removed. This cannot be undone.')) {
+      return;
+    }
+    await window.jobly.deleteConversation(id);
+    setContextMenu(null);
+    if (activeId === id) {
+      // A deleted active chat clears the message pane (nothing to fall back to).
+      setActiveId(null);
+      setMessages([]);
+    }
+    await refreshConversations();
   };
 
   // V14-1 (approve-inverted queue): search results are queued by default —
@@ -169,6 +204,15 @@ export default function App(): React.ReactElement {
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
     void refreshGate();
+    // UI round 2 #6: apply the persisted theme on launch (default dark).
+    window.jobly
+      .getPreference('theme')
+      .then((t) => {
+        const next = t === 'light' ? 'light' : 'dark';
+        setTheme(next);
+        document.documentElement.setAttribute('data-theme', next);
+      })
+      .catch(() => document.documentElement.setAttribute('data-theme', 'dark'));
     window.jobly
       .getSettings()
       .then((s) => {
@@ -295,10 +339,17 @@ export default function App(): React.ReactElement {
     }
   };
 
+  const analytics = {
+    submitted: applyQueue.filter((r) => r.state === 'submitted').length,
+    failed: applyQueue.filter((r) => r.state === 'failed').length,
+    queued: applyQueue.filter((r) => r.state === 'queued').length,
+    awaitingReview: applyQueue.filter((r) => r.state === 'awaiting-review').length
+  };
+
   return (
     <div className="app">
       <aside className="sidebar">
-        <button className="sidebar-btn" onClick={() => openSettings('Billing')}>
+        <button className="sidebar-btn" onClick={() => setAnalyticsOpen(true)}>
           <BarChart3 size={16} aria-hidden="true" className="sidebar-btn-icon" />
           Analytics
         </button>
@@ -313,11 +364,27 @@ export default function App(): React.ReactElement {
               className={`conv-item ${c.id === activeId ? 'active' : ''}`}
               aria-current={c.id === activeId ? 'true' : undefined}
               onClick={() => openConversation(c.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContextMenu({ id: c.id, title: c.title, x: e.clientX, y: e.clientY });
+              }}
             >
               {c.title}
             </button>
           ))}
         </div>
+        <button
+          className="sidebar-btn"
+          onClick={() => applyTheme(theme === 'dark' ? 'light' : 'dark', true)}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {theme === 'dark' ? (
+            <Sun size={16} aria-hidden="true" className="sidebar-btn-icon" />
+          ) : (
+            <Moon size={16} aria-hidden="true" className="sidebar-btn-icon" />
+          )}
+          {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        </button>
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
           <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
           Settings
@@ -405,6 +472,61 @@ export default function App(): React.ReactElement {
         learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}
       />
+      {contextMenu && (
+        <div
+          className="ctx-overlay"
+          onClick={() => setContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu(null);
+          }}
+        >
+          <div className="ctx-menu" role="menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
+            <button
+              className="ctx-item"
+              role="menuitem"
+              aria-label={`Delete chat: ${contextMenu.title}`}
+              onClick={() => void deleteConversation(contextMenu.id)}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              Delete chat
+            </button>
+          </div>
+        </div>
+      )}
+      {analyticsOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Analytics">
+          <div className="modal analytics-modal">
+            <div className="settings-head">
+              <h2>Analytics</h2>
+              <button className="icon-btn" aria-label="Close analytics" onClick={() => setAnalyticsOpen(false)}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="analytics-body">
+              <div className="analytics-grid">
+                <div className="analytics-tile">
+                  <div className="analytics-num">{analytics.submitted}</div>
+                  <div className="analytics-label">Submitted</div>
+                </div>
+                <div className="analytics-tile">
+                  <div className="analytics-num">{analytics.awaitingReview}</div>
+                  <div className="analytics-label">Awaiting review</div>
+                </div>
+                <div className="analytics-tile">
+                  <div className="analytics-num">{analytics.queued}</div>
+                  <div className="analytics-label">Queued</div>
+                </div>
+                <div className="analytics-tile">
+                  <div className="analytics-num">{analytics.failed}</div>
+                  <div className="analytics-label">Failed</div>
+                </div>
+              </div>
+              <p className="hint">Counts come from your apply queue — cleared when you reset all data.</p>
+            </div>
+          </div>
+        </div>
+      )}
       <SettingsModal
         open={settingsOpen}
         initialTab={settingsTab}
