@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen, shell, Menu } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChatStore } from './db';
@@ -408,6 +408,14 @@ function registerIpc(): void {
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
       detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
+      // Fix 1: every chat turn (even "hi") emits activity through the tracker.
+      onActivity: (event) =>
+        activityTracker.emit({
+          ...event,
+          timestamp: Date.now(),
+          humanReadable: humanizeOperation(event.operation),
+          status: 'running'
+        }),
       // v2 settings spec: the agent pulls experience answers from the Career
       // history tab's structured roles.
       context: { careerRoles: settings!.getPreference('careerRoles') ?? [] }
@@ -706,6 +714,25 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(async () => {
+  // Fix 9: hide the default Electron menu (File/Edit/View/…). Dev-only manual
+  // shortcuts keep reload + devtools usable without the default menu in prod.
+  Menu.setApplicationMenu(null);
+  if (process.env.VITE_DEV_SERVER_URL) {
+    app.on('web-contents-created', (_e, wc) => {
+      wc.beforeInputEvent((event, input) => {
+        if (input.type !== 'keyDown') return;
+        const ctrl = input.control || input.meta;
+        if (ctrl && input.shift && input.key.toLowerCase() === 'i') {
+          wc.toggleDevTools();
+          event.preventDefault();
+        } else if (ctrl && !input.shift && input.key.toLowerCase() === 'r') {
+          wc.reload();
+          event.preventDefault();
+        }
+      });
+    });
+  }
+
   await initStore();
   registerIpc();
   createWindow();

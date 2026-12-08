@@ -23,6 +23,19 @@ export interface ChatStreamHandlers {
   detectIntent?: (text: string) => boolean;
   /** Optional Settings-derived context (career history roles) for the system prompt. */
   context?: PromptContext;
+  /**
+   * Fix 1 (activity on ALL chat turns): when set, EVERY turn — including short
+   * conversational replies — emits activity events through the same
+   * agent-activity pipeline as apply/job flows. The shell wires this to its
+   * AgentActivityTracker; events are real (from this pipeline), never
+   * fabricated, and brief turns just have fewer nodes.
+   */
+  onActivity?: (event: {
+    executionId: string;
+    type: 'started' | 'analyzing' | 'tool_call' | 'tool_completed' | 'tool_failed' | 'completed' | 'failed';
+    operation: string;
+    detail?: string;
+  }) => void;
 }
 
 /**
@@ -72,6 +85,23 @@ export async function handleChatSend(
   const user = store.appendMessage(conversationId, 'user', userText);
   store.maybeAutoTitle(conversationId, userText);
 
+  // Fix 1: one execution per chat turn; phases emitted as tool_call/tool_completed
+  // pairs so the tracker collapses each into a single row with duration.
+  const executionId = `chat-${conversationId}-${Date.now()}`;
+  const activity = handlers.onActivity;
+  const emitPhase = (type: 'tool_call' | 'tool_completed' | 'tool_failed', operation: string, detail?: string): void => {
+    if (!activity) return;
+    try {
+      activity({ executionId, type, operation, ...(detail === undefined ? {} : { detail }) });
+    } catch {
+      // activity must never break the chat pipeline
+    }
+  };
+  emitPhase('tool_call', 'understandMessage');
+  emitPhase('tool_completed', 'understandMessage');
+  emitPhase('tool_call', 'thinking');
+  emitPhase('tool_completed', 'thinking');
+
   // v2 QA defect 1: route job-intent messages to the pipeline and return —
   // the LLM must NOT also reply (it would race the modal with a refusal).
   const isJobIntent = handlers.detectIntent
@@ -97,12 +127,14 @@ export async function handleChatSend(
   );
 
   let assistantText = '';
+  emitPhase('tool_call', 'composingReply');
   try {
     await streamChat(llmMessages, (delta) => {
       assistantText += delta;
       handlers.onDelta(conversationId, delta);
     });
   } catch (err) {
+    emitPhase('tool_failed', 'composingReply');
     const message = err instanceof Error ? err.message : String(err);
     // v0.3.1 gateway model: gateway-unreachable / busy never surfaces as a
     // raw IPC error dump — it degrades gracefully into friendly narration
@@ -124,6 +156,7 @@ export async function handleChatSend(
     throw err;
   }
 
+  emitPhase('tool_completed', 'composingReply');
   const assistant = store.appendMessage(conversationId, 'assistant', assistantText);
   return { assistant, user, jobSearch: null };
 }
