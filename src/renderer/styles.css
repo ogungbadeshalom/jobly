@@ -128,7 +128,8 @@ body {
   white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.5;
 }
 .msg.user .bubble { background: var(--accent); color: #fff; }
-.msg.assistant .bubble { background: var(--surface2); border: 1px solid var(--border); }
+/* assistant replies are plain text on the background (no bubble card) */
+.msg.assistant .bubble { background: transparent; border: none; padding: 4px 0; max-width: 85%; }
 
 /* v2 QA defect 2: inline status lines (chat transcript) fade/slide in */
 .msg.status-line .bubble {
