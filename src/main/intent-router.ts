@@ -25,10 +25,13 @@ const APPLY_PATTERNS: RegExp[] = [
   /\bfill\b[^.?!]*\bapplication/i
 ];
 
-// "jobs matching my resume" — search + score emphasis.
+// "jobs matching my resume" / "roles that match my resume" / "based on my
+// resume" / "fit my CV" — search + score emphasis (bug 2: these were being
+// caught by the broad SEARCH_PATTERNS first as plain job-search).
 const MATCH_PATTERNS: RegExp[] = [
-  /\b(jobs?|roles?|positions?)\b[^.?!]*\bmatch(ing|es)?\b[^.?!]*\bresume|cv|profile\b/i,
-  /\bmatch(ed|ing)?\b[^.?!]*\b(my|the)\b[^.?!]*\b(resume|cv|profile)\b/i
+  /\b(jobs?|roles?|positions?|openings?)\b[^.?!]*\b(match(ing|es)?|fit(s|ting)?|suit(ed|able)?|based)\b[^.?!]*\b(my|the|on|for)?\s*(resume|cv|profile)\b/i,
+  /\b(match(ed|ing)?|fit(s|ting)?|suit(ed|able)?|based)\b[^.?!]*\b(my|the)\b[^.?!]*\b(resume|cv|profile)\b/i,
+  /\b(resume|cv|profile)\b\s*(—|-|to)?\s*based\s*(jobs?|roles?|positions?|search)?/i
 ];
 
 /**

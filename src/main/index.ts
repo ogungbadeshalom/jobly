@@ -12,7 +12,7 @@ import { SettingsStore } from './settings-store';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
-import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
+import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { detectJobIntent } from './intent-router';
 import { applyStatusFor } from './apply-status';
 import { installMainWindowNavGuards } from './window-guards';
@@ -288,7 +288,14 @@ function registerIpc(): void {
     // narrates each stage as chat:status lines with small delays so they're
     // actually visible before 'jobs:results' opens the modal.
     const pipeline = async (input: string, onStatus: (s: string) => void) => {
-      const keywords = deriveSearchKeywords(input, getParsedResumeLite());
+      const parsedResume = getParsedResumeLite();
+      // Bug 2: resume-match phrasings get an explicit resume-study line in
+      // chat before the search narrates; plain searches skip it.
+      if (detectJobIntent(input) === 'match') {
+        const study = resumeStudyNarration(parsedResume);
+        if (study) onStatus(study);
+      }
+      const keywords = deriveSearchKeywords(input, parsedResume);
       lastSearchKeywords = keywords;
       const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
       onStatus('Searching job feeds…');

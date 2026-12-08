@@ -42,6 +42,34 @@ describe('detectJobIntent — positives', () => {
   it('routes "roles matched against the resume" to match', () => {
     expect(detectJobIntent('show roles matched against my resume')).toBe('match');
   });
+
+  it('routes "find me roles that match my resume" to match (bug 2)', () => {
+    expect(detectJobIntent('find me roles that match my resume')).toBe('match');
+  });
+
+  it('routes "jobs matching my CV" to match', () => {
+    expect(detectJobIntent('jobs matching my CV')).toBe('match');
+  });
+
+  it('routes "based on my resume" to match', () => {
+    expect(detectJobIntent('find jobs based on my resume')).toBe('match');
+  });
+
+  it('routes "roles suitable for my resume" to match', () => {
+    expect(detectJobIntent('find me roles suitable for my resume')).toBe('match');
+  });
+
+  it('does NOT downgrade resume-match phrasings to plain search', () => {
+    for (const m of [
+      'roles that match my resume',
+      'jobs matching my CV',
+      'positions based on my resume',
+      'find jobs suited to my resume',
+      'what roles fit my resume'
+    ]) {
+      expect(detectJobIntent(m)).toBe('match');
+    }
+  });
 });
 
 describe('detectJobIntent — negatives', () => {

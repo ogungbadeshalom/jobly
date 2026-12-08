@@ -83,12 +83,14 @@ export default function App(): React.ReactElement {
   // V14-1 (approve-inverted queue): search results are queued by default —
   // every fetched job is auto-enqueued (enqueueJob is idempotent on job_id,
   // so re-fetched jobs just update their row) and the apply queue is shown.
+  // Consent rule: enqueueing NEVER starts the apply run — the agent only
+  // launches Chrome/forms when the user presses "Start applying" in the
+  // Applications panel (see startApply below).
   const autoEnqueueJobs = async (results: Job[]) => {
     if (!results || results.length === 0) return;
     for (const job of results) {
       await window.jobly.approveJob(job);
     }
-    await window.jobly.startApply();
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 

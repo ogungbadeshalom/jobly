@@ -44,8 +44,10 @@ describe('V14-1: search results auto-enqueue', () => {
     for (const fn of jobListeners) fn({ jobs: [JOB, { ...JOB, id: 'j2', title: 'Backend Engineer' }] });
     await waitFor(() => expect(approveJob).toHaveBeenCalledTimes(2));
     expect(approveJob.mock.calls.map((c) => (c[0] as { id: string }).id)).toEqual(['j1', 'j2']);
-    // auto-start the queue after enqueueing
-    await waitFor(() => expect(startApply).toHaveBeenCalled());
+    // consent rule: enqueueing must NOT auto-start the apply run —
+    // "Start applying" is the sole trigger (tests/consent-no-autostart.test.tsx).
+    await new Promise((r) => setTimeout(r, 30));
+    expect(startApply).not.toHaveBeenCalled();
   });
 
   it('does not enqueue when the search errored', async () => {
