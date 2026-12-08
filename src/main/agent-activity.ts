@@ -64,7 +64,10 @@ export function humanizeOperation(operation: string): string {
     navigate: 'Opening the application page',
     searchJobFeeds: 'Searching job feeds',
     scoreJobs: 'Matching jobs to your resume',
-    parseResume: 'Reading your resume'
+    parseResume: 'Reading your resume',
+    understandMessage: 'Understanding your message',
+    thinking: 'Thinking',
+    composingReply: 'Composing reply'
   };
   if (map[operation]) return map[operation];
   const spaced = operation

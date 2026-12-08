@@ -1,3 +1,5 @@
+@import 'tailwindcss';
+
 /*
  * jobly — Direction A "Linear-clean" re-skin.
  * Tokens (docs/design-proposals.md, dark palette):
@@ -620,3 +622,175 @@ body {
   flex: none;
 }
 .activity-error { color: var(--danger); font-size: 11.5px; }
+
+/* ═══ shadcn/ui adoption (0.3.1) ═══════════════════════════════════════
+   Tailwind v4 + shadcn primitives, themed onto the EXISTING tokens above
+   (--surface/--surface2/--accent #6e79f4/--radius-*) so the Linear-clean
+   look is preserved exactly. Component classes use the shad- prefix. */
+
+/* shadcn token bridge → existing design tokens (no new palette). */
+:root,
+[data-theme='dark'],
+[data-theme='light'] {
+  --shad-background: var(--bg);
+  --shad-foreground: var(--text);
+  --shad-card: var(--surface);
+  --shad-card-foreground: var(--text);
+  --shad-primary: var(--accent);
+  --shad-primary-foreground: var(--on-accent);
+  --shad-secondary: var(--surface2);
+  --shad-secondary-foreground: var(--text);
+  --shad-muted: var(--surface2);
+  --shad-muted-foreground: var(--muted);
+  --shad-accent: var(--surface2);
+  --shad-accent-foreground: var(--text);
+  --shad-destructive: var(--danger);
+  --shad-border: var(--border);
+  --shad-input: var(--border);
+  --shad-ring: var(--accent);
+  --shad-radius: var(--radius-md);
+}
+
+.shad-overlay {
+  position: fixed; inset: 0; z-index: 90;
+  background: var(--overlay, rgba(0, 0, 0, 0.6));
+}
+.shad-dialog-content {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  z-index: 100; width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px); overflow-y: auto;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 20px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  animation: shad-dialog-in 160ms ease-out both;
+}
+@keyframes shad-dialog-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+.shad-dialog-close {
+  position: absolute; top: 12px; right: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--muted); cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+.shad-dialog-close:hover { background: var(--surface2); color: var(--text); }
+.shad-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shad-dialog-header { margin-bottom: 12px; }
+.shad-dialog-footer {
+  display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+}
+.shad-dialog-title { font-size: 16px; font-weight: 600; color: var(--text); }
+.shad-dialog-description { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.shad-alert-content { width: min(420px, calc(100vw - 32px)); }
+
+/* Buttons */
+.shad-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  font-size: 13px; font-weight: 500; font-family: inherit; cursor: pointer;
+  padding: 8px 14px; transition: background 150ms ease, color 150ms ease,
+    border-color 150ms ease, opacity 150ms ease;
+}
+.shad-btn:disabled { opacity: 0.5; cursor: default; pointer-events: none; }
+.shad-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shad-btn-default { background: var(--accent); color: var(--on-accent); }
+.shad-btn-default:hover { background: var(--accent-hover, var(--accent)); }
+.shad-btn-destructive { background: var(--danger); color: #fff; }
+.shad-btn-destructive:hover { filter: brightness(1.1); }
+.shad-btn-outline { background: transparent; color: var(--text); border-color: var(--border); }
+.shad-btn-outline:hover { background: var(--surface2); }
+.shad-btn-secondary { background: var(--surface2); color: var(--text); }
+.shad-btn-secondary:hover { background: var(--border); }
+.shad-btn-ghost { background: transparent; color: var(--text); }
+.shad-btn-ghost:hover { background: var(--surface2); }
+.shad-btn-link { background: transparent; color: var(--accent); text-decoration: underline; }
+.shad-size-sm { padding: 5px 10px; font-size: 12px; }
+.shad-size-lg { padding: 12px 20px; font-size: 14px; }
+.shad-size-icon { padding: 8px; width: 34px; height: 34px; }
+
+/* Dropdown / Context menus */
+.shad-menu-content {
+  z-index: 110; min-width: 160px; padding: 4px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  animation: shad-menu-in 120ms ease-out both;
+}
+@keyframes shad-menu-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.shad-menu-item {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 8px 10px; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); font-size: 13px; font-family: inherit;
+  text-align: left; cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+.shad-menu-item:hover, .shad-menu-item[data-highlighted] { background: var(--surface2); }
+.shad-menu-item[data-disabled] { color: var(--faint); pointer-events: none; }
+.shad-menu-separator { height: 1px; background: var(--border); margin: 4px 0; }
+
+/* Switch */
+.shad-switch {
+  position: relative; display: inline-flex; align-items: center; flex-shrink: 0;
+  width: 36px; height: 20px; border-radius: 999px; cursor: pointer;
+  background: var(--surface2); border: 1px solid var(--border);
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.shad-switch:hover { background: var(--border); }
+.shad-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shad-switch[data-state='checked'] { background: var(--accent); border-color: var(--accent); }
+.shad-switch-thumb {
+  display: block; width: 14px; height: 14px; border-radius: 999px;
+  background: var(--muted); transition: transform 150ms ease, background 150ms ease;
+  transform: translateX(3px);
+}
+.shad-switch[data-state='checked'] .shad-switch-thumb {
+  background: var(--on-accent, #fff); transform: translateX(17px);
+}
+
+/* Tabs */
+.shad-tabs-list { display: flex; gap: 2px; border-bottom: 1px solid var(--border); }
+.shad-tabs-trigger {
+  padding: 8px 12px; border: none; background: transparent; color: var(--muted);
+  font-size: 13px; font-family: inherit; cursor: pointer; border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  transition: background 150ms ease, color 150ms ease;
+}
+.shad-tabs-trigger:hover { background: var(--surface2); color: var(--text); }
+.shad-tabs-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.shad-tabs-trigger[data-state='active'] { color: var(--accent); border-bottom: 2px solid var(--accent); }
+.shad-tabs-content { padding-top: 12px; }
+
+/* Card */
+.shad-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 16px;
+}
+.shad-card-header { margin-bottom: 8px; }
+.shad-card-title { font-size: 13px; font-weight: 600; color: var(--muted); }
+.shad-card-description { font-size: 12px; color: var(--faint); }
+.shad-card-content { font-size: 14px; }
+
+/* Tooltip */
+.shad-tooltip-content {
+  z-index: 120; padding: 5px 9px; font-size: 12px;
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: shad-menu-in 120ms ease-out both;
+}
+
+/* Input / Separator */
+.shad-input {
+  width: 100%; padding: 8px 10px; font-size: 13px; font-family: inherit;
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+.shad-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.shad-separator { background: var(--border); }
+.shad-separator[data-orientation='horizontal'] { height: 1px; width: 100%; }
+.shad-separator[data-orientation='vertical'] { width: 1px; height: 100%; }
