@@ -542,3 +542,81 @@ body {
 }
 .cq-preset-row input:focus { outline: none; border-color: var(--accent); }
 .cq-preset-row .secondary-btn { align-self: flex-start; }
+
+/* ── Round 3: Agent Activity block ────────────────────────────────────── */
+.agent-activity {
+  margin: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface2);
+  overflow: hidden;
+  animation: status-line-in 240ms ease-out both;
+}
+.agent-activity-live { border-color: rgba(110, 121, 244, 0.35); }
+.activity-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.activity-toggle:hover { color: var(--text); }
+.activity-chevron { margin-left: auto; color: var(--faint); }
+.activity-live-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+@keyframes activity-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.activity-list {
+  padding: 4px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  min-height: 24px;
+  animation: status-line-in 200ms ease-out both;
+}
+.activity-row-nested { padding-left: 20px; color: var(--muted); }
+.activity-connector { color: var(--faint); font-size: 11px; }
+.activity-row-pending .activity-text { color: var(--faint); }
+.activity-row-failed .activity-text { color: var(--danger); }
+.activity-mark { width: 14px; display: inline-flex; justify-content: center; flex: none; }
+.activity-mark-done { color: var(--success); font-size: 11px; }
+.activity-mark-failed { color: var(--danger); font-size: 11px; }
+.activity-mark-running,
+.activity-mark-pending {
+  width: 7px; height: 7px; border-radius: 50%;
+}
+.activity-mark-running {
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+.activity-mark-pending { border: 1px solid var(--faint); }
+.activity-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-duration {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  margin-left: auto;
+  flex: none;
+}
+.activity-error { color: var(--danger); font-size: 11.5px; }

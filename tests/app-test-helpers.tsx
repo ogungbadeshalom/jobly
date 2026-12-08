@@ -25,6 +25,9 @@ const baseApi: Api = {
   onApplyReview: () => () => {},
   onDelta: () => () => {},
   onChatStatus: () => () => {},
+  // Round 3: agent activity
+  getAgentActivitySnapshot: () => Promise.resolve([]),
+  onAgentActivity: () => () => {},
   getApplyQueue: () => Promise.resolve([]),
   approveJob: () => Promise.resolve({ ok: true }),
   startApply: () => Promise.resolve({ ok: true, started: false }),
