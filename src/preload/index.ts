@@ -83,6 +83,14 @@ const api = {
   getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
   resetSettings: () => ipcRenderer.invoke('settings:resetAll'),
   checkApplyGate: () => ipcRenderer.invoke('apply:gate'),
+  // Round 3: agent activity — subscribe returns the current snapshot, then
+  // 'agent-activity:event' streams sanitized events in real time.
+  getAgentActivitySnapshot: () => ipcRenderer.invoke('agent-activity:subscribe'),
+  onAgentActivity: (cb: (event: unknown) => void) => {
+    const listener = (_e: unknown, event: unknown) => cb(event);
+    ipcRenderer.on('agent-activity:event', listener);
+    return () => ipcRenderer.removeListener('agent-activity:event', listener);
+  },
   // Open an ATS link in the user's default browser (Chrome) via the OS shell
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url)
 };

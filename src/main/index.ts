@@ -16,6 +16,11 @@ import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLi
 import { detectJobIntent } from './intent-router';
 import { applyStatusFor } from './apply-status';
 import { installMainWindowNavGuards } from './window-guards';
+import {
+  AgentActivityTracker,
+  humanizeOperation,
+  type ActivityEvent
+} from './agent-activity';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
@@ -31,6 +36,40 @@ let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
 let lastSearchKeywords: string[] | null = null;
+
+/**
+ * Round 3: real-time agent activity. The tracker owns dedupe/pairing/
+ * sanitize; the shell only routes sanitized events to windows. Sanitization
+ * happens HERE in the main process (tracker), never in the renderer.
+ */
+const activityTracker = new AgentActivityTracker();
+activityTracker.onEmit = broadcastActivity;
+
+/** Route one sanitized activity event to every live window. */
+function broadcastActivity(e: ActivityEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('agent-activity:event', e);
+  }
+}
+
+/**
+ * Emit a pipeline activity event: fills in the timestamp + human-readable
+ * wording at the emitter (main process), then hands it to the tracker.
+ */
+function emitActivity(event: {
+  executionId: string;
+  type: ActivityEvent['type'];
+  operation: string;
+  detail?: string;
+  parentExecutionId?: string;
+}): void {
+  activityTracker.emit({
+    ...event,
+    timestamp: Date.now(),
+    humanReadable: humanizeOperation(event.operation),
+    status: 'running'
+  });
+}
 
 /** The locally parsed resume feeds both slice #3 IPC and slice #4 ranking. */
 function getParsedResumeLite(): ParsedResumeLite | null {
@@ -176,6 +215,14 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('chat:status', text);
       }
+    },
+    onActivity: (event) => {
+      activityTracker.emit({
+        ...event,
+        timestamp: Date.now(),
+        humanReadable: humanizeOperation(event.operation),
+        status: 'running'
+      });
     }
   });
   // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
@@ -295,10 +342,12 @@ function registerIpc(): void {
         const study = resumeStudyNarration(parsedResume);
         if (study) onStatus(study);
       }
+      const executionId = `search-${conversationId}-${Date.now()}`;
       const keywords = deriveSearchKeywords(input, parsedResume);
       lastSearchKeywords = keywords;
       const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
       onStatus('Searching job feeds…');
+      emitActivity({ executionId, type: 'started', operation: 'searchJobFeeds' });
       await delay(250);
       // The jobpond:search handler was registered on ipcMain; call the shared
       // searchJobPond helper directly. Errors must not look like zero results:
@@ -308,6 +357,12 @@ function registerIpc(): void {
       }));
       if ('error' in (r as { error?: string })) {
         lastJobs = null;
+        emitActivity({
+          executionId,
+          type: 'failed',
+          operation: 'searchJobFeeds',
+          detail: String((r as { error?: string }).error ?? 'search failed')
+        });
         if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
         return r as { error: string };
       }
@@ -319,8 +374,15 @@ function registerIpc(): void {
       }
       if (Array.isArray(jobs) && jobs.length > 0) {
         onStatus(`Found ${jobs.length} matching roles`);
+        emitActivity({
+          executionId,
+          type: 'tool_completed',
+          operation: 'searchJobFeeds',
+          detail: `${jobs.length} matching roles`
+        });
         await delay(300);
         onStatus(`Scoring ${jobs.length} jobs against your resume…`);
+        emitActivity({ executionId, type: 'tool_call', operation: 'scoreJobs' });
         await delay(300);
         const best = jobs.find((j) => j.fit && typeof j.fit.score === 'number');
         if (best) {
@@ -328,6 +390,7 @@ function registerIpc(): void {
           await delay(250);
         }
       }
+      emitActivity({ executionId, type: 'tool_completed', operation: 'scoreJobs' });
       lastJobs = r as { jobs: unknown[] };
       if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
       return r as { jobs: unknown[] };
@@ -491,6 +554,12 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:answers', () => learned!.list());
+
+  // ── Round 3: agent activity ─────────────────────────────────────────────
+  // Subscribe: the invoke reply IS the current snapshot (reconnect support);
+  // further events stream over 'agent-activity:event'. The renderer only ever
+  // receives sanitized, human-readable events — no raw args, no paths.
+  ipcMain.handle('agent-activity:subscribe', () => activityTracker.snapshot());
 
   // ── v2: Settings page + onboarding ───────────────────────────────────
   const gateOrBlock = (): { ok: false; blocked: string[] } | null => {
