@@ -65,18 +65,29 @@ export async function streamChat(
   const gateway = resolveLlmGatewayUrl();
   const directDev = isDirectDevMode();
   const apiKey = directDev ? getApiKey() : undefined;
-  const res = await fetchImpl(`${gateway}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
-    },
-    body: JSON.stringify({
-      model: LLM_MODEL,
-      messages,
-      stream: true
-    })
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(`${gateway}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
+      },
+      body: JSON.stringify({
+        model: LLM_MODEL,
+        messages,
+        stream: true
+      })
+    });
+  } catch (err) {
+    // Node fetch surfaces DNS/socket failures as bare "TypeError: fetch failed"
+    // with the real cause hidden inside error.cause. Re-brand it so chat.ts's
+    // graceful-gateway narration can match and the user never sees a raw
+    // "fetch failed" dump (fix 6).
+    const cause = (err as { cause?: unknown })?.cause;
+    const detail = cause instanceof Error ? ` (${cause.message})` : '';
+    throw new Error(`AI gateway unreachable — network request failed${detail}`);
+  }
 
   if (!res.ok) {
     if (res.status === 429) {

@@ -18,8 +18,8 @@
   --faint: #6b7076;
   --accent: #6e79f4;
   --accent-soft: rgba(110, 121, 244, 0.14);
-  --accent-hover: var(--accent-hover);
-  --overlay: var(--overlay);
+  --accent-hover: #6e79f4;
+  --overlay: rgba(8, 9, 10, 0.55);
   --success: #4cb782;
   --warning: #d8a03d;
   --danger: #e5484d;
@@ -404,6 +404,14 @@ body {
   position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 200;
 }
+/* Fix 2: blur behind modals. The dark palette keeps the overlay mostly
+   opaque, so also blur whatever shows through; Electron (Chromium) renders
+   backdrop-filter natively — verified with an on-screen probe. */
+.blur-overlay {
+  background: color-mix(in srgb, var(--overlay) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
 .modal {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); overflow: hidden;
@@ -417,8 +425,13 @@ body {
 .settings-head h2 { font-size: 18px; font-weight: 600; }
 .icon-btn {
   background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer;
+  /* Fix 3: icon hover animations — smooth color + lift on hover. */
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm);
+  transition: color 150ms ease-out, background-color 150ms ease-out, transform 150ms ease-out;
 }
-.icon-btn:hover { color: var(--text); }
+.icon-btn:hover { color: var(--text); background: var(--surface2); transform: scale(1.08); }
+.icon-btn:active { transform: scale(0.94); }
 .settings-body { display: flex; min-height: 0; flex: 1; }
 .tab-list {
   display: flex; flex-direction: column; gap: 2px; padding: 14px 0;
@@ -496,8 +509,8 @@ body {
 
 /* ── UI round 2 #2: backdrop blur behind modals ───────────────────────── */
 .modal-overlay {
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
 }
 
 /* ── UI round 2 #3: conversation context menu ─────────────────────────── */
@@ -514,23 +527,71 @@ body {
   background: none; border: none; color: var(--danger);
   padding: 7px 10px; font-size: 13px; font-family: inherit;
   cursor: pointer; border-radius: var(--radius-sm); text-align: left;
+  transition: background-color 150ms ease-out, transform 150ms ease-out;
 }
-.ctx-item:hover { background: rgba(229, 72, 77, 0.12); }
+.ctx-item:hover { background: rgba(229, 72, 77, 0.12); transform: translateX(2px); }
 
-/* ── UI round 2 #4: analytics view ────────────────────────────────────── */
-.analytics-modal { width: 480px; max-width: 92vw; }
-.analytics-body { padding: 18px 22px; }
-.analytics-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+/* ── UI round 2 #4: analytics view → fix 1: full dashboard ───────────── */
+.analytics-modal { width: 560px; max-width: 92vw; }
+.analytics-body { padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.analytics-metrics {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
 }
 .analytics-tile {
   background: var(--surface2); border: 1px solid var(--border);
   border-radius: var(--radius-md); padding: 14px 10px; text-align: center;
 }
+.analytics-tile-accent { border-color: var(--accent); background: var(--accent-soft); }
 .analytics-num {
   font-size: 22px; font-weight: 600; color: var(--text); font-family: var(--font-mono);
 }
 .analytics-label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.analytics-section-title {
+  font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.05em; margin-bottom: 8px;
+}
+.analytics-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.analytics-row-label { width: 110px; font-size: 12px; color: var(--muted); }
+.analytics-row-bar {
+  flex: 1; height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden;
+}
+.analytics-row-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.analytics-row-fill.state-failed { background: var(--danger); }
+.analytics-row-fill.state-submitted { background: var(--success); }
+.analytics-row-fill.state-awaiting-review { background: var(--warning); }
+.analytics-row-num { width: 28px; text-align: right; font-size: 12px; font-family: var(--font-mono); }
+.analytics-activity { display: flex; align-items: flex-end; gap: 4px; height: 64px; }
+.analytics-day { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.analytics-day-bar {
+  width: 100%; max-width: 18px; background: var(--accent); border-radius: 3px 3px 0 0;
+  min-height: 3px; opacity: 0.85;
+}
+.analytics-day-label { font-size: 9px; color: var(--faint); }
+.analytics-sessions-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.analytics-session-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.analytics-session-title { flex: 1; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analytics-session-company { font-size: 12px; color: var(--muted); }
+.analytics-session-state {
+  font-size: 11px; font-family: var(--font-mono); padding: 2px 8px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+}
+.analytics-session-state.state-submitted { color: var(--success); border-color: var(--success); }
+.analytics-session-state.state-failed { color: var(--danger); border-color: var(--danger); }
+.analytics-session-state.state-awaiting-review { color: var(--warning); border-color: var(--warning); }
+.analytics-session-state.state-queued { color: var(--accent); border-color: var(--accent); }
+
+/* ── Fix 4: theme switch top bar ──────────────────────────────────────── */
+.chat-topbar {
+  display: flex; align-items: center; justify-content: flex-end;
+  padding: 8px 14px 0; min-height: 34px;
+}
+.chat-topbar-spacer { flex: 1; }
+.theme-switch-label { display: inline-flex; align-items: center; gap: 8px; }
+.theme-icon { color: var(--faint); transition: color 150ms ease-out; }
+.theme-icon.active { color: var(--accent); }
 
 /* ── UI round 2 #1: settings tab icons + C.Q preset rows ──────────────── */
 .tab-btn { display: flex; align-items: center; gap: 8px; }

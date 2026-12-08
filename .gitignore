@@ -6,3 +6,4 @@ dist/
 .env
 resources/jobly.env
 scratch/
+.electron-driver/

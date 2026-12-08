@@ -11,6 +11,17 @@ import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel'
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
+import { Switch } from './components/ui/switch';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction
+} from './components/ui/alert-dialog';
 
 declare global {
   interface Window {
@@ -103,13 +114,14 @@ export default function App(): React.ReactElement {
     if (persist) void window.jobly.setPreference('theme', next);
   };
 
-  // UI round 2 #3: right-click on a chat → confirm → delete chat + messages.
+  // UI round 2 #3 → fix 5: right-click on a chat → shadcn AlertDialog confirm →
+  // delete chat + messages (replaces window.confirm, which rendered as an
+  // ugly default dialog in Electron).
+  const [pendingDelete, setPendingDelete] = useState<{ id: number; title: string } | null>(null);
   const deleteConversation = async (id: number) => {
-    if (!window.confirm('Delete this chat? Its messages will be removed. This cannot be undone.')) {
-      return;
-    }
     await window.jobly.deleteConversation(id);
     setContextMenu(null);
+    setPendingDelete(null);
     if (activeId === id) {
       // A deleted active chat clears the message pane (nothing to fall back to).
       setActiveId(null);
@@ -339,12 +351,33 @@ export default function App(): React.ReactElement {
     }
   };
 
-  const analytics = {
-    submitted: applyQueue.filter((r) => r.state === 'submitted').length,
-    failed: applyQueue.filter((r) => r.state === 'failed').length,
-    queued: applyQueue.filter((r) => r.state === 'queued').length,
-    awaitingReview: applyQueue.filter((r) => r.state === 'awaiting-review').length
-  };
+  // Fix 1: real analytics dashboard — derived from the live apply queue.
+  const analytics = (() => {
+    const count = (state: string) => applyQueue.filter((r) => r.state === state).length;
+    const submitted = count('submitted');
+    const failed = count('failed');
+    const queued = count('queued');
+    const awaitingReview = count('awaiting-review');
+    const finished = submitted + failed;
+    const successRate = finished === 0 ? null : Math.round((submitted / finished) * 100);
+    // 14-day activity buckets (applications touched per day).
+    const days: Array<{ label: string; count: number; iso: string }> = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 864e5);
+      const iso = d.toISOString().slice(0, 10);
+      days.push({
+        label: d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2),
+        iso,
+        count: applyQueue.filter((r) => (r.updated_at || r.created_at || '').slice(0, 10) === iso)
+          .length
+      });
+    }
+    const maxDay = Math.max(1, ...days.map((d) => d.count));
+    const sessions = [...applyQueue]
+      .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+      .slice(0, 6);
+    return { submitted, failed, queued, awaitingReview, successRate, days, maxDay, sessions };
+  })();
 
   return (
     <div className="app">
@@ -373,24 +406,25 @@ export default function App(): React.ReactElement {
             </button>
           ))}
         </div>
-        <button
-          className="sidebar-btn"
-          onClick={() => applyTheme(theme === 'dark' ? 'light' : 'dark', true)}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        >
-          {theme === 'dark' ? (
-            <Sun size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          ) : (
-            <Moon size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          )}
-          {theme === 'dark' ? 'Light mode' : 'Dark mode'}
-        </button>
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
           <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
           Settings
         </button>
       </aside>
       <main className="chat">
+        {/* Fix 4: light/dark mode as a Switch at the TOP RIGHT of the app. */}
+        <div className="chat-topbar">
+          <span className="chat-topbar-spacer" aria-hidden="true" />
+          <label className="theme-switch-label">
+            <Sun size={14} aria-hidden="true" className={theme === 'light' ? 'theme-icon active' : 'theme-icon'} />
+            <Switch
+              checked={theme === 'light'}
+              onCheckedChange={(checked: boolean) => applyTheme(checked ? 'light' : 'dark', true)}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            />
+            <Moon size={14} aria-hidden="true" className={theme === 'dark' ? 'theme-icon active' : 'theme-icon'} />
+          </label>
+        </div>
         {gateBlocked && (
           <div className="gate-banner" role="alert">
             <span>
@@ -486,7 +520,10 @@ export default function App(): React.ReactElement {
               className="ctx-item"
               role="menuitem"
               aria-label={`Delete chat: ${contextMenu.title}`}
-              onClick={() => void deleteConversation(contextMenu.id)}
+              onClick={() => {
+                setPendingDelete({ id: contextMenu.id, title: contextMenu.title });
+                setContextMenu(null);
+              }}
             >
               <Trash2 size={14} aria-hidden="true" />
               Delete chat
@@ -494,6 +531,29 @@ export default function App(): React.ReactElement {
           </div>
         </div>
       )}
+      {/* Fix 5: delete-chat confirmation as a shadcn AlertDialog. */}
+      <AlertDialog open={pendingDelete !== null}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete chat?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete
+                ? `"${pendingDelete.title}" and all of its messages will be permanently removed. This cannot be undone.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setPendingDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingDelete) void deleteConversation(pendingDelete.id);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {analyticsOpen && (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Analytics">
           <div className="modal analytics-modal">
@@ -504,23 +564,86 @@ export default function App(): React.ReactElement {
               </button>
             </div>
             <div className="analytics-body">
-              <div className="analytics-grid">
-                <div className="analytics-tile">
+              {/* Fix 1: detailed dashboard — metric cards, status breakdown, 14-day activity, sessions. */}
+              <div className="analytics-metrics">
+                <div className="analytics-tile" data-testid="analytics-card-submitted">
                   <div className="analytics-num">{analytics.submitted}</div>
                   <div className="analytics-label">Submitted</div>
                 </div>
-                <div className="analytics-tile">
-                  <div className="analytics-num">{analytics.awaitingReview}</div>
-                  <div className="analytics-label">Awaiting review</div>
-                </div>
-                <div className="analytics-tile">
+                <div className="analytics-tile" data-testid="analytics-card-queued">
                   <div className="analytics-num">{analytics.queued}</div>
                   <div className="analytics-label">Queued</div>
                 </div>
-                <div className="analytics-tile">
+                <div className="analytics-tile" data-testid="analytics-card-awaiting-review">
+                  <div className="analytics-num">{analytics.awaitingReview}</div>
+                  <div className="analytics-label">Awaiting review</div>
+                </div>
+                <div className="analytics-tile" data-testid="analytics-card-failed">
                   <div className="analytics-num">{analytics.failed}</div>
                   <div className="analytics-label">Failed</div>
                 </div>
+                <div className="analytics-tile analytics-tile-accent" data-testid="analytics-success-rate">
+                  <div className="analytics-num">
+                    {analytics.successRate === null ? '—' : `${analytics.successRate}%`}
+                  </div>
+                  <div className="analytics-label">Success rate</div>
+                </div>
+              </div>
+
+              <div className="analytics-section" data-testid="analytics-breakdown">
+                <h3 className="analytics-section-title">Status breakdown</h3>
+                {(['submitted', 'queued', 'awaiting-review', 'failed'] as const).map((state) => {
+                  const total = Math.max(1, applyQueue.length);
+                  const n = applyQueue.filter((r) => r.state === state).length;
+                  return (
+                    <div className="analytics-row" key={state}>
+                      <span className="analytics-row-label">{state}</span>
+                      <span className="analytics-row-bar">
+                        <span
+                          className={`analytics-row-fill state-${state}`}
+                          style={{ width: `${Math.round((n / total) * 100)}%` }}
+                        />
+                      </span>
+                      <span className="analytics-row-num">{n}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="analytics-section" data-testid="analytics-activity-14d">
+                <h3 className="analytics-section-title">Last 14 days</h3>
+                <div className="analytics-activity">
+                  {analytics.days.map((d) => (
+                    <div
+                      key={d.iso}
+                      className="analytics-day"
+                      title={`${d.iso}: ${d.count} application${d.count === 1 ? '' : 's'}`}
+                    >
+                      <div
+                        className="analytics-day-bar"
+                        style={{ height: `${Math.max(3, Math.round((d.count / analytics.maxDay) * 44))}px` }}
+                      />
+                      <span className="analytics-day-label">{d.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="analytics-section" data-testid="analytics-sessions">
+                <h3 className="analytics-section-title">Recent applications</h3>
+                {analytics.sessions.length === 0 ? (
+                  <p className="hint">No applications yet — approve a job and I'll start applying.</p>
+                ) : (
+                  <ul className="analytics-sessions-list">
+                    {analytics.sessions.map((s) => (
+                      <li className="analytics-session-row" key={s.id}>
+                        <span className="analytics-session-title">{s.title || 'Untitled role'}</span>
+                        <span className="analytics-session-company">{s.company}</span>
+                        <span className={`analytics-session-state state-${s.state}`}>{s.state}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               <p className="hint">Counts come from your apply queue — cleared when you reset all data.</p>
             </div>

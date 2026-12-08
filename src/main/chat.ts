@@ -139,7 +139,9 @@ export async function handleChatSend(
     // v0.3.1 gateway model: gateway-unreachable / busy never surfaces as a
     // raw IPC error dump — it degrades gracefully into friendly narration
     // (same pattern as the "⚠️ Job feed unreachable" mock-feed warning).
-    if (/gateway|LLM gateway|429|busy/i.test(message)) {
+    // "unreachable" is included because llm.ts brands network failures
+    // "AI gateway unreachable — network request failed" (fix 6).
+    if (/gateway|429|busy|unreachable/i.test(message)) {
       const busy = /429|busy/i.test(message);
       const narration = busy
         ? 'AI is busy right now (the gateway is rate-limiting requests) — try again in a moment.'
