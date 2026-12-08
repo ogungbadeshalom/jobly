@@ -106,11 +106,11 @@ describe('settings modal blur', () => {
     fireEvent.click(screen.getAllByText('Settings')[0]);
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy());
     // jsdom doesn't compute backdrop-filter — assert the CSS rule instead.
+    // UI fixes round 2: Settings is a shadcn Dialog — blur lives on .shad-overlay.
     const css = readFileSync(join(__dirname, '..', 'src', 'renderer', 'styles.css'), 'utf8');
-    expect(css).toMatch(/\.modal-overlay\s*\{[^}]*backdrop-filter:\s*blur/);
-    // Fix 5 sanity: Settings still renders inside a .modal-overlay (which now
-    // carries the blur rule asserted above).
-    const overlay = screen.getByRole('dialog', { name: 'Settings' }).closest('.modal-overlay');
+    expect(css).toMatch(/\.shad-overlay\s*\{[^}]*backdrop-filter:\s*blur/);
+    // Sanity: the Dialog's blurred overlay is mounted alongside the content.
+    const overlay = document.querySelector('.shad-overlay');
     expect(overlay).toBeTruthy();
   });
 });

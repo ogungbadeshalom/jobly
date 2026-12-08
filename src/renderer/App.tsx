@@ -12,6 +12,7 @@ import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
+import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -286,7 +287,23 @@ export default function App(): React.ReactElement {
       unsubActivity = window.jobly.onAgentActivity((event) => {
         const e = event as ActivityEventView;
         if (!e || typeof e.executionId !== 'string') return;
-        setActivityEvents((prev) => [...prev, e]);
+        setActivityEvents((prev) => {
+          // Fix 4: the main-process tracker pairs tool_call→completed/failed by
+          // mutating the row and re-emitting it. Upsert on
+          // executionId+operation+timestamp so the rebroadcast REPLACES the
+          // running row — appending left the original row stuck "running"
+          // forever (orphaned animated dot after every turn).
+          const idx = prev.findIndex(
+            (p) =>
+              p.executionId === e.executionId &&
+              p.operation === e.operation &&
+              p.timestamp === e.timestamp
+          );
+          if (idx === -1) return [...prev, e];
+          const next = prev.slice();
+          next[idx] = e;
+          return next;
+        });
       });
     });
     return () => {
@@ -554,16 +571,13 @@ export default function App(): React.ReactElement {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {analyticsOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Analytics">
-          <div className="modal analytics-modal">
-            <div className="settings-head">
-              <h2>Analytics</h2>
-              <button className="icon-btn" aria-label="Close analytics" onClick={() => setAnalyticsOpen(false)}>
-                <X size={15} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="analytics-body">
+      {/* UI fixes round 2 #2: shadcn Dialog — outside click + Esc both close. */}
+      <Dialog open={analyticsOpen} onOpenChange={setAnalyticsOpen}>
+        <DialogContent className="analytics-modal" aria-label="Analytics">
+          <div className="settings-head">
+            <DialogTitle>Analytics</DialogTitle>
+          </div>
+          <div className="analytics-body">
               {/* Fix 1: detailed dashboard — metric cards, status breakdown, 14-day activity, sessions. */}
               <div className="analytics-metrics">
                 <div className="analytics-tile" data-testid="analytics-card-submitted">
@@ -645,11 +659,10 @@ export default function App(): React.ReactElement {
                   </ul>
                 )}
               </div>
-              <p className="hint">Counts come from your apply queue — cleared when you reset all data.</p>
-            </div>
+          <p className="hint">Counts come from your apply queue — cleared when you reset all data.</p>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
       <SettingsModal
         open={settingsOpen}
         initialTab={settingsTab}

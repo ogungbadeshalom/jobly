@@ -9,6 +9,7 @@ import { default as CreditCard } from 'lucide-react/dist/esm/icons/credit-card';
 import { default as Palette } from 'lucide-react/dist/esm/icons/palette';
 import { default as SlidersHorizontal } from 'lucide-react/dist/esm/icons/sliders-horizontal';
 import { CQ_PRESETS } from './cq-presets';
+import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
 
 /**
  * Settings modal (v2 item 1) — 8 tabs, Linear-clean dark (existing tokens).
@@ -136,13 +137,11 @@ export default function SettingsModal(props: {
   };
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Settings">
-      <div className="modal settings-modal">
+    /* UI fixes round 2 #2: shadcn Dialog — outside click + Esc both close. */
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="settings-modal" aria-label="Settings">
         <div className="settings-head">
-          <h2>Settings</h2>
-          <button className="icon-btn" aria-label="Close settings" onClick={onClose}>
-            ✕
-          </button>
+          <DialogTitle>Settings</DialogTitle>
         </div>
         <div className="settings-body">
           <div className="tab-list" role="tablist" aria-label="Settings sections">
@@ -377,8 +376,8 @@ export default function SettingsModal(props: {
             )}
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

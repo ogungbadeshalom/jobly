@@ -265,7 +265,9 @@ body {
 }
 .apply-collapse:hover { color: var(--text); border-color: var(--muted); }
 .apply-expand {
-  position: fixed; right: 20px; bottom: 20px; z-index: 50;
+  /* UI fixes round 2 #3: sit fully above the composer (60px textarea + 2×14px
+     padding + border = ~90px) so the Send button is never obstructed. */
+  position: fixed; right: 20px; bottom: 104px; z-index: 50;
   background: var(--surface); color: var(--text); border: 1px solid var(--border);
   border-radius: var(--radius-sm); padding: 8px 14px; font-size: 12px; font-weight: 600;
   cursor: pointer; font-family: inherit; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
@@ -417,7 +419,7 @@ body {
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); overflow: hidden;
 }
 /* Fixed height keeps the modal from resizing when switching tabs; tabs scroll internally (.tab-panel). */
-.settings-modal { width: 720px; height: 620px; max-width: 92vw; max-height: 85vh; display: flex; flex-direction: column; }
+.settings-modal { width: 720px; height: 620px; max-width: 92vw; max-height: 85vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .settings-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 18px 22px 12px; border-bottom: 1px solid var(--border);
@@ -532,8 +534,13 @@ body {
 .ctx-item:hover { background: rgba(229, 72, 77, 0.12); transform: translateX(2px); }
 
 /* ── UI round 2 #4: analytics view → fix 1: full dashboard ───────────── */
-.analytics-modal { width: 560px; max-width: 92vw; }
-.analytics-body { padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+/* UI fixes round 2 #1: cap the modal height (X stays reachable) and favor
+   width; the body scrolls while the head stays pinned. */
+.analytics-modal {
+  width: 640px; max-width: 92vw; max-height: 80vh;
+  display: flex; flex-direction: column; padding: 0; overflow: hidden;
+}
+.analytics-body { padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1; }
 .analytics-metrics {
   display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
 }
@@ -714,7 +721,9 @@ body {
 
 .shad-overlay {
   position: fixed; inset: 0; z-index: 90;
-  background: var(--overlay, rgba(0, 0, 0, 0.6));
+  background: color-mix(in srgb, var(--overlay, rgba(0, 0, 0, 0.6)) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
 }
 .shad-dialog-content {
   position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
