@@ -59,10 +59,27 @@ export default function AgentActivity({
   const [expanded, setExpanded] = useState(autoFollow);
 
   // Trim from the front: latest activity stays, memory/DOM stay bounded.
-  const visible = useMemo(
-    () => (events.length > MAX_ROWS ? events.slice(events.length - MAX_ROWS) : events),
-    [events]
-  );
+  // Fix 4: the main-process tracker pairs tool_call→completed/failed by
+  // mutating the row in place and re-emitting it. Collapse rows sharing
+  // executionId+operation+timestamp (keep the LAST) so the rebroadcast
+  // replaces the running row — otherwise the original row stays "running"
+  // forever (orphaned animated dot after the reply arrives).
+  const visible = useMemo(() => {
+    const byKey = new Map<string, ActivityEventView>();
+    const out: ActivityEventView[] = [];
+    const source = events.length > MAX_ROWS ? events.slice(events.length - MAX_ROWS) : events;
+    for (const e of source) {
+      const key = `${e.executionId}|${e.operation}|${e.timestamp}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, e);
+        out.push(e);
+      } else {
+        const orig = byKey.get(key)!;
+        Object.assign(orig, e); // mutate in place: keeps order, updates status
+      }
+    }
+    return out;
+  }, [events]);
 
   if (events.length === 0) return null;
   const anyRunning = events.some((e) => e.status === 'running');

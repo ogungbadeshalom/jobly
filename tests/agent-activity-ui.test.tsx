@@ -23,6 +23,24 @@ describe('AgentActivity', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('fix 4: a completion/failed rebroadcast REPLACES its running row — no orphaned spinner', () => {
+    // Main-process tracker mutates the paired row in place and re-emits it;
+    // the renderer must upsert (same executionId+operation+timestamp) instead
+    // of appending, or the original running row keeps its animated dot forever.
+    render(
+      <AgentActivity
+        events={[
+          ev({ type: 'tool_call', status: 'running' }),
+          ev({ type: 'tool_failed', status: 'failed', timestamp: 1000, durationMs: 10_700, detail: 'gateway unreachable' })
+        ]}
+      />
+    );
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].getAttribute('aria-label')).toMatch(/failed/);
+    expect(screen.queryByLabelText(/running/)).toBeNull();
+  });
+
   it('renders a collapsible block titled Agent Activity', () => {
     render(<AgentActivity events={[ev({})]} />);
     expect(screen.getByText('Agent Activity')).toBeTruthy();

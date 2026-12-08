@@ -63,17 +63,18 @@ describe('settings tab icons', () => {
 describe('settings backdrop blur', () => {
   const css = () => readFileSync(join(__dirname, '..', 'src', 'renderer', 'styles.css'), 'utf8');
 
-  it('modal-overlay applies a backdrop blur so the app behind it is blurred', () => {
+  it('the dialog overlay applies a backdrop blur so the app behind it is blurred', () => {
     const cssText = css();
-    expect(cssText).toMatch(/\.modal-overlay[^}]*backdrop-filter:\s*blur\(/);
+    // UI fixes round 2: Settings is a shadcn Dialog — blur lives on .shad-overlay.
+    expect(cssText).toMatch(/\.shad-overlay[^}]*backdrop-filter:\s*blur\(/);
   });
 
   it('overlay only renders while Settings is open (blur removed cleanly on close)', () => {
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
     const { rerender } = render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
-    expect(document.querySelector('.modal-overlay')).not.toBeNull();
+    expect(document.querySelector('.shad-overlay')).not.toBeNull();
     rerender(React.createElement(SettingsModal, { open: false, onClose: () => {} }));
-    expect(document.querySelector('.modal-overlay')).toBeNull();
+    expect(document.querySelector('.shad-overlay')).toBeNull();
   });
 });
 
