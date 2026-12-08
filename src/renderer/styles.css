@@ -122,13 +122,28 @@ body {
   background: transparent; border: 1px dashed var(--border);
 }
 .msg.user { justify-content: flex-end; }
-.msg.assistant { justify-content: flex-start; }
+.msg.assistant { justify-content: flex-start; flex-direction: column; align-items: flex-start; }
 .bubble {
   max-width: 75%; padding: 10px 14px; border-radius: var(--radius-md);
   white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.5;
 }
 .msg.user .bubble { background: var(--accent); color: #fff; }
-.msg.assistant .bubble { background: var(--surface2); border: 1px solid var(--border); }
+/* Chat layout redesign: assistant replies are plain text on the chat surface —
+   no background, no border, no bubble. Comfortable spacing under the bubble. */
+.assistant-text {
+  max-width: 85%; padding: 2px 4px; margin-top: 2px;
+  white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.55;
+  color: var(--text); background: transparent;
+}
+.assistant-actions { display: flex; align-items: center; gap: 2px; margin-top: 6px; margin-bottom: 8px; }
+.assistant-actions button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--muted); cursor: pointer;
+}
+.assistant-actions button:hover { color: var(--text); background: var(--surface2); }
+.assistant-actions-copied { color: var(--muted); font-size: 11px; margin-left: 4px; }
 
 /* v2 QA defect 2: inline status lines (chat transcript) fade/slide in */
 .msg.status-line .bubble {
