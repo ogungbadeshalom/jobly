@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
 import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
+import { default as SearchIcon } from 'lucide-react/dist/esm/icons/search';
+import { default as PlusIcon } from 'lucide-react/dist/esm/icons/plus';
+import { default as PencilIcon } from 'lucide-react/dist/esm/icons/pencil';
+import { default as PanelLeftClose } from 'lucide-react/dist/esm/icons/panel-left-close';
+import { default as PanelLeftOpen } from 'lucide-react/dist/esm/icons/panel-left-open';
 import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
 import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
 import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
@@ -11,6 +16,9 @@ import { default as ThumbsDown } from 'lucide-react/dist/esm/icons/thumbs-down';
 import { default as RefreshCw } from 'lucide-react/dist/esm/icons/refresh-cw';
 import { default as MoreHorizontal } from 'lucide-react/dist/esm/icons/more-horizontal';
 import { plainAssistantText } from './lib/plain-text';
+// Bundled by Vite so the built renderer ships the logo (a runtime
+// ../resources path doesn't resolve inside out/renderer).
+import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
@@ -79,7 +87,28 @@ function AssistantActions({ text }: { text: string }) {
 interface Conversation {
   id: number;
   title: string;
+  created_at: string;
+  updated_at?: string;
 }
+
+/**
+ * Sidebar date grouping: bucket a conversation's last-activity timestamp into
+ * Today / Yesterday / Last 7 days / Last 30 days / Older. Calendar-day based
+ * (local time), so "Yesterday" means the previous calendar day, not 24h ago.
+ */
+export function conversationBucket(updatedAt: string, now = new Date()): string {
+  const t = new Date(String(updatedAt).replace(' ', 'T') + (String(updatedAt).includes('Z') ? '' : 'Z'));
+  if (Number.isNaN(t.getTime())) return 'Older';
+  const startOfDay = (d: Date): number =>
+    Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 864e5);
+  const days = startOfDay(now) - startOfDay(t);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days <= 7) return 'Last 7 days';
+  if (days <= 30) return 'Last 30 days';
+  return 'Older';
+}
+const BUCKET_ORDER = ['Today', 'Yesterday', 'Last 7 days', 'Last 30 days', 'Older'];
 
 interface MessageRow {
   role: 'user' | 'assistant';
@@ -125,6 +154,12 @@ export default function App(): React.ReactElement {
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   // UI round 2 #3: right-click context menu on a sidebar conversation.
   const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
+  // Sidebar round: chat search filter, inline rename state, collapse state.
+  const [chatFilter, setChatFilter] = useState('');
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [appVersion, setAppVersion] = useState('');
   // UI round 2 #6: 'dark' (default) | 'light' — persisted via the settings store.
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
@@ -147,6 +182,29 @@ export default function App(): React.ReactElement {
 
   const refreshConversations = async () => {
     setConversations(await window.jobly.listConversations());
+  };
+
+  // Sidebar round: commit an inline rename (Enter) or cancel it (Esc).
+  const commitRename = async () => {
+    if (renamingId === null) return;
+    const title = renameValue.trim();
+    setRenamingId(null);
+    if (!title) return;
+    await window.jobly.renameConversation(renamingId, title);
+    await refreshConversations();
+  };
+
+  // Item 7: a persistent "Jobs for you" entry point — clicking it re-opens
+  // the panel with the latest fetched jobs even after it was closed.
+  const openJobsPanel = async () => {
+    try {
+      const latest = (await window.jobly.getLatestJobs()) as { jobs?: Job[]; error?: string } | null;
+      setJobsError(latest?.error ?? null);
+      setJobs(latest?.jobs ?? []);
+    } catch {
+      setJobs([]);
+    }
+    setJobsOpen(true);
   };
 
   // UI round 2 #6: apply the theme to <html data-theme> and persist it.
@@ -267,6 +325,14 @@ export default function App(): React.ReactElement {
         document.documentElement.setAttribute('data-theme', next);
       })
       .catch(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    window.jobly
+      .getPreference('sidebarCollapsed')
+      .then((v) => setSidebarCollapsed(v === true))
+      .catch(() => setSidebarCollapsed(false));
+    window.jobly
+      .getAppVersion?.()
+      .then((v: string) => setAppVersion(v))
+      .catch(() => setAppVersion(''));
     window.jobly
       .getSettings()
       .then((s) => {
@@ -462,41 +528,143 @@ export default function App(): React.ReactElement {
     return { submitted, failed, queued, awaitingReview, successRate, days, maxDay, sessions };
   })();
 
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      void window.jobly.setPreference('sidebarCollapsed', next);
+      return next;
+    });
+  };
+
+  // Group filtered conversations under date headings (item 2).
+  const filteredConversations = conversations.filter((c) =>
+    c.title.toLowerCase().includes(chatFilter.trim().toLowerCase())
+  );
+  const grouped: Array<{ bucket: string; items: Conversation[] }> = [];
+  for (const c of filteredConversations) {
+    const bucket = conversationBucket(c.updated_at ?? c.created_at);
+    const g = grouped.find((x) => x.bucket === bucket);
+    if (g) g.items.push(c);
+    else grouped.push({ bucket, items: [c] });
+  }
+  grouped.sort((a, b) => BUCKET_ORDER.indexOf(a.bucket) - BUCKET_ORDER.indexOf(b.bucket));
+
   return (
     <div className="app">
-      <aside className="sidebar">
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} data-collapsed={sidebarCollapsed ? 'true' : 'false'}>
+        <div className="sidebar-head">
+          <div className="sidebar-head-left">
+            <img
+              src={logoUrl}
+              alt="Jobly logo"
+              className="sidebar-logo"
+              data-testid="sidebar-logo"
+            />
+            {!sidebarCollapsed && (
+              <div className="sidebar-search">
+                <SearchIcon size={13} aria-hidden="true" />
+                <input
+                  data-testid="sidebar-search"
+                  type="text"
+                  placeholder="Search chats…"
+                  value={chatFilter}
+                  onChange={(e) => setChatFilter(e.target.value)}
+                  aria-label="Search chats"
+                />
+              </div>
+            )}
+          </div>
+          <button
+            className="new-chat icon-size"
+            onClick={newChat}
+            disabled={streaming}
+            aria-label="New chat"
+            title="New chat"
+          >
+            <PlusIcon size={15} aria-hidden="true" />
+            {!sidebarCollapsed && <span className="sr-only">New chat</span>}
+          </button>
+        </div>
+        <div className="conv-list" role="list">
+          {grouped.map(({ bucket, items }) => (
+            <div key={bucket} className="conv-group">
+              {!sidebarCollapsed && (
+                <h3 className="conv-group-heading" role="heading" aria-level={3}>
+                  {bucket}
+                </h3>
+              )}
+              {items.map((c) =>
+                renamingId === c.id ? (
+                  <input
+                    key={c.id}
+                    data-testid="rename-input"
+                    className="rename-input"
+                    value={renameValue}
+                    autoFocus
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void commitRename();
+                      if (e.key === 'Escape') setRenamingId(null);
+                    }}
+                    onBlur={() => void commitRename()}
+                    aria-label="Rename chat"
+                  />
+                ) : (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`conv-item ${c.id === activeId ? 'active' : ''}`}
+                    aria-current={c.id === activeId ? 'true' : undefined}
+                    title={c.title}
+                    onClick={() => openConversation(c.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setContextMenu({ id: c.id, title: c.title, x: e.clientX, y: e.clientY });
+                    }}
+                  >
+                    {c.title}
+                  </button>
+                )
+              )}
+            </div>
+          ))}
+          {grouped.length === 0 && (
+            <p className="conv-empty">{chatFilter ? 'No chats match.' : 'No chats yet.'}</p>
+          )}
+        </div>
         <button className="sidebar-btn" onClick={() => setAnalyticsOpen(true)}>
           <BarChart3 size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          Analytics
+          {!sidebarCollapsed && 'Analytics'}
         </button>
-        <button className="new-chat" onClick={newChat} disabled={streaming}>
-          + New chat
-        </button>
-        <div className="conv-list" role="list">
-          {conversations.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`conv-item ${c.id === activeId ? 'active' : ''}`}
-              aria-current={c.id === activeId ? 'true' : undefined}
-              onClick={() => openConversation(c.id)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setContextMenu({ id: c.id, title: c.title, x: e.clientX, y: e.clientY });
-              }}
-            >
-              {c.title}
-            </button>
-          ))}
-        </div>
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
           <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          Settings
+          {!sidebarCollapsed && 'Settings'}
+        </button>
+        <button
+          className="sidebar-btn sidebar-collapse-toggle"
+          onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen size={16} aria-hidden="true" className="sidebar-btn-icon" />
+          ) : (
+            <PanelLeftClose size={16} aria-hidden="true" className="sidebar-btn-icon" />
+          )}
+          {!sidebarCollapsed && 'Collapse'}
         </button>
       </aside>
       <main className="chat">
         {/* Fix 4: light/dark mode as a Switch at the TOP RIGHT of the app. */}
         <div className="chat-topbar">
+          <button
+            className="sidebar-btn jobs-entry"
+            onClick={() => void openJobsPanel()}
+            aria-label="Jobs for you"
+            title="Jobs for you"
+          >
+            Jobs for you
+          </button>
           <span className="chat-topbar-spacer" aria-hidden="true" />
           <label className="theme-switch-label">
             <Sun size={14} aria-hidden="true" className={theme === 'light' ? 'theme-icon active' : 'theme-icon'} />
@@ -606,6 +774,20 @@ export default function App(): React.ReactElement {
           }}
         >
           <div className="ctx-menu" role="menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
+            <button
+              className="ctx-item"
+              role="menuitem"
+              aria-label={`Rename chat: ${contextMenu.title}`}
+              onClick={() => {
+                setRenamingId(contextMenu.id);
+                setRenameValue(contextMenu.title);
+                setChatFilter('');
+                setContextMenu(null);
+              }}
+            >
+              <PencilIcon size={14} aria-hidden="true" />
+              Rename
+            </button>
             <button
               className="ctx-item"
               role="menuitem"

@@ -5,6 +5,9 @@ const api = {
   createConversation: (title?: string) => ipcRenderer.invoke('conversations:create', title),
   loadConversation: (id: number) => ipcRenderer.invoke('conversations:load', id),
   deleteConversation: (id: number) => ipcRenderer.invoke('conversations:delete', id),
+  renameConversation: (id: number, title: string) =>
+    ipcRenderer.invoke('conversations:rename', id, title),
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
   sendMessage: (conversationId: number, text: string) =>
     ipcRenderer.invoke('chat:send', conversationId, text),
   onDelta: (cb: (conversationId: number, delta: string) => void) => {
