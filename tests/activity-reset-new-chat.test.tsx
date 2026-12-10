@@ -43,7 +43,7 @@ describe('activity resets on chat switch (bug 2)', () => {
     // redesigned collapsed status line shows the current step
     expect(screen.getByRole('button', { name: /Thinking/ })).toBeTruthy();
 
-    fireEvent.click(screen.getByText('+ New chat'));
+    fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
     await new Promise((r) => setTimeout(r, 25));
     // fresh chat must show NO leftover activity status line
     expect(screen.queryByRole('button', { name: /Thinking/ })).toBeNull();

@@ -67,6 +67,8 @@ export default function SettingsModal(props: {
   const [emailDraft, setEmailDraft] = useState({ host: '', port: '993', user: '', password: '' });
   const [licenseKey, setLicenseKey] = useState('');
   const [credits] = useState(0);
+  // UI round: app version shown next to the "Settings" title.
+  const [appVersion, setAppVersion] = useState('');
 
   const reload = async () => {
     const s = (await window.jobly.getSettings()) as SettingsView;
@@ -75,7 +77,13 @@ export default function SettingsModal(props: {
   };
 
   useEffect(() => {
-    if (open) void reload();
+    if (open) {
+      void reload();
+      window.jobly
+        .getAppVersion?.()
+        .then((v: string) => setAppVersion(v))
+        .catch(() => setAppVersion(''));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -142,6 +150,9 @@ export default function SettingsModal(props: {
       <DialogContent className="settings-modal" aria-label="Settings">
         <div className="settings-head">
           <DialogTitle>Settings</DialogTitle>
+          <span className="settings-version" data-testid="settings-version">
+            {appVersion ? `v${appVersion}` : ''}
+          </span>
         </div>
         <div className="settings-body">
           <div className="tab-list" role="tablist" aria-label="Settings sections">

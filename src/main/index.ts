@@ -289,6 +289,32 @@ function registerIpc(): void {
     conversation: store!.getConversation(id),
     messages: store!.loadMessages(id)
   }));
+  ipcMain.handle('conversations:rename', (_e, id: number, title: string) => {
+    store!.renameConversation(Number(id), String(title));
+    return { ok: true };
+  });
+  ipcMain.handle('app:version', () => {
+    // Unpackaged dev runs report Electron's own version from app.getVersion();
+    // the real app version lives in package.json. The app can be launched via
+    // a direct main-file path (getAppPath() then points at out/main), so walk
+    // up from the bundle dir until a package.json is found.
+    try {
+      let dir = __dirname;
+      for (let i = 0; i < 6; i++) {
+        const pkgPath = path.join(dir, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+          if (pkg.version) return pkg.version;
+        }
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    } catch {
+      // fall through to app.getVersion()
+    }
+    return app.getVersion();
+  });
 
   ipcMain.handle('resume:upload', async () => {
     const result = await dialog.showOpenDialog({

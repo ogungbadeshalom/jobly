@@ -72,7 +72,7 @@ describe('Applications panel collapsed by default', () => {
     push([row('j1', 'filling')]);
     expect(screen.getByText('Applications')).toBeTruthy();
     // user collapses the panel
-    fireEvent.click(screen.getByRole('button', { name: /collapse/i }));
+    fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
     expect(screen.queryByText('Start applying')).toBeNull();
     // subsequent queue updates for the same filling run must not reopen it
     push([row('j1', 'filling'), row('j2', 'queued')]);
@@ -85,7 +85,7 @@ describe('Applications panel collapsed by default', () => {
     await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
     push([row('j1', 'filling')]);
     expect(screen.getByText('Applications')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /collapse/i }));
+    fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
     expect(screen.queryByText('Start applying')).toBeNull();
     // the collapsed affordance itself must reopen the panel when clicked
     fireEvent.click(screen.getByRole('button', { name: /expand applications panel/i }));
@@ -98,7 +98,7 @@ describe('Applications panel collapsed by default', () => {
     render(renderApp());
     await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
     push([row('j1', 'filling')]);
-    fireEvent.click(screen.getByRole('button', { name: /collapse/i }));
+    fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
     expect(screen.queryByText('Start applying')).toBeNull();
     // next agent run: a second job starts filling
     push([row('j1', 'submitted'), row('j2', 'filling')]);

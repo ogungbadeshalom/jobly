@@ -4,6 +4,8 @@ export interface ConversationRow {
   id: number;
   title: string;
   created_at: string;
+  /** Timestamp of the newest message (falls back to created_at) — drives the sidebar's date grouping. */
+  updated_at: string;
 }
 
 export interface MessageRow {
@@ -95,8 +97,13 @@ export class ChatStore {
   }
 
   listConversations(): ConversationRow[] {
+    // updated_at = newest message time (else creation time) so the sidebar can
+    // group chats under Today / Yesterday / Last 7 days / … headings.
     return this.all<ConversationRow>(
-      'SELECT id, title, created_at FROM conversations ORDER BY id DESC'
+      `SELECT c.id, c.title, c.created_at,
+              COALESCE(MAX(m.created_at), c.created_at) AS updated_at
+       FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
+       GROUP BY c.id ORDER BY updated_at DESC, c.id DESC`
     );
   }
 
@@ -109,9 +116,20 @@ export class ChatStore {
 
   getConversation(id: number): ConversationRow | undefined {
     return this.all<ConversationRow>(
-      'SELECT id, title, created_at FROM conversations WHERE id = ?',
+      `SELECT c.id, c.title, c.created_at,
+              COALESCE(MAX(m.created_at), c.created_at) AS updated_at
+       FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
+       WHERE c.id = ? GROUP BY c.id`,
       [id]
     )[0];
+  }
+
+  /** Sidebar right-click → Rename: set the conversation title explicitly. */
+  renameConversation(id: number, title: string): ConversationRow | undefined {
+    const t = title.trim().slice(0, 120) || 'New chat';
+    this.db.run('UPDATE conversations SET title = ? WHERE id = ?', [t, id]);
+    this.flush();
+    return this.getConversation(id);
   }
 
   loadMessages(conversationId: number): MessageRow[] {
