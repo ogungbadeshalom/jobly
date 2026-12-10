@@ -40,12 +40,13 @@ describe('activity resets on chat switch (bug 2)', () => {
     // open the conversation — its activity tree appears (snapshot arrives async)
     fireEvent.click(screen.getByText('old chat'));
     await screen.findByText('Thinking', {}, { timeout: 2000 });
-    expect(screen.getByText('Agent Activity')).toBeTruthy();
+    // redesigned collapsed status line shows the current step
+    expect(screen.getByRole('button', { name: /Thinking/ })).toBeTruthy();
 
     fireEvent.click(screen.getByText('+ New chat'));
     await new Promise((r) => setTimeout(r, 25));
-    // fresh chat must show NO leftover activity tree
-    expect(screen.queryByText('Agent Activity')).toBeNull();
+    // fresh chat must show NO leftover activity status line
+    expect(screen.queryByRole('button', { name: /Thinking/ })).toBeNull();
     expect(screen.queryByText('Thinking')).toBeNull();
     void container;
     void activityCb;
@@ -57,10 +58,11 @@ describe('activity resets on chat switch (bug 2)', () => {
       onAgentActivity: () => () => {}
     });
     const { default: AgentActivity } = await import('../src/renderer/AgentActivity');
-    const { rerender } = render(<AgentActivity events={[runningEvent]} autoFollow />);
-    expect(screen.getByText('Thinking')).toBeTruthy();
+    const { rerender } = render(<AgentActivity events={[runningEvent]} />);
+    expect(screen.getByRole('button', { name: /Thinking/ })).toBeTruthy();
     // switching chat clears events from the parent (App passes [])
-    rerender(<AgentActivity events={[]} autoFollow />);
+    rerender(<AgentActivity events={[]} />);
+    expect(screen.queryByRole('button', { name: /Thinking/ })).toBeNull();
     expect(screen.queryByText('Agent Activity')).toBeNull();
   });
 });

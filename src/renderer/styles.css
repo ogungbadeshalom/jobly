@@ -663,6 +663,41 @@ body {
   letter-spacing: 0;
 }
 .activity-chevron { margin-left: auto; color: var(--faint); }
+/* Redesign: collapsed single-line status (the line is both status and toggle). */
+.activity-status-line {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.activity-status-line:hover { color: var(--accent); }
+.activity-status-line-open { color: var(--muted); }
+.activity-status-dot-running,
+.activity-status-dot-pending {
+  width: 7px; height: 7px; border-radius: 50%;
+  flex: none;
+}
+.activity-status-dot-running {
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+.activity-status-dot-pending { border: 1px solid var(--faint); }
+.activity-status-dot-done,
+.activity-status-dot-failed {
+  display: inline-flex; justify-content: center;
+  width: 14px; flex: none; font-size: 11px;
+}
+.activity-status-dot-done { color: var(--success); }
+.activity-status-dot-failed { color: var(--danger); }
+.activity-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-status-text-muted { color: var(--faint); font-size: 12px; }
 .activity-live-dot {
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--accent);
