@@ -113,6 +113,16 @@ body {
 }
 .new-chat.icon-size:hover { background: var(--accent-hover); }
 .new-chat.icon-size:disabled { opacity: 0.5; cursor: default; }
+/* Collapse toggle: icon-only button on the logo row, top-right of the
+   sidebar (Linear/Slack/Notion/VS Code pattern). Muted by default, lights
+   up on hover; tooltip comes from the title attribute. */
+.sidebar-collapse-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; margin: 0; flex-shrink: 0;
+  background: none; color: var(--muted); border: none;
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.sidebar-collapse-toggle:hover { background: var(--surface2); color: var(--text); }
 .conv-list { flex: 1; overflow-y: auto; padding: 0 8px; }
 /* Editorial round: uppercase + tracked section labels, roomier rows. */
 .conv-group-heading {
@@ -126,8 +136,11 @@ body {
   border: 1px solid var(--accent); border-radius: var(--radius-sm);
   font-size: 13px; font-family: inherit; outline: none;
 }
-.sidebar.collapsed .sidebar-head { flex-direction: column; padding: 10px 6px; }
+/* Collapsed rail: single-column, icons only. Logo on top, collapse toggle
+   (now PanelLeftOpen) directly beneath it — same button that collapsed it. */
+.sidebar.collapsed .sidebar-head { flex-direction: column; padding: 10px 6px; gap: 8px; }
 .sidebar.collapsed .sidebar-head-left { flex-direction: column; }
+.sidebar.collapsed .sidebar-collapse-toggle { justify-content: center; }
 .sidebar.collapsed .sidebar-btn { justify-content: center; padding: 8px 0; }
 /* Rail mode: hide chat titles + group headings, show a compact dot per chat. */
 .sidebar.collapsed .conv-group-heading { display: none; }
