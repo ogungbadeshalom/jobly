@@ -714,6 +714,9 @@ function registerIpc(): void {
   ipcMain.handle('settings:setPreference', (_e, key: string, value: unknown) => {
     if (typeof key !== 'string' || key.length === 0) return { ok: false };
     settings!.setPreference(key, value);
+    // In-process hook: main-process consumers (updater) learn about
+    // preference changes without polling the store.
+    ipcMain.emit('settings:set-preference-sync', _e, key, value);
     return { ok: true };
   });
 
@@ -734,6 +737,18 @@ function registerIpc(): void {
   ipcMain.handle('update:check', async () => {
     if (!updateService) return { ok: false, error: 'updater unavailable (dev mode)' };
     return { ok: true, state: await updateService.checkForUpdates() };
+  });
+  // User choice (v0.3.3): installing requires consent. "Restart to update"
+  // is the explicit-consent install path; "Not now" only hides the banner —
+  // the session stays on the old version and nothing is ever forced.
+  ipcMain.handle('update:install', () => {
+    if (!updateService) return { ok: false, error: 'no update ready' };
+    updateService.restartToUpdate();
+    return { ok: true };
+  });
+  ipcMain.handle('update:dismiss', () => {
+    updateService?.dismissReady();
+    return { ok: true };
   });
 
   // User requirement: ATS application links open in the user's real browser
@@ -801,7 +816,6 @@ function initUpdater(): void {
   console.log(`[updater] feed: ${buildReleasesFeedUrl()}`);
   void import('electron-updater').then(({ autoUpdater }) => {
     autoUpdater.autoDownload = false; // the service triggers the download explicitly
-    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.setFeedURL({ provider: 'generic', url: buildReleasesFeedUrl() });
     updateService = new UpdateService(autoUpdater, {
       currentVersion: app.getVersion(),
@@ -812,6 +826,19 @@ function initUpdater(): void {
         }
       }
     });
+    // User choice: install-on-quit follows the settings preference live
+    // (default ON). The UpdateService constructor owns the updater flag, so
+    // only the preference is read here — reads go through getPreference so a
+    // live toggle in Settings takes effect without a restart.
+    const pref = settings!.getPreference('autoInstallOnQuit');
+    updateService.setAutoInstallOnQuit(pref !== false);
+    // Keep the service in sync when the preference changes at runtime.
+    const syncInstallPref = (_e: unknown, key: string, value: unknown): void => {
+      if (key === 'autoInstallOnQuit' && updateService) {
+        updateService.setAutoInstallOnQuit(value !== false);
+      }
+    };
+    ipcMain.on('settings:set-preference-sync', syncInstallPref);
     void updateService.checkForUpdates();
     // Periodic re-check every 4 hours.
     setInterval(() => void updateService?.checkForUpdates(), 4 * 60 * 60 * 1000);

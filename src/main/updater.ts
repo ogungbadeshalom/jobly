@@ -85,6 +85,8 @@ export class UpdateService {
   private state: UpdateState = { status: 'idle' };
   private readonly broadcast: UpdateServiceOptions['broadcast'];
   private readonly currentVersion: string;
+  /** Mirrors the user preference "Install updates automatically on quit". */
+  private autoInstallOnQuit = true;
 
   constructor(
     private readonly updater: UpdaterEvents,
@@ -92,7 +94,32 @@ export class UpdateService {
   ) {
     this.broadcast = options.broadcast;
     this.currentVersion = options.currentVersion;
+    // Consent gate: install-on-quit defaults ON but follows the user's
+    // preference live; explicit restartToUpdate is always allowed.
+    const withInstall = updater as UpdaterEvents & { autoInstallOnAppQuit?: boolean };
+    withInstall.autoInstallOnAppQuit = true;
     this.wire();
+  }
+
+  /** Live preference toggle (Settings → Updates). */
+  setAutoInstallOnQuit(enabled: boolean): void {
+    this.autoInstallOnQuit = enabled;
+    (this.updater as UpdaterEvents & { autoInstallOnAppQuit?: boolean }).autoInstallOnAppQuit = enabled;
+  }
+
+  isAutoInstallOnQuit(): boolean {
+    return this.autoInstallOnQuit;
+  }
+
+  /** "Restart to update" — the only install path that requires consent. */
+  restartToUpdate(): void {
+    if (this.state.status !== 'ready') return;
+    this.updater.quitAndInstall();
+  }
+
+  /** "Not now" — hide the banner for this session; never forces. */
+  dismissReady(): void {
+    this.broadcast('update:dismissed', true);
   }
 
   private wire(): void {
@@ -152,8 +179,9 @@ export class UpdateService {
     return this.getState();
   }
 
-  /** Install on quit — the only path; never a forced restart. */
+  /** Install on quit when the preference allows (legacy path). */
   installOnQuit(): void {
+    if (!this.autoInstallOnQuit) return;
     this.updater.quitAndInstall();
   }
 }
