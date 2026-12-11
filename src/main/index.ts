@@ -24,6 +24,12 @@ import {
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
+import {
+  UpdateService,
+  buildReleasesFeedUrl,
+  shouldRunUpdater,
+  type UpdateState
+} from './updater';
 
 let store: ChatStore | null = null;
 let resumeStore: ResumeStore | null = null;
@@ -36,6 +42,8 @@ let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
 let lastSearchKeywords: string[] | null = null;
+let updateService: UpdateService | null = null;
+let updateState: UpdateState = { status: 'idle' };
 
 /**
  * Round 3: real-time agent activity. The tracker owns dedupe/pairing/
@@ -721,6 +729,13 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:gate', () => gateOrBlock() ?? { ok: true });
 
+  // ── Auto-update (v0.3.3) ────────────────────────────────────────────────
+  ipcMain.handle('update:get-state', () => updateState);
+  ipcMain.handle('update:check', async () => {
+    if (!updateService) return { ok: false, error: 'updater unavailable (dev mode)' };
+    return { ok: true, state: await updateService.checkForUpdates() };
+  });
+
   // User requirement: ATS application links open in the user's real browser
   // (Chrome) via the OS shell — never in an embedded view. shell.openExternal
   // on Windows launches the default browser; validate to http(s) first
@@ -762,11 +777,46 @@ app.whenReady().then(async () => {
   await initStore();
   registerIpc();
   createWindow();
+  initUpdater();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+/**
+ * Auto-update (v0.3.3): check GitHub Releases on startup + every 4 hours,
+ * download in the background, tell the renderer ("Update ready — restart to
+ * apply"), install on quit. No-op in dev (shouldRunUpdater gate) and fully
+ * disabled by JOBLY_DISABLE_UPDATER=1. Integrity is electron-updater's job:
+ * it verifies sha512/signatures on the feed + installer before executing.
+ */
+function initUpdater(): void {
+  if (!shouldRunUpdater({ isPackaged: app.isPackaged, devServerUrl: process.env.VITE_DEV_SERVER_URL, disableFlag: process.env.JOBLY_DISABLE_UPDATER })) {
+    console.log('[updater] disabled (dev/test or JOBLY_DISABLE_UPDATER)');
+    return;
+  }
+  // electron-builder's NSIS publish config feeds electron-updater; the repo
+  // constant lives in src/main/updater.ts (engraved feed URL, gateway pattern).
+  console.log(`[updater] feed: ${buildReleasesFeedUrl()}`);
+  void import('electron-updater').then(({ autoUpdater }) => {
+    autoUpdater.autoDownload = false; // the service triggers the download explicitly
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.setFeedURL({ provider: 'generic', url: buildReleasesFeedUrl() });
+    updateService = new UpdateService(autoUpdater, {
+      currentVersion: app.getVersion(),
+      broadcast: (channel, payload) => {
+        if (channel === 'update:state') updateState = payload as UpdateState;
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send(channel, payload);
+        }
+      }
+    });
+    void updateService.checkForUpdates();
+    // Periodic re-check every 4 hours.
+    setInterval(() => void updateService?.checkForUpdates(), 4 * 60 * 60 * 1000);
+  });
+}
 
 app.on('window-all-closed', () => {
   store?.close();

@@ -59,7 +59,11 @@ const baseApi: Api = {
   setPreference: () => Promise.resolve({ ok: true }),
   getPreference: () => Promise.resolve(null),
   resetSettings: () => Promise.resolve({ ok: true }),
-  checkApplyGate: () => Promise.resolve({ ok: true })
+  checkApplyGate: () => Promise.resolve({ ok: true }),
+  // Auto-update (v0.3.3)
+  getUpdateState: () => Promise.resolve({ status: 'idle' }),
+  checkForUpdates: () => Promise.resolve({ ok: true, state: { status: 'idle' } }),
+  onUpdateState: () => () => {}
 };
 
 let overrides: Api = {};

@@ -371,6 +371,8 @@ export default function SettingsModal(props: {
                   />
                   Show apply browser window while applying
                 </label>
+                <h3>Updates</h3>
+                <UpdatesSection appVersion={appVersion} />
                 <h3>Chrome profile</h3>
                 <p className="hint">
                   Jobly detects your Chrome profile once, remembers it, and reuses it for
@@ -389,6 +391,77 @@ export default function SettingsModal(props: {
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Updates section (auto-update, v0.3.3): current version + update lifecycle
+ * status + manual "Check for updates". State streams from the main process
+ * via update:state; the initial snapshot comes from update:get-state.
+ */
+export type UpdateStatus = 'idle' | 'checking' | 'up-to-date' | 'downloading' | 'ready' | 'error';
+
+const STATUS_TEXT: Record<UpdateStatus, string> = {
+  idle: 'Not checked yet',
+  checking: 'Checking for updates…',
+  'up-to-date': 'You are up to date',
+  downloading: 'Downloading update…',
+  ready: 'Update ready — restart to apply',
+  error: 'Update check failed'
+};
+
+export function UpdatesSection(props: { appVersion: string }): React.ReactElement {
+  const [state, setState] = useState<{ status: UpdateStatus; percent?: number; version?: string; error?: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    let disposed = false;
+    window.jobly
+      .getUpdateState?.()
+      .then((s) => {
+        if (!disposed && s) setState(s as typeof state);
+      })
+      .catch(() => {});
+    const off = window.jobly.onUpdateState?.((s) => setState(s as typeof state));
+    return () => {
+      disposed = true;
+      off?.();
+    };
+  }, []);
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const res = (await window.jobly.checkForUpdates?.()) as { ok: boolean; state?: typeof state };
+      if (res?.state) setState(res.state);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const status = state?.status ?? 'idle';
+  return (
+    <div className="form-col updates-section" data-testid="updates-section">
+      <p className="hint">
+        Jobly checks for updates automatically and installs them the next time you
+        restart. You are never interrupted mid-work.
+      </p>
+      <div className="update-status-line">
+        <span>Version:</span> <strong>{props.appVersion ? `v${props.appVersion}` : '—'}</strong>
+      </div>
+      <div
+        className={`update-status-line ${status === 'ready' ? 'success-line' : ''} ${status === 'error' ? 'warning-line' : ''}`}
+        data-testid="update-status"
+        role="status"
+      >
+        {STATUS_TEXT[status]}
+        {status === 'downloading' && typeof state?.percent === 'number' ? ` ${state.percent}%` : ''}
+        {status === 'error' && state?.error ? `: ${state.error}` : ''}
+      </div>
+      <button className="secondary-btn" onClick={() => void check()} disabled={checking}>
+        {checking ? 'Checking…' : 'Check for updates'}
+      </button>
+    </div>
   );
 }
 

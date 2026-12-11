@@ -162,6 +162,24 @@ export default function App(): React.ReactElement {
   const [renameValue, setRenameValue] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [appVersion, setAppVersion] = useState('');
+  // Auto-update (v0.3.3): 'ready' shows the "Update ready — restart to apply" banner.
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    window.jobly
+      .getUpdateState?.()
+      .then((s) => {
+        if (!disposed && (s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
+      })
+      .catch(() => {});
+    const off = window.jobly.onUpdateState?.((s) => {
+      if ((s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
+    });
+    return () => {
+      disposed = true;
+      off?.();
+    };
+  }, []);
   // UI round 2 #6: 'dark' (default) | 'light' — persisted via the settings store.
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
@@ -766,6 +784,11 @@ export default function App(): React.ReactElement {
             <Moon size={14} aria-hidden="true" className={theme === 'dark' ? 'theme-icon active' : 'theme-icon'} />
           </label>
         </div>
+        {updateReady && (
+          <div className="gate-banner update-banner" role="status" data-testid="update-banner">
+            <span>Update ready — restart Jobly to apply it. It installs automatically on quit.</span>
+          </div>
+        )}
         {gateBlocked && (
           <div className="gate-banner" role="alert">
             <span>
