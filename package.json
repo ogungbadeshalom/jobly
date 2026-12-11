@@ -1,6 +1,6 @@
 {
   "name": "jobly",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "private": true,
   "description": "Windows-first desktop AI chat app for job applications",
   "main": "out/main/index.js",

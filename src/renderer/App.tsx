@@ -560,6 +560,7 @@ export default function App(): React.ReactElement {
               className="sidebar-logo"
               data-testid="sidebar-logo"
             />
+            {!sidebarCollapsed && <span className="sidebar-wordmark">Jobly</span>}
             {!sidebarCollapsed && (
               <div className="sidebar-search">
                 <SearchIcon size={13} aria-hidden="true" />
@@ -695,7 +696,17 @@ export default function App(): React.ReactElement {
         )}
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
-            <div className="empty">Chat with Jobly to get started.</div>
+            <div className="empty-state" data-testid="empty-state">
+              <div className="empty-eyebrow" data-testid="empty-eyebrow">
+                Jobly
+              </div>
+              <div className="empty-headline" data-testid="empty-headline">
+                Chat with Jobly to get started
+              </div>
+              <div className="empty-subline" data-testid="empty-subline">
+                Ask about roles, get resume feedback, or track your applications.
+              </div>
+            </div>
           )}
           {messages.map((m, i) =>
             m.role === 'user' ? (
@@ -719,7 +730,7 @@ export default function App(): React.ReactElement {
         <div className="composer">
           <textarea
             value={input}
-            placeholder="Type a message…"
+            placeholder="Message Jobly…"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
