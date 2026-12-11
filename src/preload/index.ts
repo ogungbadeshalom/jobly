@@ -96,7 +96,15 @@ const api = {
     return () => ipcRenderer.removeListener('agent-activity:event', listener);
   },
   // Open an ATS link in the user's default browser (Chrome) via the OS shell
-  openExternal: (url: string) => ipcRenderer.invoke('open-external', url)
+  openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
+  // ── Auto-update (v0.3.3) ───────────────────────────────────────────────
+  getUpdateState: () => ipcRenderer.invoke('update:get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  onUpdateState: (cb: (state: unknown) => void) => {
+    const listener = (_e: unknown, state: unknown) => cb(state);
+    ipcRenderer.on('update:state', listener);
+    return () => ipcRenderer.removeListener('update:state', listener);
+  }
 };
 
 export type JoblyApi = typeof api;
