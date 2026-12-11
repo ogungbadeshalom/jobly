@@ -5,7 +5,10 @@ Evidence: `scratch/01–09*.png` (this repo) · Mockups: `design/ui-critique/moc
 
 ## Reference apps studied
 Linear, Slack, Discord, Notion, ChatGPT desktop, Claude desktop, Raycast, Arc.
-(Reference pattern notes in the table below; full research summary appended at the end.)
+Pattern notes are from working knowledge of these products (live web research was attempted
+twice; both passes failed on network errors — searches returned no results). The patterns
+cited are stable, well-documented conventions (hover-reveal actions, ~720px text measure,
+blur-backdrop dark modals, icon rails with tooltips), not version-specific details.
 
 ---
 
