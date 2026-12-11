@@ -575,6 +575,23 @@ export default function App(): React.ReactElement {
               </div>
             )}
           </div>
+          {/* Collapse control lives on the logo row (top-right of the
+              sidebar), matching the Linear/Slack/Notion/VS Code pattern —
+              icon-only, tooltip on hover. The same button expands the
+              collapsed rail. */}
+          <button
+            className="sidebar-collapse-toggle"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            data-testid="sidebar-collapse-toggle"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen size={16} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={16} aria-hidden="true" />
+            )}
+          </button>
           <button
             className="new-chat icon-size"
             onClick={newChat}
@@ -640,19 +657,6 @@ export default function App(): React.ReactElement {
         <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
           <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
           {!sidebarCollapsed && 'Settings'}
-        </button>
-        <button
-          className="sidebar-btn sidebar-collapse-toggle"
-          onClick={toggleSidebar}
-          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {sidebarCollapsed ? (
-            <PanelLeftOpen size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          ) : (
-            <PanelLeftClose size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          )}
-          {!sidebarCollapsed && 'Collapse'}
         </button>
       </aside>
       <main className="chat">
