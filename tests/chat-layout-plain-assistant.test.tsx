@@ -130,7 +130,7 @@ describe('chat layout: plain assistant text', () => {
       getSettings: () => Promise.resolve(settingsFixture())
     });
     render(React.createElement(App));
-    fireEvent.change(screen.getByPlaceholderText('Type a message…'), { target: { value: 'hi' } });
+    fireEvent.change(screen.getByPlaceholderText('Message Jobly…'), { target: { value: 'hi' } });
     fireEvent.click(screen.getByText('Send'));
     await waitFor(() => expect(document.querySelectorAll('.messages .msg').length).toBeGreaterThan(0));
     for (const msg of document.querySelectorAll('.messages .msg')) {

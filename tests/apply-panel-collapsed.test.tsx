@@ -42,14 +42,14 @@ function captureQueueListener(): (rows: unknown) => void {
 describe('Applications panel collapsed by default', () => {
   it('is collapsed on app start — no Applications heading visible', async () => {
     render(renderApp());
-    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started')).toBeTruthy());
     expect(screen.queryByText('Start applying')).toBeNull();
   });
 
   it('queued-only queue updates do NOT open the panel', async () => {
     const push = captureQueueListener();
     render(renderApp());
-    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started')).toBeTruthy());
     push([row('j1', 'queued')]);
     expect(screen.queryByText('Start applying')).toBeNull();
   });
@@ -57,7 +57,7 @@ describe('Applications panel collapsed by default', () => {
   it('opens when a row transitions into filling', async () => {
     const push = captureQueueListener();
     render(renderApp());
-    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started')).toBeTruthy());
     push([row('j1', 'queued')]);
     expect(screen.queryByText('Start applying')).toBeNull();
     push([row('j1', 'filling')]);
@@ -68,7 +68,7 @@ describe('Applications panel collapsed by default', () => {
   it('stays collapsed after the user collapses it — no re-open on further updates', async () => {
     const push = captureQueueListener();
     render(renderApp());
-    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started')).toBeTruthy());
     push([row('j1', 'filling')]);
     expect(screen.getByText('Applications')).toBeTruthy();
     // user collapses the panel
@@ -82,7 +82,7 @@ describe('Applications panel collapsed by default', () => {
   it('expand button re-opens the panel after the user collapses it (v15-1)', async () => {
     const push = captureQueueListener();
     render(renderApp());
-    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started')).toBeTruthy());
     push([row('j1', 'filling')]);
     expect(screen.getByText('Applications')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
@@ -96,7 +96,7 @@ describe('Applications panel collapsed by default', () => {
   it('re-opens on the NEXT filling transition after being collapsed', async () => {
     const push = captureQueueListener();
     render(renderApp());
-    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started.')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('Chat with Jobly to get started')).toBeTruthy());
     push([row('j1', 'filling')]);
     fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
     expect(screen.queryByText('Start applying')).toBeNull();
