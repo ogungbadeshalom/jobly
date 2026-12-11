@@ -3,12 +3,14 @@ import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
 import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
 import { default as SearchIcon } from 'lucide-react/dist/esm/icons/search';
 import { default as PlusIcon } from 'lucide-react/dist/esm/icons/plus';
+import { default as SendHorizonal } from 'lucide-react/dist/esm/icons/send-horizonal';
 import { default as PencilIcon } from 'lucide-react/dist/esm/icons/pencil';
 import { default as PanelLeftClose } from 'lucide-react/dist/esm/icons/panel-left-close';
 import { default as PanelLeftOpen } from 'lucide-react/dist/esm/icons/panel-left-open';
 import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
 import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
 import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
+import { default as MoreVertical } from 'lucide-react/dist/esm/icons/more-vertical';
 import { default as X } from 'lucide-react/dist/esm/icons/x';
 import { default as Copy } from 'lucide-react/dist/esm/icons/copy';
 import { default as ThumbsUp } from 'lucide-react/dist/esm/icons/thumbs-up';
@@ -169,6 +171,55 @@ export default function App(): React.ReactElement {
   // null = onboarding not started yet / done; 'wizard' = show it
   const [onboarding, setOnboarding] = useState<'pending' | 'wizard' | 'done'>('pending');
   const listRef = useRef<HTMLDivElement>(null);
+
+  // Empty-state typewriter: types the base phrase, pauses, deletes, cycles
+  // through alternates. Subtle/editorial; disabled under reduced motion.
+  const EMPTY_PHRASES = [
+    'Chat with us to get started',
+    'Find your next role',
+    'Track your applications',
+    'Polish your resume',
+    'Land the interview',
+  ];
+  const [typedPhrase, setTypedPhrase] = useState('');
+  useEffect(() => {
+    const reduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setTypedPhrase(EMPTY_PHRASES[0]);
+      return;
+    }
+    let i = 0;
+    let pos = 0;
+    let deleting = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const phrase = EMPTY_PHRASES[i];
+      if (!deleting) {
+        pos++;
+        setTypedPhrase(phrase.slice(0, pos));
+        if (pos === phrase.length) {
+          deleting = true;
+          timer = setTimeout(tick, 2200); // hold the full phrase
+          return;
+        }
+        timer = setTimeout(tick, 55);
+      } else {
+        pos--;
+        setTypedPhrase(phrase.slice(0, pos));
+        if (pos === 0) {
+          deleting = false;
+          i = (i + 1) % EMPTY_PHRASES.length;
+          timer = setTimeout(tick, 500); // breath before the next phrase
+          return;
+        }
+        timer = setTimeout(tick, 28);
+      }
+    };
+    timer = setTimeout(tick, 400);
+    return () => clearTimeout(timer);
+  }, []);
 
   const refreshGate = async () => {
     const g = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
@@ -575,10 +626,20 @@ export default function App(): React.ReactElement {
               </div>
             )}
           </div>
-          {/* Collapse control lives on the logo row (top-right of the
-              sidebar), matching the Linear/Slack/Notion/VS Code pattern —
-              icon-only, tooltip on hover. The same button expands the
-              collapsed rail. */}
+          {/* Header row: logo + search on the left; New chat then collapse
+              toggle on the right (live-review swap), all vertically aligned
+              on one row. Collapse stays icon-only with tooltip; the same
+              button expands the collapsed rail. */}
+          <button
+            className="new-chat icon-size"
+            onClick={newChat}
+            disabled={streaming}
+            aria-label="New chat"
+            title="New chat"
+          >
+            <PlusIcon size={15} aria-hidden="true" />
+            {!sidebarCollapsed && <span className="sr-only">New chat</span>}
+          </button>
           <button
             className="sidebar-collapse-toggle"
             onClick={toggleSidebar}
@@ -592,17 +653,19 @@ export default function App(): React.ReactElement {
               <PanelLeftClose size={16} aria-hidden="true" />
             )}
           </button>
-          <button
-            className="new-chat icon-size"
-            onClick={newChat}
-            disabled={streaming}
-            aria-label="New chat"
-            title="New chat"
-          >
-            <PlusIcon size={15} aria-hidden="true" />
-            {!sidebarCollapsed && <span className="sr-only">New chat</span>}
-          </button>
         </div>
+        {/* Live-review: Analytics sits directly under the search field /
+            header row — quiet sidebar link, not a heavy bottom-stack button. */}
+        {!sidebarCollapsed && (
+          <button
+            className="sidebar-analytics-link"
+            onClick={() => setAnalyticsOpen(true)}
+            data-testid="sidebar-analytics"
+          >
+            <BarChart3 size={14} aria-hidden="true" className="sidebar-btn-icon" />
+            Analytics
+          </button>
+        )}
         <div className="conv-list" role="list">
           {grouped.map(({ bucket, items }) => (
             <div key={bucket} className="conv-group">
@@ -628,20 +691,40 @@ export default function App(): React.ReactElement {
                     aria-label="Rename chat"
                   />
                 ) : (
-                  <button
+                  <div
                     key={c.id}
-                    type="button"
-                    className={`conv-item ${c.id === activeId ? 'active' : ''}`}
-                    aria-current={c.id === activeId ? 'true' : undefined}
-                    title={c.title}
-                    onClick={() => openConversation(c.id)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setContextMenu({ id: c.id, title: c.title, x: e.clientX, y: e.clientY });
-                    }}
+                    className={`conv-item-wrap ${c.id === activeId ? 'active' : ''}`}
                   >
-                    {c.title}
-                  </button>
+                    <button
+                      type="button"
+                      className={`conv-item ${c.id === activeId ? 'active' : ''}`}
+                      aria-current={c.id === activeId ? 'true' : undefined}
+                      title={c.title}
+                      onClick={() => openConversation(c.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setContextMenu({ id: c.id, title: c.title, x: e.clientX, y: e.clientY });
+                      }}
+                    >
+                      {c.title}
+                    </button>
+                    {/* Live-review: hover kebab opens the same Rename/Delete
+                        actions as the right-click menu. Hover-only via CSS. */}
+                    <button
+                      type="button"
+                      className="conv-kebab"
+                      aria-label={`Chat actions: ${c.title}`}
+                      title="Chat actions"
+                      data-testid={`conv-kebab-${c.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        setContextMenu({ id: c.id, title: c.title, x: r.right + 4, y: r.top });
+                      }}
+                    >
+                      <MoreVertical size={14} aria-hidden="true" />
+                    </button>
+                  </div>
                 )
               )}
             </div>
@@ -650,14 +733,16 @@ export default function App(): React.ReactElement {
             <p className="conv-empty">{chatFilter ? 'No chats match.' : 'No chats yet.'}</p>
           )}
         </div>
-        <button className="sidebar-btn" onClick={() => setAnalyticsOpen(true)}>
-          <BarChart3 size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          {!sidebarCollapsed && 'Analytics'}
-        </button>
-        <button className="sidebar-btn" onClick={() => openSettings('Profile')}>
-          <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
-          {!sidebarCollapsed && 'Settings'}
-        </button>
+        <div className="sidebar-bottom">
+          <button
+            className="sidebar-btn"
+            onClick={() => openSettings('Profile')}
+            data-testid="sidebar-settings"
+          >
+            <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
+            {!sidebarCollapsed && 'Settings'}
+          </button>
+        </div>
       </aside>
       <main className="chat">
         {/* Fix 4: light/dark mode as a Switch at the TOP RIGHT of the app. */}
@@ -701,11 +786,10 @@ export default function App(): React.ReactElement {
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
             <div className="empty-state" data-testid="empty-state">
-              <div className="empty-eyebrow" data-testid="empty-eyebrow">
-                Jobly
-              </div>
+              <img src={logoUrl} alt="Jobly logo" className="empty-logo" data-testid="empty-logo" />
               <div className="empty-headline" data-testid="empty-headline">
-                Chat with Jobly to get started
+                {typedPhrase}
+                <span className="typing-caret" aria-hidden="true" />
               </div>
               <div className="empty-subline" data-testid="empty-subline">
                 Ask about roles, get resume feedback, or track your applications.
@@ -743,8 +827,16 @@ export default function App(): React.ReactElement {
               }
             }}
           />
-          <button onClick={send} disabled={streaming || !input.trim()}>
-            {streaming ? '…' : 'Send'}
+          {/* Live-review: Send is now a compact icon button (SendHorizonal)
+              attached inside the composer, not an oversized detached block. */}
+          <button
+            className="composer-send"
+            onClick={send}
+            disabled={streaming || !input.trim()}
+            aria-label="Send message"
+            data-testid="composer-send"
+          >
+            <SendHorizonal size={16} aria-hidden="true" />
           </button>
         </div>
       </main>
@@ -924,6 +1016,32 @@ export default function App(): React.ReactElement {
                         <span className="analytics-session-title">{s.title || 'Untitled role'}</span>
                         <span className="analytics-session-company">{s.company}</span>
                         <span className={`analytics-session-state state-${s.state}`}>{s.state}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Live-review: editorial "Chat history" section listing the
+                  user's chats, same section styling as the rest of the
+                  dashboard. "Chat history" reads better than "Chats" — it
+                  matches the date-bucketed list language in the sidebar. */}
+              <div className="analytics-section" data-testid="analytics-chat-history">
+                <h3 className="analytics-section-title">Chat history</h3>
+                {conversations.length === 0 ? (
+                  <p className="hint">No chats yet — start one from the sidebar.</p>
+                ) : (
+                  <ul className="analytics-chats-list">
+                    {conversations.map((c) => (
+                      <li
+                        className="analytics-chat-row"
+                        key={c.id}
+                        onClick={() => {
+                          setAnalyticsOpen(false);
+                          openConversation(c.id);
+                        }}
+                      >
+                        <span className="analytics-chat-title">{c.title || 'Untitled chat'}</span>
                       </li>
                     ))}
                   </ul>

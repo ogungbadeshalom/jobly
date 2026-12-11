@@ -91,7 +91,7 @@ body {
 .sidebar.collapsed { width: 56px; }
 .sidebar-head {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 6px; padding: 10px 10px 6px;
+  gap: 6px; padding: 10px 10px 6px; flex-wrap: wrap;
 }
 .sidebar-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .sidebar-logo { width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0; }
@@ -105,6 +105,24 @@ body {
   border: none; background: transparent; color: var(--text);
   font-size: 12px; width: 100%; min-width: 0; outline: none; font-family: inherit;
 }
+/* Analytics link sits directly under the search field — quiet editorial
+   sidebar link, not a heavy full-width button. Spans the full sidebar width
+   below the single header row without breaking that row's alignment. */
+.sidebar-analytics-link {
+  display: inline-flex; align-items: center; gap: 8px;
+  width: 100%; padding: 9px 10px; margin: 4px 0 6px;
+  background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  color: var(--text); font-size: 13px; font-weight: 550; font-family: inherit;
+  letter-spacing: -0.005em;
+  cursor: pointer; text-align: left;
+  transition: color 150ms ease-out, background 150ms ease-out, border-color 150ms ease-out;
+}
+.sidebar-analytics-link .sidebar-btn-icon { color: var(--muted); }
+.sidebar-analytics-link:hover { background: var(--surface2); border-color: var(--faint); }
+.sidebar-analytics-link:hover .sidebar-btn-icon { color: var(--text); }
+.sidebar-analytics-link .sidebar-btn-icon { transition: color 150ms ease-out; }
+.sidebar-analytics-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sidebar-bottom { padding: 0 8px 8px; }
 .new-chat.icon-size {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; padding: 0; margin: 0; flex-shrink: 0;
@@ -124,6 +142,60 @@ body {
 }
 .sidebar-collapse-toggle:hover { background: var(--surface2); color: var(--text); }
 .conv-list { flex: 1; overflow-y: auto; padding: 0 8px; }
+
+/* Themed scrollbar (Linear/Slack-style overlay feel) — scoped to the sidebar
+   chat list. Thumb uses border/faint tokens so it adapts to both themes. */
+.conv-list::-webkit-scrollbar { width: 8px; }
+.conv-list::-webkit-scrollbar-track { background: transparent; }
+.conv-list::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.conv-list::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
+.conv-list::-webkit-scrollbar-thumb:active { background: var(--accent); background-clip: padding-box; }
+.conv-list::-webkit-scrollbar-corner { background: transparent; }
+
+/* Main chat transcript scrollbar — same treatment for consistency. */
+.messages::-webkit-scrollbar { width: 8px; }
+.messages::-webkit-scrollbar-track { background: transparent; }
+.messages::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.messages::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
+.messages::-webkit-scrollbar-thumb:active { background: var(--accent); background-clip: padding-box; }
+
+/* Modal / panel scroll areas — same themed treatment for consistency
+   (Analytics body, Settings tabs, onboarding, jobs panel, activity feed). */
+.analytics-body::-webkit-scrollbar,
+.tab-panel::-webkit-scrollbar,
+.onboarding-modal::-webkit-scrollbar,
+.jobs-panel::-webkit-scrollbar,
+.activity::-webkit-scrollbar { width: 8px; }
+.analytics-body::-webkit-scrollbar-track,
+.tab-panel::-webkit-scrollbar-track,
+.onboarding-modal::-webkit-scrollbar-track,
+.jobs-panel::-webkit-scrollbar-track,
+.activity::-webkit-scrollbar-track { background: transparent; }
+.analytics-body::-webkit-scrollbar-thumb,
+.tab-panel::-webkit-scrollbar-thumb,
+.onboarding-modal::-webkit-scrollbar-thumb,
+.jobs-panel::-webkit-scrollbar-thumb,
+.activity::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.analytics-body::-webkit-scrollbar-thumb:hover,
+.tab-panel::-webkit-scrollbar-thumb:hover,
+.onboarding-modal::-webkit-scrollbar-thumb:hover,
+.jobs-panel::-webkit-scrollbar-thumb:hover,
+.activity::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
 /* Editorial round: uppercase + tracked section labels, roomier rows. */
 .conv-group-heading {
   font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;
@@ -168,6 +240,23 @@ body {
 .conv-item:hover { background: var(--surface2); color: var(--text); }
 .conv-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .conv-item.active { background: var(--accent-soft); color: var(--text); }
+/* Hover kebab on chat rows: hidden until row hover, opens the same
+   Rename/Delete actions as the right-click context menu. */
+.conv-item-wrap { position: relative; display: flex; align-items: center; }
+.conv-item-wrap .conv-item { flex: 1; margin-bottom: 1px; }
+.conv-kebab {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--muted);
+  opacity: 0; visibility: hidden;
+  transition: opacity 120ms ease-out;
+}
+.conv-item-wrap:hover .conv-kebab,
+.conv-kebab:focus-visible { opacity: 1; visibility: visible; }
+.conv-kebab:hover { color: var(--text); background: var(--surface2); }
+.conv-kebab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Shared resume display styles (Settings → Resume tab + onboarding wizard) */
 .resume-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
@@ -189,13 +278,23 @@ body {
   margin: auto; display: flex; flex-direction: column; align-items: center;
   text-align: center; padding: 0 24px;
 }
-.empty-eyebrow {
-  font-size: 11px; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.1em; color: var(--accent);
+.empty-logo {
+  width: 44px; height: 44px; border-radius: 11px;
+  margin-bottom: 18px; display: block;
 }
 .empty-headline {
   font-size: 24px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3;
-  color: var(--text); margin-top: 14px;
+  color: var(--text); margin-top: 0; min-height: 1.3em;
+}
+/* Typewriter caret — subtle editorial blink, disabled under reduced motion. */
+.typing-caret {
+  display: inline-block; width: 2px; height: 1em;
+  margin-left: 3px; vertical-align: -0.12em;
+  background: var(--accent); animation: caret-blink 1.1s steps(2, start) infinite;
+}
+@keyframes caret-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .typing-caret { animation: none; opacity: 0.6; }
 }
 .empty-subline {
   font-size: 14px; color: var(--muted); line-height: 1.6;
@@ -269,6 +368,17 @@ body {
 }
 .composer button:hover { background: var(--accent-hover); }
 .composer button:disabled { opacity: 0.5; cursor: default; }
+/* Send as a compact icon button inside the composer (live-review). */
+.composer .composer-send {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; margin-bottom: 3px;
+  background: var(--accent); color: var(--on-accent); border: none;
+  border-radius: var(--radius-sm); cursor: pointer; flex: none;
+  transition: background 150ms ease-out, opacity 150ms ease-out;
+}
+.composer .composer-send:hover { background: var(--accent-hover); }
+.composer .composer-send:disabled { opacity: 0.4; cursor: default; }
+.composer .composer-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Jobs modal ──────────────────────────────────────────────────────── */
 .jobs-overlay {
@@ -703,6 +813,19 @@ body {
 .analytics-session-state.state-failed { color: var(--danger); border-color: var(--danger); }
 .analytics-session-state.state-awaiting-review { color: var(--warning); border-color: var(--warning); }
 .analytics-session-state.state-queued { color: var(--accent); border-color: var(--accent); }
+
+/* Chat history — editorial list of the user's chats inside Analytics,
+   same surface/row language as "Recent applications". Rows are clickable
+   and jump to the conversation. */
+.analytics-chats-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.analytics-chat-row {
+  padding: 8px 10px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: 13px; color: var(--text); cursor: pointer;
+  transition: background 150ms ease-out, border-color 150ms ease-out;
+}
+.analytics-chat-row:hover { background: var(--surface); border-color: var(--faint); }
+.analytics-chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 
 /* ── Fix 4: theme switch top bar ──────────────────────────────────────── */
 .chat-topbar {

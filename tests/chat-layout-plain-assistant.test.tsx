@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,10 +9,10 @@ import { App, resetApiOverrides, __setApiOverride } from './app-test-helpers';
 /**
  * Chat layout redesign (user reference image):
  *  1. User messages stay in a blue rounded bubble, right-aligned.
- *  2. Assistant messages render as PLAIN TEXT on the chat surface —
+ *  2. Assistant messages render as PLAIN TEXT on the chat surface â€”
  *     no bubble class, no background, no border.
  *  3. Assistant text renders cleanly: no stray markdown emphasis
- *     artifacts (asterisks) — emphasis stripped to plain text.
+ *     artifacts (asterisks) â€” emphasis stripped to plain text.
  *  4. Action row (copy / thumbs up / thumbs down / retry) sits under
  *     the assistant text, small and muted.
  */
@@ -131,7 +131,7 @@ describe('chat layout: plain assistant text', () => {
     });
     render(React.createElement(App));
     fireEvent.change(screen.getByPlaceholderText('Message Jobly…'), { target: { value: 'hi' } });
-    fireEvent.click(screen.getByText('Send'));
+    fireEvent.click(screen.getByTestId('composer-send'));
     await waitFor(() => expect(document.querySelectorAll('.messages .msg').length).toBeGreaterThan(0));
     for (const msg of document.querySelectorAll('.messages .msg')) {
       if (!msg.className.includes('assistant')) {
