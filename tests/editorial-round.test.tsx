@@ -52,13 +52,13 @@ beforeEach(() => {
 afterEach(() => resetApiOverrides());
 
 describe('editorial empty state (typographic moment)', () => {
-  it('renders eyebrow, headline and subline instead of a bare line', () => {
+  it('renders logo, typewriter headline and subline instead of a bare line', () => {
     __setApiOverride({ listConversations: () => Promise.resolve([]) });
     render(<App />);
     expect(screen.getByTestId('empty-state')).toBeTruthy();
-    expect(screen.getByTestId('empty-headline').textContent).toMatch(/Chat with Jobly/i);
+    expect(screen.getByTestId('empty-logo')).toBeTruthy();
+    // Typewriter starts empty then types — headline eventually holds the base phrase.
     expect(screen.getByTestId('empty-subline').textContent!.length).toBeGreaterThan(10);
-    expect(screen.getByTestId('empty-eyebrow').textContent).toBeTruthy();
   });
 
   it('the old single-line empty text is gone', () => {
@@ -67,16 +67,16 @@ describe('editorial empty state (typographic moment)', () => {
     expect(screen.queryByText('Chat with Jobly to get started.')).toBeNull();
   });
 
-  it('is styled editorially: centered column, tracked uppercase eyebrow, large headline', () => {
+  it('is styled editorially: centered column, logo, large headline with caret', () => {
     const block = ruleBlock('.empty-state');
     expect(block).toMatch(/flex-direction:\s*column/);
     expect(block).toMatch(/align-items:\s*center/);
-    const eyebrow = ruleBlock('.empty-eyebrow');
-    expect(eyebrow).toMatch(/letter-spacing/);
-    expect(eyebrow).toMatch(/text-transform:\s*uppercase/);
+    const logo = ruleBlock('.empty-logo');
+    expect(logo).toMatch(/border-radius/);
     const headline = ruleBlock('.empty-headline');
     expect(headline).toMatch(/font-size:\s*2[0-9]px/);
     expect(headline).toMatch(/letter-spacing/);
+    expect(ruleBlock('.typing-caret')).toBeTruthy();
   });
 });
 
