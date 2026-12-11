@@ -162,8 +162,11 @@ export default function App(): React.ReactElement {
   const [renameValue, setRenameValue] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [appVersion, setAppVersion] = useState('');
-  // Auto-update (v0.3.3): 'ready' shows the "Update ready — restart to apply" banner.
+  // Auto-update (v0.3.3): 'ready' shows the "Update ready" banner. User choice:
+  // installing requires consent — "Restart to update" installs now, "Not now"
+  // dismisses for the session (a later re-offer never forces anything).
   const [updateReady, setUpdateReady] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   useEffect(() => {
     let disposed = false;
     window.jobly
@@ -175,11 +178,29 @@ export default function App(): React.ReactElement {
     const off = window.jobly.onUpdateState?.((s) => {
       if ((s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
     });
+    // "Not now" from any window hides every banner for this session.
+    const offDismiss = window.jobly.onDismissUpdate?.(() => setUpdateDismissed(true));
     return () => {
       disposed = true;
       off?.();
+      offDismiss?.();
     };
   }, []);
+  const restartToUpdate = async (): Promise<void> => {
+    try {
+      await window.jobly.installUpdate?.();
+    } catch {
+      // nothing to install (stale banner) — leave the state as-is
+    }
+  };
+  const notNowUpdate = async (): Promise<void> => {
+    setUpdateDismissed(true);
+    try {
+      await window.jobly.dismissUpdate?.();
+    } catch {
+      // dismissal is best-effort; the local state already hides the banner
+    }
+  };
   // UI round 2 #6: 'dark' (default) | 'light' — persisted via the settings store.
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
@@ -784,9 +805,15 @@ export default function App(): React.ReactElement {
             <Moon size={14} aria-hidden="true" className={theme === 'dark' ? 'theme-icon active' : 'theme-icon'} />
           </label>
         </div>
-        {updateReady && (
+        {updateReady && !updateDismissed && (
           <div className="gate-banner update-banner" role="status" data-testid="update-banner">
-            <span>Update ready — restart Jobly to apply it. It installs automatically on quit.</span>
+            <span>Update ready — restart Jobly to apply it.</span>
+            <button className="link-btn" onClick={() => void restartToUpdate()} data-testid="update-restart-btn">
+              Restart to update
+            </button>
+            <button className="link-btn" onClick={() => void notNowUpdate()} data-testid="update-dismiss-btn">
+              Not now
+            </button>
           </div>
         )}
         {gateBlocked && (

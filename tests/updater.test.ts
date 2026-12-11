@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 /**
  * Auto-update (v0.3.3): electron-updater wiring in the main process.
@@ -169,5 +170,113 @@ describe('UpdateService (mocked electron-updater)', () => {
     const q = vi.spyOn(updater, 'quitAndInstall');
     service.installOnQuit();
     expect(q).toHaveBeenCalled();
+  });
+
+  // User choice (v0.3.3): installing requires consent. autoInstallOnAppQuit
+  // mirrors the settings preference "Install updates automatically on quit"
+  // (default ON) and is flipped live — the service exposes the knob so the
+  // main process can wire it to the settings store.
+  it('defaults autoInstallOnAppQuit to true and reflects it on the updater', async () => {
+    const { service, updater } = await makeService();
+    expect(service.isAutoInstallOnQuit()).toBe(true);
+    service.setAutoInstallOnQuit(true);
+    expect(updater.autoInstallOnAppQuit).toBe(true);
+  });
+
+  it('setAutoInstallOnQuit(false) turns off install-on-quit on the updater', async () => {
+    const { service, updater } = await makeService();
+    service.setAutoInstallOnQuit(false);
+    expect(service.isAutoInstallOnQuit()).toBe(false);
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+  });
+
+  it('restartToUpdate installs immediately via quitAndInstall (explicit consent)', async () => {
+    const { service, updater } = await makeService();
+    fire('update-downloaded', { version: '0.3.3' });
+    const q = vi.spyOn(updater, 'quitAndInstall').mockImplementation(() => {});
+    service.restartToUpdate();
+    expect(q).toHaveBeenCalled();
+  });
+
+  it('restartToUpdate refuses to install when no update is ready', async () => {
+    const { service, updater } = await makeService();
+    const q = vi.spyOn(updater, 'quitAndInstall').mockImplementation(() => {});
+    // no update-downloaded event fired → state is not 'ready'
+    service.restartToUpdate();
+    expect(q).not.toHaveBeenCalled();
+  });
+
+  it('dismissReady broadcasts update:dismissed so the renderer hides the banner', async () => {
+    const { service, sent } = await makeService();
+    fire('update-downloaded', { version: '0.3.3' });
+    service.dismissReady();
+    const dismiss = sent.find((s) => s.channel === 'update:dismissed');
+    expect(dismiss).toBeTruthy();
+  });
+});
+
+// Preference persistence (user choice, v0.3.3): "Install updates
+// automatically on quit" lives in the settings store as a plain preference —
+// default ON when unset, and it round-trips like every other preference.
+describe('autoInstallOnQuit preference persistence (settings store)', () => {
+  it('defaults to ON when the preference is unset', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { SettingsStore } = await import('../src/main/settings-store');
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-updpref-'));
+    try {
+      const settings = await SettingsStore.create(join(dir, 'settings.db'));
+      const pref = settings.getPreference('autoInstallOnQuit');
+      expect(pref === null || pref === undefined).toBe(true);
+      // Default ON is applied at read site: null → true.
+      expect(pref ?? true).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists OFF across a store reopen', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { SettingsStore } = await import('../src/main/settings-store');
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-updpref-'));
+    try {
+      const p = join(dir, 'settings.db');
+      const s1 = await SettingsStore.create(p);
+      s1.setPreference('autoInstallOnQuit', false);
+      s1.close();
+      const s2 = await SettingsStore.create(p);
+      expect(s2.getPreference('autoInstallOnQuit')).toBe(false);
+      s2.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// Main-process IPC surface (registered in src/main/index.ts registerIpc):
+// the renderer's banner actions and the preference sync go through these
+// channels. Asserted against the source so the wiring cannot silently drift.
+describe('update IPC channels (main index wiring)', () => {
+  const src = (): string => readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
+
+  it('registers update:install handler wired to service.restartToUpdate', () => {
+    const s = src();
+    expect(s.includes("'update:install'")).toBe(true);
+    expect(s.includes('restartToUpdate')).toBe(true);
+  });
+
+  it('registers update:dismiss handler wired to service.dismissReady', () => {
+    const s = src();
+    expect(s.includes("'update:dismiss'")).toBe(true);
+    expect(s.includes('dismissReady')).toBe(true);
+  });
+
+  it('autoInstallOnAppQuit follows the settings preference live (no hardcoded true)', () => {
+    const s = src();
+    expect(s.includes('setAutoInstallOnQuit')).toBe(true);
+    expect(/autoInstallOnAppQuit\s*=\s*true/.test(s)).toBe(false);
   });
 });

@@ -104,6 +104,15 @@ const api = {
     const listener = (_e: unknown, state: unknown) => cb(state);
     ipcRenderer.on('update:state', listener);
     return () => ipcRenderer.removeListener('update:state', listener);
+  },
+  // User choice: explicit-consent install ("Restart to update") and banner
+  // dismissal ("Not now" — never forces).
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  dismissUpdate: () => ipcRenderer.invoke('update:dismiss'),
+  onDismissUpdate: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('update:dismissed', listener);
+    return () => ipcRenderer.removeListener('update:dismissed', listener);
   }
 };
 

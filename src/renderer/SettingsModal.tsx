@@ -413,6 +413,9 @@ const STATUS_TEXT: Record<UpdateStatus, string> = {
 export function UpdatesSection(props: { appVersion: string }): React.ReactElement {
   const [state, setState] = useState<{ status: UpdateStatus; percent?: number; version?: string; error?: string } | null>(null);
   const [checking, setChecking] = useState(false);
+  // User choice (v0.3.3): "Install updates automatically on quit" — default
+  // ON, live-wired to the updater via the settings preference.
+  const [autoInstall, setAutoInstall] = useState(true);
 
   useEffect(() => {
     let disposed = false;
@@ -422,12 +425,29 @@ export function UpdatesSection(props: { appVersion: string }): React.ReactElemen
         if (!disposed && s) setState(s as typeof state);
       })
       .catch(() => {});
+    window.jobly
+      .getPreference?.('autoInstallOnQuit')
+      .then((v: unknown) => {
+        if (!disposed) setAutoInstall(v !== false);
+      })
+      .catch(() => {});
     const off = window.jobly.onUpdateState?.((s) => setState(s as typeof state));
     return () => {
       disposed = true;
       off?.();
     };
   }, []);
+
+  const toggleAutoInstall = async (): Promise<void> => {
+    const next = !autoInstall;
+    setAutoInstall(next);
+    try {
+      await window.jobly.setPreference?.('autoInstallOnQuit', next);
+    } catch {
+      // revert on failure — the store is the source of truth
+      setAutoInstall(!next);
+    }
+  };
 
   const check = async () => {
     setChecking(true);
@@ -443,9 +463,19 @@ export function UpdatesSection(props: { appVersion: string }): React.ReactElemen
   return (
     <div className="form-col updates-section" data-testid="updates-section">
       <p className="hint">
-        Jobly checks for updates automatically and installs them the next time you
-        restart. You are never interrupted mid-work.
+        Jobly checks for updates automatically and downloads them in the
+        background. You are never interrupted mid-work.
       </p>
+      <label className="toggle-row" htmlFor="auto-install-on-quit">
+        <input
+          id="auto-install-on-quit"
+          type="checkbox"
+          data-testid="auto-install-toggle"
+          checked={autoInstall}
+          onChange={() => void toggleAutoInstall()}
+        />
+        Install updates automatically on quit
+      </label>
       <div className="update-status-line">
         <span>Version:</span> <strong>{props.appVersion ? `v${props.appVersion}` : '—'}</strong>
       </div>

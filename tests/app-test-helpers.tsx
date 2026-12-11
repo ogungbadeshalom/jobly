@@ -63,7 +63,11 @@ const baseApi: Api = {
   // Auto-update (v0.3.3)
   getUpdateState: () => Promise.resolve({ status: 'idle' }),
   checkForUpdates: () => Promise.resolve({ ok: true, state: { status: 'idle' } }),
-  onUpdateState: () => () => {}
+  onUpdateState: () => () => {},
+  // User choice (v0.3.3): banner actions + dismissal broadcast
+  installUpdate: () => Promise.resolve({ ok: true }),
+  dismissUpdate: () => Promise.resolve({ ok: true }),
+  onDismissUpdate: () => () => {}
 };
 
 let overrides: Api = {};
