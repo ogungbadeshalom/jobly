@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup 2 — Chat typography & quiet actions</title>
+<style>
+  :root, [data-theme='dark'] {
+    --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+    --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076; --accent:#6e79f4;
+    --accent-soft:rgba(110,121,244,.14); --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
+  }
+  [data-theme='light'] {
+    --bg:#f9f9f8; --surface:#ffffff; --surface2:#f1f1ef; --border:#e0e0de;
+    --text:#1c1c1a; --muted:#6b7076; --faint:#9ca0a6; --accent:#5a64e8;
+    --accent-soft:rgba(90,100,232,.12);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); height:100vh; overflow:hidden; display:flex; flex-direction:column; font-size:13.5px; }
+  .theme-toggle { position:fixed; top:10px; right:14px; z-index:99; background:var(--surface2); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:5px 12px; cursor:pointer; font-size:12px; }
+  .topbar { height:52px; border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 16px; background:var(--surface); flex-shrink:0; }
+  .topbar .title { font-weight:600; font-size:13px; }
+
+  /* Chat stream: full-width prose (ChatGPT/Claude), max 720px measure, user msgs as soft bubbles */
+  .stream { flex:1; overflow-y:auto; padding:24px 16px 12px; }
+  .turn { max-width:720px; margin:0 auto 26px; }
+  .msg-user { background:var(--accent-soft); border-radius:var(--radius-md); padding:10px 14px; width:fit-content; max-width:78%; margin-left:auto; margin-right:8px; line-height:1.5; }
+  .msg-assistant { line-height:1.65; font-size:14px; padding:0 8px; }
+  .msg-assistant p + p { margin-top:12px; }
+  .msg-assistant .emoji { margin-right:4px; }
+
+  /* Action row: ghost icons, opacity 0 → 1 on hover of the whole turn (ChatGPT pattern).
+     On touch/always-visible fallback they stay 30% opacity instead of full buttons. */
+  .actions { display:flex; gap:2px; margin-top:8px; opacity:0; transition:opacity .15s ease; }
+  .turn:hover .actions, .turn:focus-within .actions { opacity:1; }
+  .act { width:26px; height:26px; border:none; background:transparent; color:var(--faint); border-radius:6px; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:13px; }
+  .act:hover { background:var(--surface2); color:var(--text); }
+  .act.danger:hover { color:var(--danger); }
+  .divider { width:1px; background:var(--border); margin:4px 6px; }
+
+  .composer-wrap { flex-shrink:0; padding:0 16px 18px; }
+  .composer { max-width:720px; margin:0 auto; background:var(--surface2); border:1px solid var(--border); border-radius:var(--radius-lg); padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .composer:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+  .composer input { background:transparent; border:none; outline:none; color:var(--text); font-size:14px; font-family:inherit; }
+  .composer input::placeholder { color:var(--faint); }
+  .composer .row { display:flex; align-items:center; }
+  .composer .tools { display:flex; gap:2px; }
+  .composer .send { margin-left:auto; width:30px; height:30px; border-radius:8px; border:none; background:var(--accent); color:#fff; cursor:pointer; }
+  .hint { text-align:center; color:var(--faint); font-size:11px; margin-top:8px; }
+</style>
+</head>
+<body>
+<button class="theme-toggle" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme==='light'?'dark':'light'">Toggle theme</button>
+
+<div class="topbar"><span class="title">QA renamed chat</span></div>
+
+<div class="stream">
+  <div class="turn">
+    <div class="msg-user">hello</div>
+  </div>
+  <div class="turn">
+    <div class="msg-assistant">
+      <p><span class="emoji">👋</span>Hey there! I'm sensing you might be testing things out — that's totally fine. If it helps, just say <b>"match jobs to my resume"</b> and I'll pull up the best-fit roles right now. Measure is capped at 720px so long answers stay readable, and line-height is 1.65.</p>
+    </div>
+    <div class="actions">
+      <button class="act" title="Copy">⧉</button>
+      <button class="act" title="Good response">👍</button>
+      <button class="act" title="Bad response">👎</button>
+      <span class="divider"></span>
+      <button class="act" title="Retry">↻</button>
+      <button class="act" title="More">⋯</button>
+    </div>
+  </div>
+  <div class="turn">
+    <div class="msg-user">find me software engineering roles to apply for</div>
+  </div>
+  <div class="turn">
+    <div class="msg-assistant">
+      <p>I searched the job feeds and found <b>20 roles</b> for you. Hover anywhere over a message — its action icons fade in quietly instead of always showing five ghost buttons per message.</p>
+    </div>
+    <div class="actions">
+      <button class="act" title="Copy">⧉</button>
+      <button class="act" title="Good response">👍</button>
+      <button class="act" title="Bad response">👎</button>
+      <span class="divider"></span>
+      <button class="act" title="Retry">↻</button>
+      <button class="act" title="More">⋯</button>
+    </div>
+  </div>
+</div>
+
+<div class="composer-wrap">
+  <div class="composer">
+    <input placeholder="Type a message…">
+    <div class="row">
+      <div class="tools">
+        <button class="act" title="Jobs for you">🎯</button>
+        <button class="act" title="Attach resume">📎</button>
+      </div>
+      <button class="send" title="Send">↑</button>
+    </div>
+  </div>
+  <div class="hint">Mockup 2 — full-width prose, 720px measure, hover-revealed actions, unified composer with inline tools · Toggle theme top-right</div>
+</div>
+</body>
+</html>

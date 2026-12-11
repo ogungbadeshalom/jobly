@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup 1 — Sidebar affordances & hover reveals</title>
+<style>
+  :root, [data-theme='dark'] {
+    --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+    --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076; --accent:#6e79f4;
+    --accent-soft:rgba(110,121,244,.14); --overlay:rgba(8,9,10,.55);
+    --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
+  }
+  [data-theme='light'] {
+    --bg:#f9f9f8; --surface:#ffffff; --surface2:#f1f1ef; --border:#e0e0de;
+    --text:#1c1c1a; --muted:#6b7076; --faint:#9ca0a6; --accent:#5a64e8;
+    --accent-soft:rgba(90,100,232,.12); --overlay:rgba(240,240,238,.7);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; overflow:hidden; font-size:13.5px; }
+  .theme-toggle { position:fixed; top:10px; right:14px; z-index:99; background:var(--surface2); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:5px 12px; cursor:pointer; font-size:12px; }
+
+  /* ── Sidebar: 260px, hover-reveal rows ─────────────────────────── */
+  .sidebar { width:260px; background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; }
+  .sb-head { display:flex; align-items:center; gap:8px; padding:12px 12px 8px; }
+  .sb-logo { width:26px; height:26px; border-radius:7px; background:var(--accent-soft); color:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex-shrink:0; }
+  .sb-search { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:6px 9px; color:var(--muted); font-size:12.5px; }
+  .sb-search kbd { float:right; font-family:inherit; font-size:10.5px; color:var(--faint); border:1px solid var(--border); border-radius:4px; padding:0 4px; }
+  .sb-new { width:26px; height:26px; border-radius:7px; border:1px solid var(--border); background:transparent; color:var(--muted); cursor:pointer; }
+  .sb-new:hover { color:var(--accent); border-color:var(--accent); }
+
+  .sb-scroll { flex:1; overflow-y:auto; padding:4px 6px 8px; }
+  .sb-group { padding:14px 8px 6px; font-size:10.5px; font-weight:600; letter-spacing:.08em; color:var(--faint); text-transform:uppercase; }
+  /* Row: chat title always visible; actions appear on hover/focus — Slack/Linear pattern */
+  .conv { position:relative; display:flex; align-items:center; gap:8px; padding:7px 8px; margin:1px 0; border-radius:var(--radius-sm); color:var(--muted); cursor:pointer; min-height:32px; }
+  .conv:hover { background:var(--surface2); color:var(--text); }
+  .conv.active { background:var(--accent-soft); color:var(--text); }
+  .conv .title { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* actions are opacity:0 until hover OR focus-within — subtle affordance, zero chrome when idle */
+  .conv .actions { display:flex; gap:2px; opacity:0; transition:opacity .12s ease; }
+  .conv:hover .actions, .conv:focus-within .actions { opacity:1; }
+  .icon-btn { width:22px; height:22px; border:none; background:transparent; color:var(--muted); border-radius:5px; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:12px; }
+  .icon-btn:hover { background:var(--surface); color:var(--text); }
+  .unread-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex-shrink:0; opacity:0; }
+  .conv.unread .unread-dot { opacity:1; }
+
+  .sb-foot { border-top:1px solid var(--border); padding:8px; display:flex; align-items:center; gap:8px; }
+  .avatar { width:24px; height:24px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:600; }
+  .sb-foot .who { flex:1; font-size:12.5px; color:var(--muted); }
+  .sb-foot .icon-btn { opacity:0; }
+  .sb-foot:hover .icon-btn { opacity:1; }
+
+  .main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  .hint { color:var(--faint); font-size:12px; }
+  .callout { max-width:520px; background:var(--surface2); border:1px solid var(--border); border-radius:var(--radius-md); padding:14px 18px; color:var(--muted); line-height:1.55; }
+  .callout b { color:var(--text); }
+</style>
+</head>
+<body>
+<button class="theme-toggle" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme==='light'?'dark':'light'">Toggle theme</button>
+
+<aside class="sidebar">
+  <div class="sb-head">
+    <div class="sb-logo">j</div>
+    <div class="sb-search">Search chats… <kbd>⌘K</kbd></div>
+    <button class="sb-new" title="New chat">+</button>
+  </div>
+  <div class="sb-scroll">
+    <div class="sb-group">Today</div>
+    <div class="conv active"><span class="title">QA renamed chat</span>
+      <span class="actions"><button class="icon-btn">✏️</button><button class="icon-btn">⋯</button></span></div>
+    <div class="conv unread"><span class="unread-dot"></span><span class="title">find me software engin…</span>
+      <span class="actions"><button class="icon-btn">✏️</button><button class="icon-btn">⋯</button></span></div>
+    <div class="conv"><span class="title">hello jobly</span>
+      <span class="actions"><button class="icon-btn">✏️</button><button class="icon-btn">⋯</button></span></div>
+    <div class="sb-group">Last 7 days</div>
+    <div class="conv"><span class="title">what can you do</span>
+      <span class="actions"><button class="icon-btn">✏️</button><button class="icon-btn">⋯</button></span></div>
+    <div class="conv"><span class="title">hi</span>
+      <span class="actions"><button class="icon-btn">✏️</button><button class="icon-btn">⋯</button></span></div>
+    <div class="conv"><span class="title">hello</span>
+      <span class="actions"><button class="icon-btn">✏️</button><button class="icon-btn">⋯</button></span></div>
+  </div>
+  <div class="sb-foot">
+    <div class="avatar">S</div><div class="who">Profile</div>
+    <button class="icon-btn" title="Settings">⚙</button>
+  </div>
+</aside>
+
+<main class="main">
+  <div class="callout">
+    <b>Mockup 1 — Sidebar affordances.</b> Row actions (rename, more) are <b>hover-revealed</b> instead of
+    permanent buttons; rows are 32px (was ~40px+) for Linear-style density; date groups as quiet uppercase
+    labels; footer collapses Settings/Collapse into a single hover row. Hover a row to see the reveal.
+  </div>
+  <div class="hint">Hover any conversation row · Toggle theme top-right</div>
+</main>
+</body>
+</html>
