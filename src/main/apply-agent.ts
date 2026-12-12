@@ -437,7 +437,9 @@ export interface AgentDeps {
    * read after the transition) is passed so narration can include company/
    * error without a second lookup — argless calls would bind undefined. */
   onStateChange: (jobId: string, state: string, row?: ApplicationRow) => void;
-  /** Optional per-step narration ("Filling contact details…") for chat status. */
+  /** Issue #102: apply narration no longer goes to chat — the run progress
+   * modal derives everything from the queue broadcast. Kept optional and
+   * UNUSED by the apply flow for backward compatibility of the deps shape. */
   onStatus?: (text: string) => void;
   /**
    * Round 3: real-time agent-activity emitter. Called at every REAL step of
@@ -634,7 +636,7 @@ export class ApplyAgent {
       const browser = await chromium.connectOverCDP(endpoint);
       const context =
         browser.contexts()[0] ?? (await browser.newContext({ viewport: null }));
-      this.deps.onStatus?.(`Using your ${label} for applications.`);
+
       return context;
     } catch (err) {
       try { child.kill(); } catch { /* already dead */ }
@@ -710,7 +712,7 @@ export class ApplyAgent {
       if (current === 'filling') {
         applyStore.setState(jobId, 'cancelled');
         this.deps.onStateChange(jobId, 'cancelled', applyStore.getByJobId(jobId));
-        this.deps.onStatus?.(`Cancelled application at ${row.company}.`);
+
       }
       return true;
     };
@@ -736,7 +738,7 @@ export class ApplyAgent {
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
-      this.deps.onStatus?.(`Opening application at ${row.company}…`);
+
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_started', operation: 'launchOverCdp' });
       const page = await this.pageForJob();
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
@@ -754,7 +756,7 @@ export class ApplyAgent {
         if (/timeout/i.test(message) || /Timeout.*exceeded/i.test(message)) {
           const reason = `navigation timed out after ${Math.round(navTimeoutMs / 1000)}s (page never settled)`;
           console.error(`[apply-agent] job ${jobId}:`, reason);
-          this.deps.onStatus?.(`⚠️ Application at ${row.company} failed: ${reason}`);
+
           this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'navigate', detail: reason });
           applyStore.setState(jobId, 'failed', reason);
           this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
@@ -880,7 +882,7 @@ export class ApplyAgent {
       const allMapped = [...mapped, ...tier2Mapped];
       const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
       if (textFills.length > 0) {
-        this.deps.onStatus?.('Filling contact details…');
+
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'fillFields' });
         for (const m of textFills) {
           if (checkCancel()) return; // v12 D3: cooperative cancel between steps
@@ -898,12 +900,12 @@ export class ApplyAgent {
           detail: `${textFills.length} field(s) filled`
         });
       }
-      this.deps.onStatus?.('Attaching resume…');
+
       if (profile.resumePath) {
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachResume' });
         const attached = await attachResume(page, profile.resumePath).catch(() => false);
         if (attached) {
-          this.deps.onStatus?.('Resume attached.');
+
           this.deps.onActivity?.({ executionId: jobId, type: 'tool_completed', operation: 'attachResume' });
         } else {
           this.deps.onActivity?.({
@@ -939,7 +941,7 @@ export class ApplyAgent {
       }
       applyStore.setState(jobId, 'awaiting-review');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-      this.deps.onStatus?.('Paused for review — check the form, then approve.');
+
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'waiting_input',
@@ -959,7 +961,7 @@ export class ApplyAgent {
         this.cancelRequested.delete(jobId);
         return;
       }
-      this.deps.onStatus?.(`Apply failed at ${row.company}: ${message}`);
+
       this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'processJob', detail: message });
       applyStore.setState(jobId, 'failed', message);
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
@@ -1010,7 +1012,7 @@ export class ApplyAgent {
       }
       const firstPass = planTier3Retry(results, 1);
       if (firstPass.retry.length > 0) {
-        this.deps.onStatus?.(`Retrying ${firstPass.retry.length} field(s) that failed to fill…`);
+
         const retryResults: FillResult[] = [];
         for (const r of firstPass.retry) {
           const value = reviewAnswers.find((a) => a.id === r.id)?.value ?? '';

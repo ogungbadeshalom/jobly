@@ -89,8 +89,8 @@ describe('analytics dashboard', () => {
     expect(screen.getByTestId('analytics-activity-14d')).toBeTruthy();
     // Sessions / recent applications list shows real queue rows
     expect(screen.getByTestId('analytics-sessions')).toBeTruthy();
-    expect(screen.getByText(/Frontend Dev/)).toBeTruthy();
-    expect(screen.getByText(/Backend Dev/)).toBeTruthy();
+    expect(screen.getAllByText(/Frontend Dev/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Backend Dev/).length).toBeGreaterThan(0);
     // No more self-referential 4-tile-only modal
     expect(screen.getByText(/success/i)).toBeTruthy();
   });

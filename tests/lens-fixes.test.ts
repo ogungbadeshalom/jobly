@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApplyStore } from '../src/main/apply-queue';
-import { applyStatusFor } from '../src/main/apply-status';
 
 /**
  * Lens findings round: 5 fixes.
@@ -130,15 +129,17 @@ describe('lens fix c (extra): onStateChange deps type accepts the optional row',
   });
 });
 
-describe('lens fix e: applyStatusFor narrates failed/cancelled', () => {
-  it('returns strings for failed and cancelled, null for queued', () => {
-    expect(applyStatusFor({ company: 'Acme' }, 'failed')).toBe('Application at Acme failed');
-    expect(applyStatusFor({ company: 'Acme', error: 'page crashed' }, 'failed')).toBe(
-      'Application at Acme failed — page crashed'
-    );
-    expect(applyStatusFor({ company: 'Acme' }, 'cancelled')).toBe(
-      "Application at Acme cancelled — won't apply"
-    );
-    expect(applyStatusFor({ company: 'Acme' }, 'queued')).toBeNull();
+describe('lens fix e: failed/cancelled rows carry a visible error', () => {
+  it('the failed row records the error for the run progress modal (issue #102 — narration left chat)', () => {
+    // Superseded by issue #102: apply narration moved from chat lines to the
+    // run progress modal, which renders row.error per item. The store-level
+    // contract this test checked (failed rows carry the error text) still holds.
+    return import('../src/main/apply-run').then(({ deriveRunView }) => {
+      const rows = [
+        { id: 1, job_id: 'j1', title: 'Eng', company: 'Acme', url: 'https://x/1', source: 'greenhouse', state: 'failed', error: 'page crashed', excluded: 0, created_at: '', updated_at: '' }
+      ];
+      const v = deriveRunView(rows);
+      expect(v.items[0].error).toBe('page crashed');
+    });
   });
 });

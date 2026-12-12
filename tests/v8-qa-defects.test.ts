@@ -129,7 +129,7 @@ describe('v8 QA D2 — apply relaunches after the browser context dies', () => {
     expect(store.getByJobId(JOB.id)?.state).toBe('awaiting-review');
   });
 
-  it('narrates a launch failure to chat status instead of swallowing it', async () => {
+  it('records the launch failure on the row (shown in the run modal) instead of swallowing it', async () => {
     const store = await tmpStore();
     store.enqueue(JOB);
     const statuses: string[] = [];
@@ -138,10 +138,10 @@ describe('v8 QA D2 — apply relaunches after the browser context dies', () => {
 
     await agent.processJob(JOB.id);
     expect(store.getByJobId(JOB.id)?.state).toBe('failed');
-    // The failure narration must mention the browser/launch problem so the
-    // user sees WHY in chat, not just a bare "Failed" row.
-    const narration = statuses.join('\n');
-    expect(narration).toContain('has been closed');
+    // Issue #102: the failure narration lives in the run progress modal (per
+    // item), not chat. The row must carry the WHY; chat stays silent.
+    expect(store.getByJobId(JOB.id)?.error).toContain('has been closed');
+    expect(statuses.join('\n')).not.toContain('has been closed');
   });
 });
 

@@ -24,7 +24,10 @@ import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
+import RunProgressModal from './RunProgressModal';
+import { deriveRunView, type RunView } from '../main/apply-run';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
@@ -138,6 +141,12 @@ export default function App(): React.ReactElement {
   // it any time — it stays collapsed until the NEXT filling transition.
   const [applyOpen, setApplyOpen] = useState(false);
   const applyWasFillingRef = useRef(false);
+  // Issue #102: run progress modal — replaces per-step chat narration.
+  const [runDismissed, setRunDismissed] = useState(false);
+  const runView: RunView = React.useMemo(
+    () => deriveRunView(applyQueue as unknown as ApplicationRow[]),
+    [applyQueue]
+  );
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
   // so the remembered-answers panel re-fetches instead of going stale.
@@ -454,7 +463,12 @@ export default function App(): React.ReactElement {
       // `filling` state since the last queue update. Collapsed stays collapsed
       // until the next run starts filling a job.
       const anyFilling = next.some((r) => r.state === 'filling');
-      if (anyFilling && !applyWasFillingRef.current) setApplyOpen(true);
+      if (anyFilling && !applyWasFillingRef.current) {
+        setApplyOpen(true);
+        // Issue #102: a new run re-opens the progress modal even if the
+        // previous run's end state was dismissed.
+        setRunDismissed(false);
+      }
       applyWasFillingRef.current = anyFilling;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
@@ -904,9 +918,14 @@ export default function App(): React.ReactElement {
           await window.jobly.retryJobSearch();
         }}
       />
+      {/* Issue #102: run progress modal — the run's live process, NOT chat. */}
+      <RunProgressModal
+        run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
+        onCancel={cancelApplication}
+        onDismiss={() => setRunDismissed(true)}
+      />
       <ApplyPanel
-        open={applyOpen}
-        onCollapse={() => setApplyOpen(false)}
+        open={applyOpen}        onCollapse={() => setApplyOpen(false)}
         onExpand={() => setApplyOpen(true)}
         queue={applyQueue}
         review={applyReview}

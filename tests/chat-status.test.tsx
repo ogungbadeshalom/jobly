@@ -71,21 +71,24 @@ describe('chat status transcript', () => {
   });
 
   it('apply state changes narrate each pipeline stage via applyStatusFor', async () => {
-    const { applyStatusFor } = await import('../src/main/apply-status');
-    const row = { company: 'Acme' };
-    expect(applyStatusFor(row, 'filling')).toBe('Opening application at Acme…');
-    expect(applyStatusFor(row, 'awaiting-review')).toBe('Paused for your review');
-    expect(applyStatusFor(row, 'submitted')).toBe('Application submitted at Acme');
-    // Lens fix: failed/cancelled previously returned null — no narration.
-    expect(applyStatusFor({ company: 'Acme', error: 'timeout' }, 'failed')).toBe(
-      'Application at Acme failed — timeout'
+    // Issue #102: apply narration moved out of chat into the run progress
+    // modal. applyStatusFor remains as a pure formatter only for tests; it
+    // must NOT be wired into the main process chat:status path anymore.
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const indexSrc = fs.readFileSync(
+      path.join(__dirname, '..', 'src', 'main', 'index.ts'),
+      'utf8'
     );
-    expect(applyStatusFor({ company: 'Acme' }, 'failed')).toBe('Application at Acme failed');
-    expect(applyStatusFor({ company: 'Acme' }, 'cancelled')).toBe(
-      "Application at Acme cancelled — won't apply"
+    expect(indexSrc.includes('applyStatusFor')).toBe(false);
+    const agentSrc = fs.readFileSync(
+      path.join(__dirname, '..', 'src', 'main', 'apply-agent.ts'),
+      'utf8'
     );
-    // queued is silent — the queue panel already shows that state
-    expect(applyStatusFor(row, 'queued')).toBeNull();
-    expect(applyStatusFor(null, 'filling')).toBe('Opening application at the company…');
+    // The agent must no longer narrate per-step apply progress as chat lines.
+    expect(agentSrc.includes('Opening application at')).toBe(false);
+    expect(agentSrc.includes('Filling contact details')).toBe(false);
+    expect(agentSrc.includes('Attaching resume')).toBe(false);
+    expect(agentSrc.includes('Paused for review')).toBe(false);
   });
 });
