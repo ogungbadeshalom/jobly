@@ -718,11 +718,17 @@ function registerIpc(): void {
       return { ok: false, error: 'host, port, user and password are required' };
     }
     settings!.setEmailConfig({ host, port, user, password });
+    // Issue #114: the saved account also joins the inbox-watch rotation
+    // (single source of truth: the Settings form is the account manager).
+    void emailWatcher!.addAccount({ id: user, host, port, user, password });
     return { ok: true };
   });
 
   ipcMain.handle('settings:clearEmail', () => {
+    const existing = settings!.getEmailConfig();
     settings!.clearEmailConfig();
+    // Remove it from inbox watching too.
+    if (existing) void emailWatcher!.removeAccount(existing.user);
     return { ok: true };
   });
 
