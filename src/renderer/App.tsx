@@ -226,8 +226,21 @@ export default function App(): React.ReactElement {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) {
-      setTypedPhrase(EMPTY_PHRASES[0]);
-      return;
+      // Issue #96: under reduced motion the headline used to render the full
+      // phrase statically — it read as a FROZEN typing animation ("chat
+      // typing bug still there"). Still honor the motion preference (no
+      // looping type/delete cycle, no caret blink), but type the first
+      // phrase once, slowly, and hold it so the line is never stuck
+      // mid-state.
+      let pos = 0;
+      let timer: ReturnType<typeof setTimeout>;
+      const tick = () => {
+        pos++;
+        setTypedPhrase(EMPTY_PHRASES[0].slice(0, pos));
+        if (pos < EMPTY_PHRASES[0].length) timer = setTimeout(tick, 90);
+      };
+      timer = setTimeout(tick, 400);
+      return () => clearTimeout(timer);
     }
     let i = 0;
     let pos = 0;
