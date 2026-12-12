@@ -386,6 +386,7 @@ function cssEscape(value: string): string {
 import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
+import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 
 /** Result of trying to fill one field (used by the Tier 3 planner). */
 export interface FillResult {
@@ -766,6 +767,41 @@ export class ApplyAgent {
       }
       if (checkCancel()) return;
 
+      // Issue #104: iCIMS (and other JS-rendered ATS pages) mount the form
+      // AFTER domcontentloaded — an immediate scrape sees an empty page and
+      // fails with "no form found on page". Wait for selector-based form
+      // readiness (poll with backoff) before scraping.
+      this.deps.onStatus?.('Waiting for the application form to load…');
+      const ready = await waitForFormReady(page, {
+        url: row.url,
+        // Readiness = the real scrape succeeding — same evaluator the fill
+        // step uses, so "ready" can never disagree with "scrapable".
+        probe: async () => {
+          const s = await scrapeFields(page);
+          return s.ok
+            ? { form: true, fields: s.fields.length }
+            : { form: false, fields: 0 };
+        }
+      }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
+      if (!ready.ok) {
+        const reason = userFacingFormFailure(ready.error);
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'waitForFormReady',
+          detail: reason
+        });
+        applyStore.setState(jobId, 'failed', reason);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_completed',
+        operation: 'waitForFormReady',
+        detail: `form ready with ${ready.fields} field(s)`
+      });
+
       const scrape = await scrapeFields(page);
       this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'extractFormFields' });
       if (!scrape.ok) {
@@ -775,7 +811,9 @@ export class ApplyAgent {
           operation: 'extractFormFields',
           detail: scrape.error
         });
-        applyStore.setState(jobId, 'failed', scrape.error);
+        // A scrape failure after readiness still gets the user-facing copy —
+        // the form rendered and then vanished (SPA redirect) is a real case.
+        applyStore.setState(jobId, 'failed', userFacingFormFailure(scrape.error));
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
