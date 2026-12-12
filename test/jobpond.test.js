@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { searchJobs } from '../src/jobpond/client.js';
+import { searchJobs, fetchFreshJobs, markPool } from '../src/jobpond/client.js';
 import { scoreJob, rankJobs, resumeKeywords } from '../src/jobpond/fit-score.js';
 import { registerJobPondHandlers } from '../src/jobpond/ipc.js';
 import { startMockJobPond } from './mock-jobpond.js';
@@ -123,6 +123,101 @@ test('searchJobs throws on malformed responses', async () => {
   }
 });
 
+test('fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy)', async () => {
+  const queries = [];
+  const mock = await startMockJobPond({
+    jobs: JOBS,
+    onRequest: (query, path) => queries.push({ query, path }),
+  });
+  try {
+    await fetchFreshJobs(mock.url, {
+      limit: 20,
+      days: 7,
+      source: 'stapply:workday',
+      resumeText: 'SECRET RESUME CONTENT',
+    });
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0].path, '/pool/fresh');
+    assert.equal(queries[0].query.get('limit'), '20');
+    assert.equal(queries[0].query.get('days'), '7');
+    assert.equal(queries[0].query.get('source'), 'stapply:workday');
+    const raw = queries[0].query.toString();
+    assert.ok(!raw.includes('SECRET'), 'resume content must never reach the request');
+    assert.ok(!raw.includes('q'), 'fresh has no keyword param — keywords are scored locally');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('fetchFreshJobs passes fit_score through (Dec 2026 contract)', async () => {
+  const vpsJobs = [
+    {
+      url: 'https://mercy.wd1.myworkdayjobs.com/mercycareers/job/x',
+      company: 'Mercy',
+      title: 'Nurse Practitioner',
+      location: 'St Louis',
+      source: 'stapply:workday',
+      description: 'Care.',
+      first_seen: 1797027468879,
+      status: 'fresh',
+      fit_score: 0.87,
+    },
+    {
+      url: 'https://example.com/job/unscored',
+      company: 'Acme',
+      title: 'Engineer',
+      location: 'Remote',
+      source: 'stapply:greenhouse',
+      description: 'Build.',
+      first_seen: 1797027468880,
+      status: 'fresh',
+      fit_score: null,
+    },
+  ];
+  const mock = await startMockJobPond({ jobs: vpsJobs });
+  try {
+    const jobs = await fetchFreshJobs(mock.url, {});
+    assert.equal(jobs.length, 2);
+    assert.equal(jobs[0].fit_score, 0.87);
+    assert.equal(jobs[1].fit_score, null, 'unscored jobs must stay null, not 0');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('fit_score from the server is a hint, never a substitute for local scoring', () => {
+  const resume = {
+    title: 'Software Engineer',
+    skills: ['TypeScript', 'Node.js', 'PostgreSQL'],
+  };
+  const good = { ...JOBS[0], fit_score: 0.0 };
+  const bad = { ...JOBS[1], fit_score: 1.0 };
+  const ranked = rankJobs(resume, [bad, good]);
+  assert.equal(
+    ranked[0].id,
+    'j1',
+    'server fit_score=1.0 must not push an unrelated job above a locally-matching one',
+  );
+});
+
+test('markPool sends {url, status} per the Dec 2026 contract', async () => {
+  const bodies = [];
+  const mock = await startMockJobPond({
+    jobs: [],
+    onRequest: (_q, _p, body) => bodies.push({ body, headers: null }),
+  });
+  try {
+    await markPool(mock.url, { url: 'https://ats.example/j1', status: 'skipped' }, undefined, 'tok');
+    assert.equal(bodies.length, 1);
+    const sent = JSON.parse(bodies[0].body);
+    assert.equal(sent.url, 'https://ats.example/j1');
+    assert.equal(sent.status, 'skipped');
+    assert.ok(!('jobId' in sent), 'old jobId field must be gone');
+  } finally {
+    await mock.close();
+  }
+});
+
 test('searchJobs rejects an invalid baseUrl', async () => {
   await assert.rejects(() => searchJobs('not-a-url', {}), /baseUrl must be/);
 });
@@ -191,8 +286,11 @@ function fakeIpc() {
 }
 
 test('registerJobPondHandlers exposes jobpond:search and scores against injected resume', async () => {
-  const queries = [];
-  const mock = await startMockJobPond({ jobs: JOBS, onRequest: (q) => queries.push(q) });
+  const requests = [];
+  const mock = await startMockJobPond({
+    jobs: JOBS,
+    onRequest: (q, path) => requests.push({ q, path }),
+  });
   try {
     const ipc = fakeIpc();
     let resumeReads = 0;
@@ -212,9 +310,15 @@ test('registerJobPondHandlers exposes jobpond:search and scores against injected
     );
 
     assert.ok(resumeReads === 1, 'resume profile should be read once from main-process deps');
-    assert.equal(queries[0].get('q'), 'engineer');
-    assert.equal(queries[0].get('limit'), '10');
-    assert.ok(!queries[0].toString().includes('HACK'), 'renderer-provided resume field must be dropped');
+    // Dec 2026: ranked flows (resume parsed) prefer GET /pool/fresh over
+    // /pool/search; keywords are scored locally, not sent as q=.
+    assert.equal(requests[0].path, '/pool/fresh');
+    assert.equal(requests[0].q.get('limit'), '10');
+    assert.equal(requests[0].q.get('q'), null);
+    assert.ok(
+      !requests[0].q.toString().includes('HACK'),
+      'renderer-provided resume field must be dropped',
+    );
 
     assert.equal(result.jobs.length, 2);
     assert.equal(result.jobs[0].id, 'https://ats.example/j1');

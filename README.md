@@ -75,7 +75,7 @@ The job-search backend has two modes:
 | Mode | When | Behaviour |
 |------|------|-----------|
 | **Mock** (default) | `JOBLY_JOBPOND_URL` unset (or `JOBLY_JOBPOND_MOCK=1`) | App starts a local loopback server (`src/main/mock-jobpond.ts`) serving fixture jobs and Greenhouse-style application form pages, so search *and* the apply agent work fully offline. Force off with `JOBLY_JOBPOND_MOCK=0`. |
-| **Live** | `JOBLY_JOBPOND_URL=https://<vps>:8787` | Search hits the real JobPond VPS. Fixture URLs are replaced with real ATS pages the embedded agent can load. |
+| **Live** | `JOBLY_JOBPOND_URL=http://167.233.41.251:3120` (or unset — it's the default) | Search hits the real JobPond VPS on **:3120**. Fixture URLs are replaced with real ATS pages the embedded agent can load. (:8787 is the local mock port only.) |
 
 ### URL resolution and fallback chain
 
