@@ -815,8 +815,8 @@ export class ApplyAgent {
       // Issue #104: iCIMS (and other JS-rendered ATS pages) mount the form
       // AFTER domcontentloaded — an immediate scrape sees an empty page and
       // fails with "no form found on page". Wait for selector-based form
-      // readiness (poll with backoff) before scraping.
-      this.deps.onStatus?.('Waiting for the application form to load…');
+      // readiness (poll with backoff) before scraping. Progress goes to the
+      // modal run feed via onActivity (issue #102), never to chat via onStatus.
       const ready = await waitForFormReady(page, {
         url: row.url,
         // Readiness = the real scrape succeeding — same evaluator the fill
