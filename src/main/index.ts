@@ -88,16 +88,25 @@ function getParsedResumeLite(): ParsedResumeLite | null {
 /**
  * Slice #4 search pipeline: same contract as src/jobpond/ipc.js — search with
  * keywords only, then rank against the locally parsed resume.
+ *
+ * Dec 2026 contract: ranked/match flows (a parsed resume exists) prefer
+ * GET /pool/fresh — the VPS pre-sorts by server fit_score and first_seen, and
+ * local rankJobs re-scores against the resume (server fit_score is a hint
+ * only). Keyword flows (no resume parsed) keep GET /pool/search.
  */
 async function searchJobPond(params: {
   keywords: string[];
 }): Promise<{ jobs: unknown[]; fallback?: boolean }> {
-  const { searchJobs } = await import('../jobpond/client.js');
+  const { searchJobs, fetchFreshJobs } = await import('../jobpond/client.js');
   const { rankJobs } = await import('../jobpond/fit-score.js');
   const base = resolveJobPondUrl(process.env);
+  const parsedResume = getParsedResumeLite();
   let jobs;
   try {
-    jobs = await searchJobs(base, params);
+    jobs =
+      parsedResume != null
+        ? await fetchFreshJobs(base, { limit: 50 })
+        : await searchJobs(base, params);
   } catch (err) {
     // F1: the real feed is unreachable — fall back to the built-in sample
     // jobs instead of an empty modal, and TELL the user via chat:status so
@@ -118,7 +127,6 @@ async function searchJobPond(params: {
     }));
     return { jobs, fallback: true };
   }
-  const parsedResume = getParsedResumeLite();
   if (!parsedResume) {
     return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
   }
