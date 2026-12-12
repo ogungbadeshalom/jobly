@@ -59,6 +59,38 @@ export async function fetchFreshJobs(baseUrl, params = {}, fetchImpl = globalThi
 }
 
 /**
+ * Issue #112 defect 1: fetch fresh jobs source-by-source and report staged
+ * progress after each one, so a minutes-long search shows "checking adp…
+ * 30 jobs" instead of silence. Sources that fail are skipped (partial results
+ * beat none); an empty source list falls back to one unfiltered fetch.
+ *
+ * @param {string} baseUrl JobPond base URL
+ * @param {string[]} sources e.g. ["greenhouse:a", "stapply:adp"] (empty = no filter)
+ * @param {{limit?: number, days?: number}} [params]
+ * @param {(source: string|null, countSoFar: number) => void} [onProgress]
+ * @param {typeof fetch} [fetchImpl]
+ */
+export async function fetchFreshJobsBySource(baseUrl, sources, params = {}, onProgress, fetchImpl = globalThis.fetch) {
+  const list = Array.isArray(sources) ? sources.filter((s) => typeof s === 'string' && s.length > 0) : [];
+  const jobs = [];
+  if (list.length === 0) {
+    const fetched = await fetchFreshJobs(baseUrl, params, fetchImpl);
+    onProgress?.(null, fetched.length);
+    return fetched;
+  }
+  for (const source of list) {
+    try {
+      const fetched = await fetchFreshJobs(baseUrl, { ...params, source }, fetchImpl);
+      jobs.push(...fetched);
+    } catch {
+      // one dead source must not kill the whole search — keep going
+    }
+    onProgress?.(source, jobs.length);
+  }
+  return jobs;
+}
+
+/**
  * Search the JobPond service for jobs (keyword/semantic search — /pool/search).
  * Prefer fetchFreshJobs for ranked/match flows.
  *
