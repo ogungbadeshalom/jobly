@@ -21,6 +21,27 @@ export function extractKeywords(text) {
   return [...seen];
 }
 
+/**
+ * Issue #112 defect 6: "WHY IT FITS" tags showed bare stopwords ("in") and
+ * generic single words ("skills", "daily"). A matched keyword is only worth
+ * showing as a tag when it is meaningful: not a stopword, long enough, and
+ * not one of the generic filler words that match almost any posting.
+ */
+const WEAK_TAG_WORDS = new Set([
+  'in', 'on', 'at', 'to', 'of', 'a', 'an', 'as', 'is', 'be', 'or', 'by',
+  'skills', 'skill', 'daily', 'weekly', 'monthly', 'ability', 'abilities',
+  'strong', 'plus', 'preferred', 'required', 'requirements', 'benefits',
+  'office', 'must', 'etc', 'via', 'per', 'role', 'roles', 'using', 'use'
+]);
+
+export function isTagWorthyKeyword(token) {
+  if (typeof token !== 'string') return false;
+  const t = token.toLowerCase().trim();
+  if (t.length < 3) return false; // kills "in", "a", "of"…
+  if (STOP_WORDS.has(t) || WEAK_TAG_WORDS.has(t)) return false;
+  return true;
+}
+
 /** Keywords describing the candidate: resume title, skills, summary, raw text. */
 export function resumeKeywords(parsedResume) {
   const r = parsedResume || {};
@@ -74,7 +95,10 @@ export function scoreJob(parsedResume, job) {
     }
   }
 
-  return { score: Math.max(0, Math.min(100, score)), matchedKeywords: matched, reasons };
+  // Issue #112 defect 6: tags shown to the user are filtered to meaningful
+  // tokens ("fewer but better"); matching itself uses the full set.
+  const tagWorthy = matched.filter(isTagWorthyKeyword);
+  return { score: Math.max(0, Math.min(100, score)), matchedKeywords: tagWorthy, reasons };
 }
 
 /**
