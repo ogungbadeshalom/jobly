@@ -9,6 +9,12 @@ import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
+import { EmailWatcher } from './email-watcher';
+import { EmailCredentialStore } from './email-credentials';
+import { EmailStore } from './email-store';
+import { fetchRecentMessages, testConnection } from './email-imap';
+import { classifyEmail } from './email-classify';
+import { streamChat } from './llm';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
@@ -44,6 +50,7 @@ let lastReview: ReviewPayload | null = null;
 let lastSearchKeywords: string[] | null = null;
 let updateService: UpdateService | null = null;
 let updateState: UpdateState = { status: 'idle' };
+let emailWatcher: EmailWatcher | null = null;
 
 /**
  * Round 3: real-time agent activity. The tracker owns dedupe/pairing/
@@ -213,6 +220,29 @@ async function initStore(): Promise<void> {
   }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   settings = await SettingsStore.create(path.join(userData, 'settings.db'));
+
+  // Issue #114: email inbox watching. safeStorage encrypts app passwords at
+  // rest (DPAPI on Windows); feed lives in its own SQLite db; poll loop is
+  // read-only IMAP every 5 minutes. Classification uses streamChat — the
+  // same gateway path as chat — so email content never touches a
+  // third-party API.
+  const emailStore = await EmailStore.create(path.join(userData, 'email.db'));
+  const emailCreds = new EmailCredentialStore(userData, (await import('electron')).safeStorage);
+  emailWatcher = new EmailWatcher({
+    store: emailStore,
+    creds: emailCreds,
+    deps: {
+      fetchRecent: (config, limit) => fetchRecentMessages(config, limit),
+      classify: (email) => classifyEmail(email, (messages) => streamChat(messages as never, () => {})),
+      complete: async (messages) => streamChat(messages as never, () => {})
+    },
+    onFeedChange: (accountId) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('email:feed-updated', accountId);
+      }
+    }
+  });
+  emailWatcher.start();
   /** Issue #102: apply progress lives in the run progress modal, NOT chat.
    * State changes broadcast the queue (the modal's data source); no
    * chat:status narration for apply state changes. */
@@ -724,6 +754,55 @@ function registerIpc(): void {
     settings!.clearEmailConfig();
     return { ok: true };
   });
+
+  // ── Issue #114: email inbox watching ─────────────────────────────────
+  ipcMain.handle('email:accounts', () => emailWatcher!.listAccounts());
+
+  ipcMain.handle('email:add-account', async (_e, account) => {
+    const a = (account ?? {}) as Record<string, unknown>;
+    const host = String(a.host ?? '').trim();
+    const port = Number(a.port ?? 993);
+    const user = String(a.user ?? '').trim();
+    const password = String(a.password ?? '');
+    if (!host || !user || !password || !Number.isFinite(port) || port <= 0) {
+      return { ok: false, error: 'host, port, user and password are required' };
+    }
+    // TLS only: refuse non-993-style plaintext ports unless TLS is implied.
+    if (port !== 993 && port !== 143 && port !== 293) {
+      return { ok: false, error: 'unsupported IMAP port — use 993 (TLS)' };
+    }
+    try {
+      await emailWatcher!.addAccount({ id: user, host, port, user, password });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('email:remove-account', async (_e, id: string) => {
+    await emailWatcher!.removeAccount(String(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('email:test-connection', async (_e, config) => {
+    const c = (config ?? {}) as Record<string, unknown>;
+    const result = await testConnection({
+      host: String(c.host ?? '').trim(),
+      port: Number(c.port ?? 993),
+      user: String(c.user ?? '').trim(),
+      password: String(c.password ?? '')
+    });
+    return result;
+  });
+
+  ipcMain.handle('email:feed', async (_e, accountId: string) => emailWatcher!.getFeed(String(accountId)));
+
+  ipcMain.handle('email:mark-seen', (_e, id: number) => {
+    void emailWatcher!.markSeen(Number(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('email:poll-now', async () => emailWatcher!.pollNow());
 
   ipcMain.handle('settings:setOnboardingStatus', (_e, status: string) => {
     if (status !== 'completed' && status !== 'skipped') {

@@ -78,6 +78,21 @@ const api = {
   setEmailConfig: (config: Record<string, unknown>) =>
     ipcRenderer.invoke('settings:setEmail', config),
   clearEmailConfig: () => ipcRenderer.invoke('settings:clearEmail'),
+  // ── Issue #114: email inbox watching ─────────────────────────────────
+  emailAccounts: () => ipcRenderer.invoke('email:accounts'),
+  emailAddAccount: (account: Record<string, unknown>) =>
+    ipcRenderer.invoke('email:add-account', account),
+  emailRemoveAccount: (id: string) => ipcRenderer.invoke('email:remove-account', id),
+  emailTestConnection: (config: Record<string, unknown>) =>
+    ipcRenderer.invoke('email:test-connection', config),
+  emailFeed: (accountId: string) => ipcRenderer.invoke('email:feed', accountId),
+  emailMarkSeen: (id: number) => ipcRenderer.invoke('email:mark-seen', id),
+  emailPollNow: () => ipcRenderer.invoke('email:poll-now'),
+  onEmailFeedUpdated: (cb: (accountId: string) => void) => {
+    const listener = (_e: unknown, accountId: string) => cb(accountId);
+    ipcRenderer.on('email:feed-updated', listener);
+    return () => ipcRenderer.removeListener('email:feed-updated', listener);
+  },
   setOnboardingStatus: (status: string) =>
     ipcRenderer.invoke('settings:setOnboardingStatus', status),
   seedOnboardingAnswers: (answers: Array<{ question: string; answer: string }>) =>
