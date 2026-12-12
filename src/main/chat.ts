@@ -2,6 +2,7 @@ import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent } from './intent-router';
+import { scrubPrivacyViolations } from './privacy-guard';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
 export interface JobSearchOutcome {
@@ -127,11 +128,23 @@ export async function handleChatSend(
   );
 
   let assistantText = '';
+  // Privacy guard (issue #98): raw model output is accumulated here; only
+  // diffs of its scrubbed form are ever passed to onDelta, so no blocklisted
+  // string can reach the chat pane. If scrubbing rewrites earlier output
+  // (identity-leak deflection), emission stops — the renderer is append-only
+  // and the fully-scrubbed text is what gets persisted below.
+  let scrubbedText = '';
   emitPhase('tool_call', 'composingReply');
   try {
     await streamChat(llmMessages, (delta) => {
       assistantText += delta;
-      handlers.onDelta(conversationId, delta);
+      const scrubbed = scrubPrivacyViolations(assistantText);
+      if (scrubbed.startsWith(scrubbedText)) {
+        const diff = scrubbed.slice(scrubbedText.length);
+        if (diff.length > 0) handlers.onDelta(conversationId, diff);
+        scrubbedText = scrubbed;
+      }
+      // not an extension → scrubbing rewrote something; emit nothing further
     });
   } catch (err) {
     emitPhase('tool_failed', 'composingReply');
@@ -153,7 +166,7 @@ export async function handleChatSend(
     // Mid-stream failure: whatever was already streamed to the user must be
     // persisted, otherwise a reload shows the question with no reply at all.
     if (assistantText.length > 0) {
-      store.appendMessage(conversationId, 'assistant', assistantText);
+      store.appendMessage(conversationId, 'assistant', scrubPrivacyViolations(assistantText));
     }
     throw err;
   }
@@ -171,6 +184,10 @@ export async function handleChatSend(
     const assistant = store.appendMessage(conversationId, 'assistant', fallback);
     return { assistant, user, jobSearch: null };
   }
-  const assistant = store.appendMessage(conversationId, 'assistant', assistantText);
+  const assistant = store.appendMessage(
+    conversationId,
+    'assistant',
+    scrubPrivacyViolations(assistantText)
+  );
   return { assistant, user, jobSearch: null };
 }
