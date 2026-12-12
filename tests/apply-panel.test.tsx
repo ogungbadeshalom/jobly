@@ -102,7 +102,10 @@ describe('ApplyPanel', () => {
     fireEvent.click(screen.getByText('Start applying'));
     expect(onStart).toHaveBeenCalled();
     rerender(<ApplyPanel queue={[QUEUE[0]]} review={null} onStart={onStart} onSubmit={() => {}} onLearn={() => {}} />);
-    expect((screen.getByText('Nothing queued') as HTMLButtonElement).disabled).toBe(true);
+    // Issue #112 defect 2: rows exist (awaiting-review) so the button must not
+    // claim "Nothing queued" — it shows the queue count and stays disabled.
+    const startBtn = screen.getByText(/in queue|Start applying/) as HTMLButtonElement;
+    expect(startBtn.disabled).toBe(true);
   });
 
   // v12 QA blocker D3: a row stuck in `Filling…` had no Cancel button, so a
