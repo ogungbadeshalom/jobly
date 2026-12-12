@@ -6,6 +6,16 @@
  */
 
 import { ImapFlow } from 'imapflow';
+import { setDefaultAutoSelectFamily } from 'node:net';
+
+// Same Happy-Eyeballs fix as llm.ts: on networks with a black-holed IPv6
+// route, the default connect order can hang until timeout. Race both
+// families instead. Best-effort — older Node builds lack the API.
+try {
+  setDefaultAutoSelectFamily(true);
+} catch {
+  // API unavailable on this Node — fall back to default connect behavior.
+}
 
 export interface ImapConfig {
   host: string;
