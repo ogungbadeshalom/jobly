@@ -14,6 +14,7 @@ import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { detectJobIntent } from './intent-router';
+import { progressNarration } from './search-progress';
 import { installMainWindowNavGuards } from './window-guards';
 import {
   AgentActivityTracker,
@@ -93,10 +94,20 @@ function getParsedResumeLite(): ParsedResumeLite | null {
  * local rankJobs re-scores against the resume (server fit_score is a hint
  * only). Keyword flows (no resume parsed) keep GET /pool/search.
  */
+const SEARCH_SOURCES = [
+  'stapply:workday',
+  'stapply:greenhouse',
+  'stapply:icims',
+  'stapply:adp'
+];
+
 async function searchJobPond(params: {
   keywords: string[];
+  onProgress?: (source: string | null, countSoFar: number) => void;
 }): Promise<{ jobs: unknown[]; fallback?: boolean }> {
-  const { searchJobs, fetchFreshJobs } = await import('../jobpond/client.js');
+  const { searchJobs, fetchFreshJobs, fetchFreshJobsBySource } = await import(
+    '../jobpond/client.js'
+  );
   const { rankJobs } = await import('../jobpond/fit-score.js');
   const base = resolveJobPondUrl(process.env);
   const parsedResume = getParsedResumeLite();
@@ -104,7 +115,14 @@ async function searchJobPond(params: {
   try {
     jobs =
       parsedResume != null
-        ? await fetchFreshJobs(base, { limit: 50 })
+        ? // Issue #112 defect 1: fetch source-by-source with progress so the
+          // chat can narrate ("checking adp… 30 jobs so far") during the wait.
+          await fetchFreshJobsBySource(
+            base,
+            SEARCH_SOURCES,
+            { limit: 50 },
+            params.onProgress
+          )
         : await searchJobs(base, params);
   } catch (err) {
     // F1: the real feed is unreachable — fall back to the built-in sample
@@ -395,7 +413,12 @@ function registerIpc(): void {
       // The jobpond:search handler was registered on ipcMain; call the shared
       // searchJobPond helper directly. Errors must not look like zero results:
       // pass the reason through so the renderer shows an error + retry.
-      const r = await searchJobPond({ keywords }).catch((err: unknown) => ({
+      const r = await searchJobPond({
+        keywords,
+        // Issue #112 defect 1: stream staged progress into the chat as each
+        // source batch lands — no minutes-long silent "Searching job feeds…".
+        onProgress: (source, countSoFar) => onStatus(progressNarration(source, countSoFar))
+      }).catch((err: unknown) => ({
         error: err instanceof Error ? err.message : String(err)
       }));
       if ('error' in (r as { error?: string })) {
