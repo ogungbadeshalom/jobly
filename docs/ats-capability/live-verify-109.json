@@ -1,0 +1,40 @@
+{
+  "workday": {
+    "platform": "workday",
+    "hops": [
+      "Apply",
+      "Apply"
+    ],
+    "fieldsFound": 0,
+    "fieldList": [],
+    "reached": "no form after 2 hops",
+    "error": null
+  },
+  "adp": {
+    "platform": "adp",
+    "hops": [],
+    "fieldsFound": 5,
+    "fieldList": [
+      "vendor-search-handler[text]",
+      "chkbox-id[checkbox]",
+      "select-all-hosts-groups-handler[checkbox]",
+      "select-all-vendor-groups-handler[checkbox]",
+      "select-all-vendor-leg-handler[checkbox]"
+    ],
+    "reached": "form via main",
+    "error": null
+  },
+  "icims": {
+    "platform": "icims",
+    "hops": [
+      "Apply for this job onlineApply"
+    ],
+    "fieldsFound": 2,
+    "fieldList": [
+      "css_loginName[email]",
+      "h-captcha-response[textarea]"
+    ],
+    "reached": "form via https://careers-prismvisiongroup.icims.com/jobs/45531/sr.-director%2c-site-relia",
+    "error": null
+  }
+}
