@@ -117,3 +117,53 @@ export async function waitForFormReady(
 export function userFacingFormFailure(_error: string): string {
   return "This application page didn't load a form — try again or skip.";
 }
+
+/**
+ * Live iCIMS follow-up (issue #104): the application form on real iCIMS
+ * pages renders inside #icims_content_iframe, not the main document. A
+ * top-level-only probe finds at best the job-SEARCH form (keyword/location
+ * inputs) and at worst nothing.
+ *
+ * collectFormControls scans the main document AND same-origin iframes,
+ * skipping job-search shells (<form> whose fillable controls are all
+ * search inputs) and preferring the form with the most fillable controls.
+ * Pure DOM — works on a real page document or jsdom in tests.
+ */
+export function collectFormControls(doc: {
+  querySelectorAll: (sel: string) => ArrayLike<Element>;
+}): { form: boolean; fields: number } {
+  const FILLABLE =
+    'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select';
+  const SEARCHY = /search|keyword|location/i;
+
+  /** Fillable, non-search controls of one form. */
+  const countForm = (form: Element): number => {
+    const controls = Array.from(form.querySelectorAll(FILLABLE));
+    const meaningful = controls.filter((el) => {
+      const id = (el.getAttribute('id') ?? '').toString();
+      const name = (el.getAttribute('name') ?? '').toString();
+      // A control counts when neither its id nor name looks like search UI.
+      return !(SEARCHY.test(id) && SEARCHY.test(name)) || (id === '' && name === '');
+    });
+    return meaningful.length;
+  };
+
+  let best = 0;
+  for (const form of Array.from(doc.querySelectorAll('form'))) {
+    best = Math.max(best, countForm(form));
+  }
+  // Same-origin iframes (iCIMS hosts its apply form in one). Accessing
+  // contentDocument of a cross-origin frame throws or returns null — skip.
+  for (const frame of Array.from(doc.querySelectorAll('iframe'))) {
+    try {
+      const inner = (frame as HTMLIFrameElement).contentDocument;
+      if (!inner) continue;
+      for (const form of Array.from(inner.querySelectorAll('form'))) {
+        best = Math.max(best, countForm(form));
+      }
+    } catch {
+      // cross-origin — not accessible, and not ours to fill
+    }
+  }
+  return { form: best > 0, fields: best };
+}

@@ -8,7 +8,7 @@
 // DPAPI-encrypted cookies from a copied profile may not decrypt in the copied
 // dir — a re-login on protected sites is an accepted tradeoff (snapshot
 // semantics).
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Page, type Frame } from 'playwright-core';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
@@ -243,61 +243,82 @@ export function assertAgentWindowIsolated(
   // null/no id = the Playwright-owned process: trivially isolated.
 }
 
-/** Enumerate form fields via Playwright locator/eval APIs — same shape as v1. */
-async function scrapeFields(page: Page): Promise<
+/** Enumerate form fields via Playwright locator/eval APIs — same shape as v1.
+ * Issue #104: frame-aware — iCIMS renders its apply form inside
+ * #icims_content_iframe, so the main-frame probe alone sees an empty page.
+ * Each same-origin child frame is probed; the frame with a real form wins. */
+export async function scrapeFields(page: Page): Promise<
   { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
 > {
-  try {
-    const result = await page.evaluate(() => {
-      const form = document.querySelector('form');
-      if (!form) return { ok: false as const, error: 'no form found on page' };
-      const controls = Array.from(form.querySelectorAll('input, textarea, select'));
-      const fields: Record<string, unknown>[] = [];
-      for (const el of controls) {
-        const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
-        const input = el as HTMLInputElement;
-        if (typeAttr === 'hidden' || typeAttr === 'submit' || typeAttr === 'button') continue;
-        let type = 'text';
-        if (el.tagName === 'TEXTAREA') type = 'textarea';
-        else if (el.tagName === 'SELECT') type = 'select';
-        else if (typeAttr === 'checkbox' || typeAttr === 'radio') type = 'checkbox';
-        else if (typeAttr === 'file') type = 'file';
-        else if (typeAttr === 'email') type = 'email';
-        else if (typeAttr === 'tel') type = 'tel';
-        else if (typeAttr === 'url') type = 'url';
-        const labelFor = el.id
-          ? document.querySelector('label[for="' + CSS.escape(el.id) + '"]')
-          : null;
-        const label = labelFor
-          ? (labelFor.textContent || '').trim()
-          : el.closest('label')
-            ? (el.closest('label')!.textContent || '').trim()
-            : '';
-        fields.push({
-          id: input.name || el.id || 'field_' + fields.length,
-          label,
-          nameAttr: el.getAttribute('name') || '',
-          type,
-          required: input.required || !!el.getAttribute('aria-required'),
-          options:
-            el.tagName === 'SELECT'
-              ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
-              : undefined
-        });
-      }
-      return {
-        ok: true as const,
-        fields,
-        submitText:
-          (form.querySelector('[type=submit], button') as HTMLElement | null)?.textContent || ''
-      };
-    });
-    return result as
-      | { ok: true; fields: FormField[]; submitText: string }
-      | { ok: false; error: string };
-  } catch (err) {
-    return { ok: false, error: String((err as Error).message ?? err) };
+  const scrapeOne = async (scope: Page | Frame): Promise<
+    { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
+  > => {
+    try {
+      const result = await scope.evaluate(() => {
+        const form = document.querySelector('form');
+        if (!form) return { ok: false as const, error: 'no form found on page' };
+        const controls = Array.from(form.querySelectorAll('input, textarea, select'));
+        const fields: Record<string, unknown>[] = [];
+        for (const el of controls) {
+          const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
+          const input = el as HTMLInputElement;
+          if (typeAttr === 'hidden' || typeAttr === 'submit' || typeAttr === 'button') continue;
+          let type = 'text';
+          if (el.tagName === 'TEXTAREA') type = 'textarea';
+          else if (el.tagName === 'SELECT') type = 'select';
+          else if (typeAttr === 'checkbox' || typeAttr === 'radio') type = 'checkbox';
+          else if (typeAttr === 'file') type = 'file';
+          else if (typeAttr === 'email') type = 'email';
+          else if (typeAttr === 'tel') type = 'tel';
+          else if (typeAttr === 'url') type = 'url';
+          const labelFor = el.id
+            ? document.querySelector('label[for="' + CSS.escape(el.id) + '"]')
+            : null;
+          const label = labelFor
+            ? (labelFor.textContent || '').trim()
+            : el.closest('label')
+              ? (el.closest('label')!.textContent || '').trim()
+              : '';
+          fields.push({
+            id: input.name || el.id || 'field_' + fields.length,
+            label,
+            nameAttr: el.getAttribute('name') || '',
+            type,
+            required: input.required || !!el.getAttribute('aria-required'),
+            options:
+              el.tagName === 'SELECT'
+                ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
+                : undefined
+          });
+        }
+        return {
+          ok: true as const,
+          fields,
+          submitText:
+            (form.querySelector('[type=submit], button') as HTMLElement | null)?.textContent || ''
+        };
+      });
+      return result as
+        | { ok: true; fields: FormField[]; submitText: string }
+        | { ok: false; error: string };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  };
+
+  // Main frame first; then any child frames (iCIMS: the form is in a child).
+  // A child frame's result wins when the main frame has no usable form.
+  const mainResult = await scrapeOne(page);
+  if (mainResult.ok && mainResult.fields.length > 0) return mainResult;
+  const framesFn = (page as Page & { frames?: () => Frame[] }).frames;
+  if (typeof framesFn === 'function') {
+    for (const frame of framesFn.call(page)) {
+      if (frame === (page as unknown as Frame)) continue; // main already probed
+      const r = await scrapeOne(frame as unknown as Page);
+      if (r.ok && r.fields.length > 0) return r;
+    }
   }
+  return mainResult;
 }
 
 /**
@@ -305,39 +326,63 @@ async function scrapeFields(page: Page): Promise<
  * exact text → case-insensitive text → option value. File inputs use
  * setInputFiles — v2 fixes v1's known "file inputs must be attached
  * natively" limitation. Playwright fires input/change events itself.
+ * Issue #104: frame-aware — when the main frame lacks the field, child
+ * frames (iCIMS's #icims_content_iframe) are tried in order.
  */
-async function fillOne(page: Page, id: string, value: string): Promise<{ ok: boolean; reason?: string }> {
-  const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
-  if ((await locator.count()) === 0) return { ok: false };
-  const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
-  if (tag === 'select') {
-    const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
-    const options = await select.locator('option').allTextContents();
-    const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
-    let chosen: string | null = null;
-    for (let i = 0; i < options.length; i++) {
-      if (options[i].trim() === value) { chosen = values[i]; break; }
-    }
-    if (chosen === null) {
+export async function fillOne(
+  scope: Page,
+  id: string,
+  value: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const fillInScope = async (page: Page): Promise<{ ok: boolean; reason?: string }> => {
+    const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
+    if ((await locator.count()) === 0) return { ok: false };
+    const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
+    if (tag === 'select') {
+      const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
+      const options = await select.locator('option').allTextContents();
+      const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+      let chosen: string | null = null;
       for (let i = 0; i < options.length; i++) {
-        if (options[i].trim().toLowerCase() === value.toLowerCase()) { chosen = values[i]; break; }
+        if (options[i].trim() === value) { chosen = values[i]; break; }
       }
-    }
-    if (chosen === null) {
-      for (const v of values) {
-        if (v === value) { chosen = v; break; }
+      if (chosen === null) {
+        for (let i = 0; i < options.length; i++) {
+          if (options[i].trim().toLowerCase() === value.toLowerCase()) { chosen = values[i]; break; }
+        }
       }
+      if (chosen === null) {
+        for (const v of values) {
+          if (v === value) { chosen = v; break; }
+        }
+      }
+      if (chosen === null) return { ok: false, reason: 'no matching option' };
+      await select.selectOption(chosen);
+      return { ok: true };
     }
-    if (chosen === null) return { ok: false, reason: 'no matching option' };
-    await select.selectOption(chosen);
+    if (tag === 'input' && (await locator.getAttribute('type')) === 'file') {
+      // File inputs need a real path; Playwright attaches natively.
+      return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
+    }
+    await locator.fill(value);
     return { ok: true };
+  };
+
+  const mainResult = await fillInScope(scope).catch(() => ({ ok: false }));
+  if (mainResult.ok) return mainResult;
+  // Main frame doesn't hold the field — try child frames (iCIMS).
+  const framesFn = (scope as Page & { frames?: () => Frame[] }).frames;
+  if (typeof framesFn === 'function') {
+    for (const frame of framesFn.call(scope)) {
+      try {
+        const r = await fillInScope(frame as unknown as Page);
+        if (r.ok) return r;
+      } catch {
+        // frame navigated away / cross-origin — try the next
+      }
+    }
   }
-  if (tag === 'input' && (await locator.getAttribute('type')) === 'file') {
-    // File inputs need a real path; Playwright attaches natively.
-    return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
-  }
-  await locator.fill(value);
-  return { ok: true };
+  return mainResult;
 }
 
 /** Attach a resume to the first empty file input on the page (if any). */
