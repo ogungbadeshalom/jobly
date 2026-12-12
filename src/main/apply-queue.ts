@@ -319,6 +319,24 @@ export class ApplyStore {
     return stale;
   }
 
+  /**
+   * Issue #112 defect 4: failed/cancelled rows from a previous session
+   * persist forever and mix into new runs. Called once at startup (before the
+   * user can start anything new): drop stale failed/cancelled rows. Submitted
+   * rows are history and stay; active queued rows are untouched.
+   * Returns the job_ids removed.
+   */
+  clearStaleFailures(): string[] {
+    const stale = this.all<ApplicationRow>(
+      "SELECT job_id FROM applications WHERE state IN ('failed','cancelled')"
+    ).map((r) => r.job_id);
+    for (const jobId of stale) {
+      this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
+    }
+    if (stale.length > 0) this.flush();
+    return stale;
+  }
+
   setMeta(key: string, value: string): void {
     this.db.run(
       'INSERT INTO apply_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
