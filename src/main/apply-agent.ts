@@ -548,6 +548,7 @@ import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from '.
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
+import { friendlyFailure } from './friendly-failure';
 import { collectFields } from './form-collect';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 
@@ -900,7 +901,9 @@ export class ApplyAgent {
       try {
         assertHttpUrl(row.url);
       } catch (err) {
-        applyStore.setState(jobId, 'failed', String((err as Error).message ?? err));
+        const raw = String((err as Error).message ?? err);
+        console.error(`[apply-agent] job ${jobId}: ${raw}`);
+        applyStore.setState(jobId, 'failed', friendlyFailure(raw));
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
@@ -924,7 +927,7 @@ export class ApplyAgent {
           console.error(`[apply-agent] job ${jobId}:`, reason);
 
           this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'navigate', detail: reason });
-          applyStore.setState(jobId, 'failed', reason);
+          applyStore.setState(jobId, 'failed', friendlyFailure(reason));
           this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
           return;
         }
@@ -1208,7 +1211,10 @@ export class ApplyAgent {
       }
 
       this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'processJob', detail: message });
-      applyStore.setState(jobId, 'failed', message);
+      // Issue #112 defect 5: the row's error is user-facing — store the
+      // friendly mapping, never the raw Playwright/stack string (raw detail
+      // is already logged above).
+      applyStore.setState(jobId, 'failed', friendlyFailure(message));
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
     }
   }

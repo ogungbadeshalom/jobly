@@ -329,7 +329,10 @@ describe('v12 QA blockers', () => {
     });
     await agent.processJob(JOB.id);
     expect(store.getByJobId(JOB.id)!.state).toBe('failed');
-    expect(store.getByJobId(JOB.id)!.error).toMatch(/timed out|timeout/i);
+    // Issue #112 defect 5: the row error is user-facing friendly copy — it
+    // still names the failure class (too-long load), not a raw Playwright
+    // timeout string.
+    expect(store.getByJobId(JOB.id)!.error).toMatch(/took too long/i);
     store.close();
   });
 
