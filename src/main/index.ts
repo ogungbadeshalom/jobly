@@ -205,6 +205,12 @@ async function initStore(): Promise<void> {
   if (swept.length > 0) {
     console.log(`apply queue: swept ${swept.length} stale loopback application(s)`);
   }
+  // Issue #112 defect 4: failed/cancelled rows from a previous session mix
+  // into new runs — clear them once at startup (submitted rows stay).
+  const clearedStale = applyStore.clearStaleFailures();
+  if (clearedStale.length > 0) {
+    console.log(`apply queue: cleared ${clearedStale.length} stale failed/cancelled application(s)`);
+  }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   settings = await SettingsStore.create(path.join(userData, 'settings.db'));
   /** Issue #102: apply progress lives in the run progress modal, NOT chat.
