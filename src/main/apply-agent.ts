@@ -357,6 +357,18 @@ export async function clickApplyCandidate(
       if (did) return true;
     } catch { /* next */ }
   }
+  // 4. SPA-router fallback: an href ending in /apply (or an applyUrl link)
+  // IS the destination — navigate to it directly. Live verification
+  // (issue #109): Workday's adventureButton click can be a router no-op.
+  if (candidate.href && /\/apply\/?$|applyurl/i.test(candidate.href)) {
+    try {
+      await page.goto(candidate.href, {
+        waitUntil: 'domcontentloaded',
+        timeout: 45_000
+      });
+      return true;
+    } catch { /* fall through */ }
+  }
   return false;
 }
 
