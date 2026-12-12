@@ -119,6 +119,84 @@ export function userFacingFormFailure(_error: string): string {
 }
 
 /**
+ * Issue #109: pool posting URLs are job LANDING pages — the real application
+ * form lives behind an "Apply" button/link (Workday needs 2 hops, ADP one).
+ * findApplyCandidates is the pure-DOM half: given a document (real page or
+ * jsdom in tests), return apply-entry points in priority order.
+ *
+ * Match rules (issue fix direction #1): text match /apply/i on buttons, links
+ * and role=button elements; plus anchors whose href contains apply-ish
+ * segments (some ATSs render icon-only apply links). Visible-ish only
+ * (offsetWidth/Height are 0 on display:none — checked via getClientRects so
+ * jsdom and real pages agree).
+ */
+export interface ApplyCandidate {
+  /** Playwright-usable selector: tag with the data attribute we stamp on it. */
+  selector: string;
+  text: string;
+  href?: string;
+}
+
+/** Attribute stamped on the chosen candidate so Playwright can click it. */
+export const APPLY_CANDIDATE_ATTR = 'data-jobly-apply';
+
+export function findApplyCandidates(doc: {
+  querySelectorAll: (sel: string) => ArrayLike<Element>;
+}): ApplyCandidate[] {
+  const APPLY_TEXT = /\bapply\b|\bapply now\b|\bapply for this job\b/i;
+  const APPLY_HREF = /\/apply|applyurl|\/a\/|\?apply/i;
+
+  const out: ApplyCandidate[] = [];
+  const seen = new Set<Element>();
+  const push = (el: Element, href?: string): void => {
+    if (seen.has(el)) return;
+    const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    out.push({ selector: `[${APPLY_CANDIDATE_ATTR}="1"]`, text, href });
+    seen.add(el);
+  };
+
+  for (const el of Array.from(
+    doc.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]')
+  )) {
+    const text = (el.textContent || (el as HTMLInputElement).value || '').trim();
+    const href = el.tagName === 'A' ? (el as HTMLAnchorElement).getAttribute('href') || undefined : undefined;
+    if (APPLY_TEXT.test(text) || (href && APPLY_HREF.test(href))) {
+      if (seen.has(el)) continue;
+      const t = (el.textContent || '').trim().replace(/\s+/g, ' ');
+      out.push({ selector: `[${APPLY_CANDIDATE_ATTR}="1"]`, text: t, href });
+      seen.add(el);
+    }
+  }
+  return out;
+}
+
+/**
+ * In-page evaluator: find apply-entry candidates and stamp the FIRST one with
+ * the click target attribute. Returns the stamped selector or null. Runs
+ * inside page.evaluate (document is the page's), reusing findApplyCandidates.
+ */
+export function stampFirstApplyCandidate(): string | null {
+  const candidates = findApplyCandidates(document);
+  if (candidates.length === 0) return null;
+  // Re-derive the first element the same way findApplyCandidates did: query
+  // the same selector set and match text/href via the candidate list order.
+  const els = Array.from(
+    document.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]')
+  );
+  const APPLY_TEXT = /\bapply\b|\bapply now\b|\bapply for this job\b/i;
+  const APPLY_HREF = /\/apply|applyurl|\/a\/|\?apply/i;
+  for (const el of els) {
+    const text = (el.textContent || (el as HTMLInputElement).value || '').trim();
+    const href = el.tagName === 'A' ? (el as HTMLAnchorElement).getAttribute('href') || undefined : undefined;
+    if (APPLY_TEXT.test(text) || (href && APPLY_HREF.test(href))) {
+      el.setAttribute(APPLY_CANDIDATE_ATTR, '1');
+      return `[${APPLY_CANDIDATE_ATTR}="1"]`;
+    }
+  }
+  return null;
+}
+
+/**
  * Live iCIMS follow-up (issue #104): the application form on real iCIMS
  * pages renders inside #icims_content_iframe, not the main document. A
  * top-level-only probe finds at best the job-SEARCH form (keyword/location

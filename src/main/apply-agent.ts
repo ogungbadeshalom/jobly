@@ -255,9 +255,16 @@ export async function scrapeFields(page: Page): Promise<
   > => {
     try {
       const result = await scope.evaluate(() => {
+        // Issue #109: Workday's real apply form has ZERO <form> elements —
+        // bare React inputs. Prefer form-wrapped controls; fall back to ALL
+        // recognizable controls in the document (the same "any recognizable
+        // field set" waitForFormReady already accepts).
         const form = document.querySelector('form');
-        if (!form) return { ok: false as const, error: 'no form found on page' };
-        const controls = Array.from(form.querySelectorAll('input, textarea, select'));
+        const controlNodes =
+          form && form.querySelectorAll('input, textarea, select').length > 0
+            ? form.querySelectorAll('input, textarea, select')
+            : document.querySelectorAll('input, textarea, select');
+        const controls = Array.from(controlNodes);
         const fields: Record<string, unknown>[] = [];
         for (const el of controls) {
           const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
@@ -295,10 +302,11 @@ export async function scrapeFields(page: Page): Promise<
           ok: true as const,
           fields,
           submitText:
-            (form.querySelector('[type=submit], button') as HTMLElement | null)?.textContent || ''
+            ((form || document).querySelector('[type=submit], button') as HTMLElement | null)
+              ?.textContent || ''
         };
       });
-      return result as
+      return result as unknown as
         | { ok: true; fields: FormField[]; submitText: string }
         | { ok: false; error: string };
     } catch (err) {
@@ -426,12 +434,83 @@ function cssEscape(value: string): string {
   return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
 }
 
+/**
+ * Issue #109: how many Apply-button hops the agent may take when a landing
+ * page shows no form. Workday needs 2 (Apply -> Apply -> 6-step wizard); ADP
+ * and iCIMS need 1.
+ */
+export const MAX_APPLY_HOPS = 2;
+
+/** Minimal page surface navigateApplyHops needs (Playwright Page satisfies it). */
+export interface ApplyHopPage {
+  url: () => string;
+  evaluate: (fn: () => unknown) => Promise<unknown>;
+  click: (selector: string, opts?: { timeout?: number }) => Promise<void>;
+  frames?: () => Array<{
+    url: () => string;
+    evaluate: (fn: () => unknown) => Promise<unknown>;
+    click: (selector: string, opts?: { timeout?: number }) => Promise<void>;
+  }>;
+}
+
+/**
+ * Issue #109: click through Apply entry points until a form-bearing page
+ * appears (or hops run out). Each hop stamps the first apply-entry candidate
+ * in-page (pure-DOM matcher from form-readiness) and clicks it — main frame
+ * first, then child frames (iCIMS keeps its Apply inside
+ * #icims_content_iframe). Returns the number of successful hops (0 when no
+ * apply entry was found); the caller re-runs waitForFormReady afterwards.
+ * Hop narration goes through emit -> onActivity (run modal), never chat.
+ */
+export async function navigateApplyHops(
+  page: ApplyHopPage,
+  _jobId: string,
+  emit?: (detail: string) => void,
+  maxHops: number = MAX_APPLY_HOPS
+): Promise<number> {
+  let hops = 0;
+  for (let i = 0; i < maxHops; i++) {
+    type HopScope = ReturnType<NonNullable<ApplyHopPage['frames']>>[number];
+    const self = page as unknown as HopScope;
+    const scopes: HopScope[] = [self, ...(page.frames?.() ?? []).filter((f) => f !== (page as unknown))];
+    let clicked = false;
+    for (const scope of scopes) {
+      try {
+        const selector = (await scope.evaluate(() => stampFirstApplyCandidate())) as string | null;
+        if (!selector) continue;
+        const urlBefore = page.url();
+        await scope.click(selector, { timeout: 5_000 });
+        // Give SPA/redirect navigations a beat; the caller's readiness poll
+        // does the real waiting.
+        await new Promise((r) => setTimeout(r, 1_500));
+        hops++;
+        clicked = true;
+        emit?.(`clicked Apply entry (${hops}): ${urlBefore} -> ${page.url()}`);
+        break;
+      } catch {
+        // stamp/click failed in this scope (cross-origin frame, detached
+        // element) - try the next scope
+      }
+    }
+    if (!clicked) break;
+  }
+  return hops;
+}
+
 // ─── TIER 2 + CACHE + TIER 3 (final architecture) ──────────────────────────
 
 import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
-import { waitForFormReady, userFacingFormFailure } from './form-readiness';
+import { waitForFormReady, userFacingFormFailure, stampFirstApplyCandidate } from './form-readiness';
+
+/**
+ * Issue #109: pure-DOM apply-entry discovery on a landing page. Re-exported
+ * here for tests and for the shell; the implementation lives in
+ * form-readiness.ts next to the other pure-DOM helpers.
+ */
+export { findApplyCandidates, APPLY_CANDIDATE_ATTR } from './form-readiness';
+export type { ApplyCandidate } from './form-readiness';
 
 /** Result of trying to fill one field (used by the Tier 3 planner). */
 export interface FillResult {
@@ -817,7 +896,7 @@ export class ApplyAgent {
       // fails with "no form found on page". Wait for selector-based form
       // readiness (poll with backoff) before scraping. Progress goes to the
       // modal run feed via onActivity (issue #102), never to chat via onStatus.
-      const ready = await waitForFormReady(page, {
+      const initialReady = await waitForFormReady(page, {
         url: row.url,
         // Readiness = the real scrape succeeding — same evaluator the fill
         // step uses, so "ready" can never disagree with "scrapable".
@@ -828,6 +907,33 @@ export class ApplyAgent {
             : { form: false, fields: 0 };
         }
       }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
+
+      // Issue #109: pool posting URLs are job LANDING pages. When no form
+      // appears, click through Apply entry points (up to MAX_APPLY_HOPS —
+      // Workday needs 2), then re-run readiness on the resulting page. Hop
+      // narration goes to the run modal via onActivity, never chat.
+      let ready = initialReady;
+      if (!initialReady.ok) {
+        const hops = await navigateApplyHops(page, jobId, (detail) =>
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'browser_navigated',
+            operation: 'applyHop',
+            detail
+          })
+        );
+        if (hops > 0) {
+          ready = await waitForFormReady(page, {
+            url: page.url(),
+            probe: async () => {
+              const s = await scrapeFields(page);
+              return s.ok
+                ? { form: true, fields: s.fields.length }
+                : { form: false, fields: 0 };
+            }
+          }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
+        }
+      }
       if (!ready.ok) {
         const reason = userFacingFormFailure(ready.error);
         this.deps.onActivity?.({
