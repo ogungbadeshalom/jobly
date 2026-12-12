@@ -254,50 +254,15 @@ export async function scrapeFields(page: Page): Promise<
     { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
   > => {
     try {
-      const result = await scope.evaluate(() => {
-        const form = document.querySelector('form');
-        if (!form) return { ok: false as const, error: 'no form found on page' };
-        const controls = Array.from(form.querySelectorAll('input, textarea, select'));
-        const fields: Record<string, unknown>[] = [];
-        for (const el of controls) {
-          const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
-          const input = el as HTMLInputElement;
-          if (typeAttr === 'hidden' || typeAttr === 'submit' || typeAttr === 'button') continue;
-          let type = 'text';
-          if (el.tagName === 'TEXTAREA') type = 'textarea';
-          else if (el.tagName === 'SELECT') type = 'select';
-          else if (typeAttr === 'checkbox' || typeAttr === 'radio') type = 'checkbox';
-          else if (typeAttr === 'file') type = 'file';
-          else if (typeAttr === 'email') type = 'email';
-          else if (typeAttr === 'tel') type = 'tel';
-          else if (typeAttr === 'url') type = 'url';
-          const labelFor = el.id
-            ? document.querySelector('label[for="' + CSS.escape(el.id) + '"]')
-            : null;
-          const label = labelFor
-            ? (labelFor.textContent || '').trim()
-            : el.closest('label')
-              ? (el.closest('label')!.textContent || '').trim()
-              : '';
-          fields.push({
-            id: input.name || el.id || 'field_' + fields.length,
-            label,
-            nameAttr: el.getAttribute('name') || '',
-            type,
-            required: input.required || !!el.getAttribute('aria-required'),
-            options:
-              el.tagName === 'SELECT'
-                ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
-                : undefined
-          });
-        }
-        return {
-          ok: true as const,
-          fields,
-          submitText:
-            (form.querySelector('[type=submit], button') as HTMLElement | null)?.textContent || ''
-        };
-      });
+      // Issue #109: formless scraping — the collector does NOT require a
+      // <form> wrapper (Workday's apply form is bare React inputs). When a
+      // form exists its controls are preferred; otherwise document-wide.
+      // collectFields is fully self-contained, so its source can be shipped
+      // into the page as an expression string (closures over module scope do
+      // NOT survive Playwright's serialization).
+      const result = await scope.evaluate(
+        `(${collectFields.toString()})(document)` as never
+      );
       return result as
         | { ok: true; fields: FormField[]; submitText: string }
         | { ok: false; error: string };
@@ -319,6 +284,71 @@ export async function scrapeFields(page: Page): Promise<
     }
   }
   return mainResult;
+}
+
+/**
+ * Issue #109: find the best Apply-type control on the page, including inside
+ * child frames (iCIMS's Apply lives in #icims_content_iframe). Returns the
+ * candidate with a Playwright-usable selector, or null. Frame candidates are
+ * reported with their frame's selector scope.
+ */
+export async function findApplyCandidateOnPage(
+  page: Page
+): Promise<{ text: string; href: string; selector: string } | null> {
+  const probeOne = async (scope: Page | Frame) => {
+    try {
+      return await scope.evaluate(() => {
+        const sel =
+          'a, button, input[type="button"], input[type="submit"], [role="button"]';
+        const els = Array.from(document.querySelectorAll(sel));
+        const hrefRe = /apply|applyurl/i;
+        const textRe = /^apply\b|^apply now\b|^apply manually\b|^start your application\b/i;
+        let hrefHit: { text: string; href: string; selector: string } | null = null;
+        let textHit: { text: string; href: string; selector: string } | null = null;
+        let attrHit: { text: string; href: string; selector: string } | null = null;
+        for (const el of els) {
+          const tag = el.tagName;
+          const role = el.getAttribute('role');
+          const isRole = role === 'button' || role === 'link';
+          const isInput =
+            tag === 'INPUT' &&
+            ['button', 'submit'].includes((el.getAttribute('type') ?? '').toLowerCase());
+          if (!isRole && tag !== 'A' && tag !== 'BUTTON' && !isInput) continue;
+          const href = (el.getAttribute('href') ?? '').trim();
+          const text = (el.textContent ?? '').trim();
+          const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${
+            typeof el.className === 'string' ? el.className : ''
+          } ${el.id}`;
+          const isAttr = /apply/i.test(attrs) && text.length < 60;
+          if (!(hrefRe.test(href) || textRe.test(text) || isAttr)) continue;
+          const cssEsc = (v: string) => v.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
+          const selector = el.id
+            ? `#${cssEsc(el.id)}`
+            : href
+              ? `a[href="${href.replace(/"/g, '\\"')}"]`
+              : `text=${text}`;
+          const c = { text, href, selector };
+          if (href && hrefRe.test(href) && !hrefHit) hrefHit = c;
+          else if (textRe.test(text) && !textHit) textHit = c;
+          else if (isAttr && !attrHit) attrHit = c;
+        }
+        return hrefHit ?? textHit ?? attrHit;
+      });
+    } catch {
+      return null;
+    }
+  };
+  const main = await probeOne(page);
+  if (main) return main;
+  const framesFn = (page as Page & { frames?: () => Frame[] }).frames;
+  if (typeof framesFn === 'function') {
+    for (const frame of framesFn.call(page)) {
+      if (frame === (page as unknown as Frame)) continue;
+      const r = await probeOne(frame as unknown as Page);
+      if (r) return r;
+    }
+  }
+  return null;
 }
 
 /**
@@ -432,6 +462,8 @@ import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from '.
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
+import { collectFields } from './form-collect';
+import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 
 /** Result of trying to fill one field (used by the Tier 3 planner). */
 export interface FillResult {
@@ -516,6 +548,8 @@ export interface AgentDeps {
   launchContext?: (profileDir: string) => Promise<BrowserContext>;
   /** v12 D1: per-navigation deadline in ms. Default DEFAULT_NAVIGATION_TIMEOUT_MS. */
   navigationTimeoutMs?: number;
+  /** Issue #109: max Apply-click hops per job. Default MAX_APPLY_HOPS (2). */
+  maxApplyHops?: number;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
@@ -811,6 +845,42 @@ export class ApplyAgent {
         throw err;
       }
       if (checkCancel()) return;
+
+      // Issue #109: APPLY-HOP navigation. Pool posting URLs are landing
+      // pages; the application form is 1-2 clicks deeper (Workday needs
+      // Apply → "Apply manually"; ADP one Apply; iCIMS's Apply lives inside
+      // #icims_content_iframe). While no form is scrapable, find and click
+      // an Apply-type control, then wait again. Hops are reported via
+      // onActivity only (chat narration banned — issue #102/#106 contract).
+      const applyHops = Math.max(0, this.deps.maxApplyHops ?? MAX_APPLY_HOPS);
+      for (let hop = 0; hop < applyHops; hop++) {
+        // Probe: is there already a form to scrape? If yes, stop hopping.
+        const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
+        if (probe.ok && probe.fields.length > 0) break;
+        const candidate = await findApplyCandidateOnPage(page).catch(() => null);
+        if (!candidate) break;
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_call',
+          operation: 'clickApply',
+          detail: `hop ${hop + 1}: clicking "${candidate.text.slice(0, 40)}"`
+        });
+        try {
+          await page.locator(candidate.selector).first().click({ timeout: 10_000 });
+        } catch {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_failed',
+            operation: 'clickApply',
+            detail: `hop ${hop + 1}: could not click the Apply control`
+          });
+          break;
+        }
+        // Same guard as the initial goto: a hop that times out must not hang.
+        await page
+          .waitForLoadState('domcontentloaded', { timeout: 15_000 })
+          .catch(() => {});
+      }
 
       // Issue #104: iCIMS (and other JS-rendered ATS pages) mount the form
       // AFTER domcontentloaded — an immediate scrape sees an empty page and
