@@ -287,6 +287,80 @@ export async function scrapeFields(page: Page): Promise<
 }
 
 /**
+ * Issue #109: dismiss cookie/consent walls (OneTrust, Workday's own banner)
+ * that mask both the Apply control and the form. Clicks an obvious
+ * accept/decline button; failure is fine (no wall present). Self-contained
+ * for page.evaluate serialization.
+ */
+export async function dismissConsentWall(page: Page): Promise<boolean> {
+  return await page.evaluate(() => {
+    const texts = [
+      /^(accept|agree|allow)( all)?( cookies)?$/i,
+      /^accept all$/i,
+      /^accept and close$/i,
+      /^decline$/i,
+      /^reject( all)?$/i
+    ];
+    const btn = Array.from(document.querySelectorAll('button, a')).find((b) => {
+      const t = (b.textContent ?? '').trim();
+      return texts.some((re) => re.test(t));
+    });
+    if (!btn) return false;
+    (btn as HTMLElement).click();
+    return true;
+  });
+}
+
+/**
+ * Issue #109: click an Apply candidate with Workday fallbacks — the
+ * adventureButton anchor's href navigates to itself, so a plain Playwright
+ * click can be a no-op on the SPA router; a data-automation-id locator and
+ * a JS click are tried before declaring failure. Frame-aware.
+ */
+export async function clickApplyCandidate(
+  page: Page,
+  candidate: { text: string; href: string; selector: string }
+): Promise<boolean> {
+  const scopes: Array<Page | Frame> = [page, ...page.frames()];
+  for (const scope of scopes) {
+    // 1. The candidate's own selector.
+    if (candidate.selector.startsWith('#') || candidate.selector.startsWith('a[')) {
+      try {
+        await (scope as Frame).locator(candidate.selector).first().click({ timeout: 5_000 });
+        return true;
+      } catch { /* next */ }
+    }
+    // 2. data-automation-id containing apply (Workday adventureButton).
+    try {
+      const byData = (scope as Frame).locator('[data-automation-id*="pply" i]').first();
+      if ((await byData.count()) > 0) {
+        await byData.click({ timeout: 5_000 });
+        return true;
+      }
+    } catch { /* next */ }
+    // 3. JS-level click on the best text match (SPA-router safe).
+    try {
+      const did = await (scope as Frame).evaluate((text: string) => {
+        const needle = text.trim().toLowerCase();
+        const el = Array.from(
+          document.querySelectorAll('a, button, input[type="button"], input[type="submit"], [role="button"]')
+        ).find((b) => {
+          const t = (b.textContent ?? '').trim().toLowerCase();
+          if (!needle || !t.includes(needle)) return false;
+          const href = (b.getAttribute('href') ?? '').toLowerCase();
+          return /apply|applyurl/i.test(t) || /apply|applyurl/i.test(href);
+        });
+        if (!el) return false;
+        (el as HTMLElement).click();
+        return true;
+      }, candidate.text);
+      if (did) return true;
+    } catch { /* next */ }
+  }
+  return false;
+}
+
+/**
  * Issue #109: find the best Apply-type control on the page, including inside
  * child frames (iCIMS's Apply lives in #icims_content_iframe). Returns the
  * candidate with a Playwright-usable selector, or null. Frame candidates are
@@ -857,6 +931,9 @@ export class ApplyAgent {
         // Probe: is there already a form to scrape? If yes, stop hopping.
         const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
         if (probe.ok && probe.fields.length > 0) break;
+        // Cookie/consent walls (Workday, ADP) mask the Apply control and the
+        // form — dismiss first (live verification, issue #109).
+        await dismissConsentWall(page).catch(() => {});
         const candidate = await findApplyCandidateOnPage(page).catch(() => null);
         if (!candidate) break;
         this.deps.onActivity?.({
@@ -866,7 +943,7 @@ export class ApplyAgent {
           detail: `hop ${hop + 1}: clicking "${candidate.text.slice(0, 40)}"`
         });
         try {
-          await page.locator(candidate.selector).first().click({ timeout: 10_000 });
+          await clickApplyCandidate(page, candidate);
         } catch {
           this.deps.onActivity?.({
             executionId: jobId,
@@ -880,6 +957,9 @@ export class ApplyAgent {
         await page
           .waitForLoadState('domcontentloaded', { timeout: 15_000 })
           .catch(() => {});
+        // SPA hops (Workday's wizard opens as an in-page modal): give the app
+        // real time to mount the next screen.
+        await page.waitForTimeout(3_000);
       }
 
       // Issue #104: iCIMS (and other JS-rendered ATS pages) mount the form

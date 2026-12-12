@@ -43,7 +43,12 @@ export function collectFields(doc: Document): CollectResult {
     value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
   const form = doc.querySelector('form');
   const scope: ParentNode = form ?? doc;
-  const controls = Array.from(scope.querySelectorAll('input, textarea, select'));
+  // Consent/cookie widgets (OneTrust etc.) are NOT application fields — they
+  // masked ADP's real apply form during live verification (issue #109).
+  const CONSENT = /onetrust|ot-group-id|ot-allow|ot-do-not|cookieconsent/i;
+  const controls = Array.from(scope.querySelectorAll('input, textarea, select')).filter(
+    (el) => !CONSENT.test(el.id) && !CONSENT.test(el.getAttribute('name') ?? '')
+  );
   const fields: CollectedField[] = [];
   for (const el of controls) {
     const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();

@@ -75,6 +75,19 @@ describe('issue #109 — formless scraping (bare inputs, no <form>)', () => {
     expect(r.fields[0].label).toBe('Work email');
   });
 
+  it('excludes consent/cookie-widget controls (OneTrust) from a formless page', () => {
+    const dom = new JSDOM(
+      `<html><body>
+        <input id="ot-group-id-C0003" type="checkbox">
+        <input name="ot-allow-all" type="checkbox">
+        <input name="real" type="text">
+      </body></html>`
+    );
+    const r = collectFields(dom.window.document);
+    expect(r.fields.length).toBe(1);
+    expect(r.fields[0].nameAttr).toBe('real');
+  });
+
   it('returns ok:false only when there are truly no fillable controls anywhere', () => {
     const dom = new JSDOM('<html><body><p>No form here at all.</p></body></html>');
     const r = collectFields(dom.window.document);
