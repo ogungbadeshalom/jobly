@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
+import { default as Mail } from 'lucide-react/dist/esm/icons/mail';
+import { InboxPanel } from './InboxPanel';
 import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
 import { default as SearchIcon } from 'lucide-react/dist/esm/icons/search';
 import { default as PlusIcon } from 'lucide-react/dist/esm/icons/plus';
@@ -163,6 +165,7 @@ export default function App(): React.ReactElement {
   // UI round 2 #4: the Analytics button opens the analytics view (submission
   // stats from the apply queue) instead of Settings.
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
   // UI round 2 #3: right-click context menu on a sidebar conversation.
   const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
   // Sidebar round: chat search filter, inline rename state, collapse state.
@@ -732,6 +735,17 @@ export default function App(): React.ReactElement {
             Analytics
           </button>
         )}
+        {/* Issue #114: inbox watch — recruiter replies, interview invites, statuses. */}
+        {!sidebarCollapsed && (
+          <button
+            className="sidebar-analytics-link"
+            onClick={() => setInboxOpen(true)}
+            data-testid="sidebar-inbox"
+          >
+            <Mail size={14} aria-hidden="true" className="sidebar-btn-icon" />
+            Inbox watch
+          </button>
+        )}
         <div className="conv-list" role="list">
           {grouped.map(({ bucket, items }) => (
             <div key={bucket} className="conv-group">
@@ -1016,6 +1030,7 @@ export default function App(): React.ReactElement {
         </AlertDialogContent>
       </AlertDialog>
       {/* UI fixes round 2 #2: shadcn Dialog — outside click + Esc both close. */}
+      <InboxPanel open={inboxOpen} onOpenChange={setInboxOpen} />
       <Dialog open={analyticsOpen} onOpenChange={setAnalyticsOpen}>
         <DialogContent className="analytics-modal" aria-label="Analytics">
           <div className="settings-head">

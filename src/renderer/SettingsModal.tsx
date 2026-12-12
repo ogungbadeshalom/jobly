@@ -309,6 +309,21 @@ export default function SettingsModal(props: {
                 <button className="primary-btn" onClick={saveEmail}>
                   Save email access
                 </button>
+                <button
+                  className="primary-btn"
+                  onClick={async () => {
+                    flash('Testing connection…');
+                    const res = (await window.jobly.emailTestConnection({
+                      host: emailDraft.host,
+                      port: Number(emailDraft.port),
+                      user: emailDraft.user,
+                      password: emailDraft.password
+                    })) as { ok: boolean; error?: string };
+                    flash(res.ok ? 'Connection OK' : `Connection failed: ${res.error ?? 'unknown error'}`);
+                  }}
+                >
+                  Test connection
+                </button>
                 {settings.emailConfigured && (
                   <button className="danger-btn" onClick={clearEmail}>
                     Remove email access

@@ -1189,3 +1189,21 @@ body {
 .run-summary-ok { color: var(--success); }
 .run-summary-fail { color: var(--danger); }
 .run-summary-cancel { color: var(--muted); }
+
+/* ── Issue #114: inbox watch feed ─────────────────────────────────── */
+.inbox-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-muted, #888); padding: 24px 12px; text-align: center; }
+.inbox-accounts { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.inbox-account-chip { border: 1px solid var(--border, #333); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.inbox-account-chip.active { background: var(--accent, #4c7dff); color: #fff; border-color: transparent; }
+.inbox-feed { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+.inbox-row { display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; border: 1px solid var(--border, #2a2a2a); border-radius: 8px; padding: 8px 10px; color: inherit; cursor: pointer; width: 100%; }
+.inbox-row-unread { border-left: 3px solid var(--accent, #4c7dff); }
+.inbox-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inbox-row-subject { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inbox-row-meta { font-size: 11px; color: var(--text-muted, #888); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inbox-tag { flex: 0 0 auto; font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; border-radius: 4px; padding: 2px 6px; background: rgba(128,128,128,0.15); }
+.inbox-tag-interview { background: rgba(76,175,80,0.2); color: #4caf50; }
+.inbox-tag-recruiter { background: rgba(33,150,243,0.2); color: #2196f3; }
+.inbox-tag-confirmation { background: rgba(128,128,128,0.2); }
+.inbox-tag-rejection { background: rgba(244,67,54,0.15); color: #f44336; }
+.inbox-tag-offer { background: rgba(255,193,7,0.2); color: #ffc107; }
