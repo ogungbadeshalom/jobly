@@ -10,7 +10,13 @@
  * Tier 1, cost nothing, and never emit free text — only profile keys.
  */
 
-export type AtsName = 'greenhouse' | 'ashby' | 'lever' | 'workable' | 'smartrecruiters';
+export type AtsName =
+  | 'icims'
+  | 'greenhouse'
+  | 'ashby'
+  | 'lever'
+  | 'workable'
+  | 'smartrecruiters';
 
 /** Minimal field shape recipes consume (subset of FormField). */
 export interface RecipeField {
@@ -34,6 +40,9 @@ export interface AtsRecipe {
 
 /** URL patterns per ATS. Checked in order. */
 const URL_PATTERNS: Array<{ ats: AtsName; test: RegExp }> = [
+  // Issue #104: iCIMS postings live on subdomains like
+  // careers-<company>.icims.com — the top launch blocker ATS.
+  { ats: 'icims', test: /icims\.com/i },
   { ats: 'greenhouse', test: /boards\.greenhouse\.io|job-boards\.greenhouse\.io|greenhouse\.io/i },
   { ats: 'ashby', test: /jobs\.ashbyhq\.com|ashbyhq\.com/i },
   { ats: 'lever', test: /jobs\.lever\.co|lever\.co/i },
@@ -75,6 +84,10 @@ export const RECIPES: Record<AtsName, AtsRecipe | null> = {
     notes: 'job_application[...] structured names; question_<id> for custom questions',
     rules: GREENHOUSE_RULES,
   },
+  // Issue #104: iCIMS field names follow "<something>_<field>" patterns
+  // (e.g. "form_1_first_name") — recipe stubbed; Tier 1/2 handle mapping
+  // until real iCIMS field naming is captured from live postings.
+  icims: null,
   ashby: null,
   lever: null,
   workable: null,

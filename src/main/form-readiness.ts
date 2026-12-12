@@ -1,0 +1,119 @@
+/**
+ * Issue #104 — form-readiness waits for the apply agent.
+ *
+ * Root cause: iCIMS (and other JS-rendered ATS pages) mount the application
+ * form AFTER domcontentloaded, so an immediate scrape sees an empty page and
+ * the row fails with "no form found on page".
+ *
+ * Fix: selector-based readiness polling with retry/backoff before declaring
+ * failure, plus a clear user-facing message when the form truly never
+ * appears. Ready = a form shell AND at least one recognizable control — some
+ * ATS shells mount <form> before the inputs render.
+ */
+
+export const DEFAULT_FORM_WAIT_TIMEOUT_MS = 30_000;
+/** Poll cadence: starts fast, backs off to this ceiling. */
+const MAX_POLL_INTERVAL_MS = 750;
+const BASE_POLL_INTERVAL_MS = 150;
+
+/**
+ * A readiness probe result, mirroring what apply-agent's scrapeFields needs:
+ * a form shell plus a count of recognizable controls.
+ */
+export interface FormProbe {
+  form: boolean;
+  fields: number;
+}
+
+/** Minimal page surface waitForFormReady needs (Playwright Page satisfies it). */
+export interface ProbePage {
+  evaluate: (fn: (arg: string[]) => unknown, arg?: unknown) => Promise<unknown>;
+}
+
+/** Selector lists per ATS, checked in order — first matching group wins. */
+const ATS_READYNESS_SELECTORS: Array<{ test: RegExp; selectors: string[] }> = [
+  {
+    // iCIMS builds its form inside its own framework container after DCL.
+    test: /icims\.com/i,
+    selectors: [
+      '.iCIMS_JobOptionsForm, .iCIMS_ContentForm, form[class*="iCIMS"]',
+      'form input, form textarea, form select',
+      'form'
+    ]
+  },
+  {
+    test: /boards\.greenhouse\.io|job-boards\.greenhouse\.io|greenhouse\.io/i,
+    selectors: ['form input, form textarea, form select', 'form']
+  },
+  {
+    test: /jobs\.ashbyhq\.com|ashbyhq\.com/i,
+    selectors: ['form input, form textarea, form select', 'form']
+  }
+];
+
+/** Generic fallback: any form with controls, then any form at all. */
+const GENERIC_SELECTORS = ['form input, form textarea, form select', 'form'];
+
+/** Per-ATS readiness selectors for the application URL (generic fallback included). */
+export function readinessSelectorsFor(url: string): string[] {
+  for (const { test, selectors } of ATS_READYNESS_SELECTORS) {
+    if (test.test(url)) return [...selectors];
+  }
+  return [...GENERIC_SELECTORS];
+}
+
+export type FormReadyResult =
+  | { ok: true; fields: number }
+  | { ok: false; error: string };
+
+/** The in-page evaluator waitForFormReady runs by default (no closures). */
+function inPageProbe(_selectors: string[]): FormProbe {
+  const form = document.querySelector('form');
+  const controls = form
+    ? form.querySelectorAll('input, textarea, select')
+    : document.querySelectorAll('input, textarea, select');
+  return { form: !!form, fields: controls.length };
+}
+
+/**
+ * Poll the page until the application form is ready (form + at least one
+ * recognizable control) or the deadline passes. Readiness is judged by the
+ * probe (default: in-page DOM probe); the per-ATS selector list from
+ * `readinessSelectorsFor(url)` is passed through for selector-aware pages.
+ */
+export async function waitForFormReady(
+  page: ProbePage,
+  opts: {
+    url?: string;
+    timeoutMs?: number;
+    /** Test seam / alternate probe. Receives the readiness selector list. */
+    probe?: (selectors: string[]) => Promise<FormProbe | null>;
+  } = {}
+): Promise<FormReadyResult> {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_FORM_WAIT_TIMEOUT_MS;
+  const selectors = opts.url ? readinessSelectorsFor(opts.url) : GENERIC_SELECTORS;
+  const runProbe =
+    opts.probe ?? ((sel: string[]) => page.evaluate(inPageProbe, sel) as Promise<FormProbe | null>);
+  const deadline = Date.now() + timeoutMs;
+  let interval = BASE_POLL_INTERVAL_MS;
+
+  while (true) {
+    try {
+      const probe = await runProbe(selectors);
+      if (probe && probe.form && probe.fields > 0) {
+        return { ok: true, fields: probe.fields };
+      }
+    } catch {
+      // navigation/context errors — keep polling until the deadline
+    }
+    if (Date.now() >= deadline) break;
+    await new Promise((r) => setTimeout(r, interval));
+    interval = Math.min(interval * 2, MAX_POLL_INTERVAL_MS);
+  }
+  return { ok: false, error: 'no form found on page' };
+}
+
+/** Clear, user-facing failure copy for a form that never appears. */
+export function userFacingFormFailure(_error: string): string {
+  return "This application page didn't load a form — try again or skip.";
+}
