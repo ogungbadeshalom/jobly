@@ -160,6 +160,10 @@ export default function App(): React.ReactElement {
   // v2: settings page + onboarding
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string>('Profile');
+  // Issue #112 defect 3 (qa-05): while a modal is open, keystrokes belong to
+  // the modal. The composer is visibly blocked (disabled + dimmed) so typing
+  // can never be silently discarded — the user can SEE it is not usable.
+  const [modalOpen, setModalOpen] = useState(false);
   // UI round 2 #4: the Analytics button opens the analytics view (submission
   // stats from the apply queue) instead of Settings.
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
@@ -290,6 +294,7 @@ export default function App(): React.ReactElement {
   const openSettings = (tab: string) => {
     setSettingsTab(tab);
     setSettingsOpen(true);
+    setModalOpen(true);
   };
 
   const refreshConversations = async () => {
@@ -895,7 +900,10 @@ export default function App(): React.ReactElement {
         <div className="composer">
           <textarea
             value={input}
-            placeholder="Message Jobly…"
+            placeholder={modalOpen ? 'Close the open dialog to chat…' : 'Message Jobly…'}
+            disabled={modalOpen}
+            aria-disabled={modalOpen ? 'true' : undefined}
+            data-testid="composer-input"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -1138,6 +1146,7 @@ export default function App(): React.ReactElement {
         initialTab={settingsTab}
         onClose={() => {
           setSettingsOpen(false);
+          setModalOpen(false);
           void refreshGate();
         }}
       />
