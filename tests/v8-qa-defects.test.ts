@@ -140,7 +140,10 @@ describe('v8 QA D2 — apply relaunches after the browser context dies', () => {
     expect(store.getByJobId(JOB.id)?.state).toBe('failed');
     // Issue #102: the failure narration lives in the run progress modal (per
     // item), not chat. The row must carry the WHY; chat stays silent.
-    expect(store.getByJobId(JOB.id)?.error).toContain('has been closed');
+    // Issue #112 defect 5: the row error is user-facing friendly copy — the
+    // raw "has been closed" detail is mapped (window closed class) and the
+    // raw string never reaches chat.
+    expect(store.getByJobId(JOB.id)?.error).toMatch(/window closed unexpectedly/i);
     expect(statuses.join('\n')).not.toContain('has been closed');
   });
 });
