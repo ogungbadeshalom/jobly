@@ -173,7 +173,9 @@ describe('ApplyPanel exclude UI', () => {
         onLearn={() => {}}
       />
     );
-    const start = screen.getByRole('button', { name: /start applying|nothing queued/i }) as HTMLButtonElement;
+    // Issue #112 defect 2: with rows present but none startable, the button
+    // reads "N in queue" (not the misleading "Nothing queued") and is disabled.
+    const start = screen.getByRole('button', { name: /start applying|nothing queued|in queue/i }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
   });
 
