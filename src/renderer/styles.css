@@ -361,6 +361,10 @@ body {
   font-family: inherit; font-size: 14.5px; line-height: 1.5;
 }
 .composer textarea:focus { outline: none; }
+/* Issue #112 defect 3: a modal-open composer is visibly blocked, not silently dead. */
+.composer textarea:disabled {
+  opacity: 0.45; cursor: not-allowed;
+}
 .composer button {
   padding: 0 20px; height: 40px; background: var(--accent); color: #fff; border: none;
   border-radius: var(--radius-md); cursor: pointer; font-size: 14px; font-weight: 500;
