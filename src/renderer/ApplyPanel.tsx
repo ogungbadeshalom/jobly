@@ -165,7 +165,14 @@ export function ApplyPanel({
       </div>
       <div aria-live="polite">
       <div className="apply-head">
-        <h3>Applications</h3>
+        <h3>
+          Applications{' '}
+          {/* Issue #112 defect 2: the queue count must be visible in every
+              state so the button label can never disagree with the list. */}
+          <span className="apply-queue-count" data-testid="apply-queue-count">
+            ({queue.length})
+          </span>
+        </h3>
         <div className="apply-head-actions">
           {onCollapse && (
             <button
@@ -178,7 +185,10 @@ export function ApplyPanel({
             </button>
           )}
           <button className="apply-start" onClick={onStart} disabled={!canStart}>
-            {canStart ? 'Start applying' : 'Nothing queued'}
+            {/* Issue #112 defect 2: "Nothing queued" was wrong whenever rows
+                existed but none were startable (all failed/awaiting-review/
+                submitted). The label now reflects the actual queue. */}
+            {canStart ? 'Start applying' : queue.length === 0 ? 'Nothing queued' : `${queue.length} in queue`}
           </button>
         </div>
       </div>
