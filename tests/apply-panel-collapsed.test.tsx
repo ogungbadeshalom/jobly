@@ -62,7 +62,9 @@ describe('Applications panel collapsed by default', () => {
     expect(screen.queryByText('Start applying')).toBeNull();
     push([row('j1', 'filling')]);
     expect(screen.getByText('Applications')).toBeTruthy();
-    expect(screen.getByText('Job j1')).toBeTruthy();
+    // Issue #102: the run progress modal also shows the row title — the
+    // panel and the modal each render one instance.
+    expect(screen.getAllByText('Job j1').length).toBeGreaterThan(0);
   });
 
   it('stays collapsed after the user collapses it â€” no re-open on further updates', async () => {
@@ -90,7 +92,7 @@ describe('Applications panel collapsed by default', () => {
     // the collapsed affordance itself must reopen the panel when clicked
     fireEvent.click(screen.getByRole('button', { name: /expand applications panel/i }));
     expect(screen.getByText('Applications')).toBeTruthy();
-    expect(screen.getByText('Job j1')).toBeTruthy();
+    expect(screen.getAllByText('Job j1').length).toBeGreaterThan(0);
   });
 
   it('re-opens on the NEXT filling transition after being collapsed', async () => {

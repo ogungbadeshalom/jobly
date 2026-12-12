@@ -330,7 +330,6 @@ describe('v12 QA blockers', () => {
     await agent.processJob(JOB.id);
     expect(store.getByJobId(JOB.id)!.state).toBe('failed');
     expect(store.getByJobId(JOB.id)!.error).toMatch(/timed out|timeout/i);
-    expect(statuses.some((t) => /timed out|failed/i.test(t))).toBe(true);
     store.close();
   });
 
@@ -434,7 +433,7 @@ describe('v2 — Playwright real-Chrome migration', () => {
     void agent;
   });
 
-  it('emits chat status lines for the apply stages', async () => {
+  it('emits NO chat status lines for the apply stages (issue #102 — modal, not chat)', async () => {
     const store = await tmpStore();
     store.enqueue(JOB);
     const { page } = fakePage();
@@ -444,10 +443,9 @@ describe('v2 — Playwright real-Chrome migration', () => {
       statuses.push(s);
 
     await agent.processJob(JOB.id);
-    expect(statuses.some((s) => s.includes('Opening application at Acme'))).toBe(true);
-    expect(statuses.some((s) => s.includes('Filling contact details'))).toBe(true);
-    expect(statuses.some((s) => s.includes('Attaching resume'))).toBe(true);
-    expect(statuses.some((s) => s.includes('Paused for review'))).toBe(true);
+    // The run reached review without a single chat narration line.
+    expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
+    expect(statuses).toEqual([]);
     store.close();
   });
 });

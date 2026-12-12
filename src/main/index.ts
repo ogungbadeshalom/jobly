@@ -14,7 +14,6 @@ import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { detectJobIntent } from './intent-router';
-import { applyStatusFor } from './apply-status';
 import { installMainWindowNavGuards } from './window-guards';
 import {
   AgentActivityTracker,
@@ -190,9 +189,9 @@ async function initStore(): Promise<void> {
   }
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   settings = await SettingsStore.create(path.join(userData, 'settings.db'));
-  /** v2 item 2: apply progress narrated into the chat as status lines. */
-  const applyStatusText = (jobId: string, state: string, row?: ApplicationRow): string | null =>
-    applyStatusFor(row ?? applyStore?.getByJobId(jobId), state);
+  /** Issue #102: apply progress lives in the run progress modal, NOT chat.
+   * State changes broadcast the queue (the modal's data source); no
+   * chat:status narration for apply state changes. */
 
   agent = new ApplyAgent({
     applyStore,
@@ -218,8 +217,6 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send('apply:queue', applyStore!.list());
-          const status = applyStatusText(jobId, state, row);
-          if (status) win.webContents.send('chat:status', status);
         }
       }
       // Issue #23 (bugs-8): chain to the next queued job once the current one
