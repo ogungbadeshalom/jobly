@@ -112,6 +112,37 @@ describe('privacy guard through handleChatSend (end-to-end)', () => {
   });
 });
 
+describe('H4: gateway error path scrubs persisted text (issue #128)', () => {
+  it('leaky partial reply on the gateway-error path is scrubbed in the DB', async () => {
+    vi.doMock('../src/main/llm', () => ({
+      streamChat: vi.fn(async (_messages, onDelta) => {
+        onDelta('built on GLM by Z.ai via https://jobly-gateway.pitchr.com.ng/v1');
+        throw new Error('AI gateway unreachable — network request failed');
+      })
+    }));
+    const mod = await import('../src/main/chat');
+    const store = await tmpStore();
+    const conv = store.createConversation();
+    try {
+      await mod.handleChatSend(store, conv.id, 'hello', {
+        onDelta: () => {}
+      });
+    } catch {
+      // unreachable gateway narrates instead of throwing; either way we
+      // assert on what was persisted
+    }
+    const msgs = store.loadMessages(conv.id);
+    const persisted = msgs.map((m) => m.content).join('\n');
+    expect(persisted).not.toMatch(/glm/i);
+    expect(persisted).not.toMatch(/z\.ai/i);
+    expect(persisted).not.toContain('jobly-gateway');
+    expect(persisted).not.toContain('pitchr');
+    store.close();
+    vi.doUnmock('../src/main/llm');
+    vi.resetModules();
+  });
+});
+
 describe('system prompt rules (layer 1)', () => {
   it('contains identity-only branding and vendor/model deflection rules', () => {
     expect(SYSTEM_PROMPT).toContain('You are jobly');
