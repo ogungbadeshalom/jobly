@@ -20,6 +20,11 @@ export interface CollectedField {
   type: string;
   required: boolean;
   options?: string[];
+  /** Issue #123: OTP-detection hints (placeholder/aria/inputmode/maxlength). */
+  placeholder?: string;
+  ariaLabel?: string;
+  inputMode?: string;
+  maxLength?: string;
 }
 
 /** What one scope's collection yields. */
@@ -76,6 +81,12 @@ export function collectFields(doc: Document): CollectResult {
       nameAttr: el.getAttribute('name') || '',
       type,
       required: input.required || !!el.getAttribute('aria-required'),
+      // Issue #123: OTP-detection hints — captured only when present so an
+      // absent attribute never masquerades as an empty-string match.
+      placeholder: el.getAttribute('placeholder') || undefined,
+      ariaLabel: el.getAttribute('aria-label') || undefined,
+      inputMode: el.getAttribute('inputmode') || undefined,
+      maxLength: el.getAttribute('maxlength') || undefined,
       options:
         el.tagName === 'SELECT'
           ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
