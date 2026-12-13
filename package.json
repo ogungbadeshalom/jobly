@@ -51,6 +51,11 @@
       "oneClick": true,
       "perMachine": false,
       "allowToChangeInstallationDirectory": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "ogungbadeshalom",
+      "repo": "jobly"
     }
   },
   "license": "MIT",
