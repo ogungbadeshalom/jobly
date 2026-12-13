@@ -79,16 +79,27 @@ body {
   color: var(--text);
 }
 
-.app { display: flex; height: 100%; }
+.app { display: flex; height: 100%; min-width: 0; }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────── */
 .sidebar {
-  width: 240px; background: var(--surface); border-right: 1px solid var(--border);
+  width: 240px; min-width: 0; flex-shrink: 0;
+  background: var(--surface); border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
   transition: width 220ms ease-out;
   overflow: hidden;
 }
 .sidebar.collapsed { width: 56px; }
+
+/* Issue #136: responsive collapse — below 640px the sidebar auto-collapses to
+   the icon rail (never removed from the DOM); the header toggle re-opens it as
+   an overlay so it never squeezes or disappears. */
+.sidebar.narrow { width: 56px; min-width: 56px; }
+.sidebar.narrow.overlay {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 55;
+  width: 240px; min-width: 240px;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
 .sidebar-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: 6px; padding: 10px 10px 6px; flex-wrap: wrap;
@@ -271,7 +282,7 @@ body {
 /* Issue #122: the composer is width:100% of this column, so the column must
    carry the side gutter — otherwise the composer sits flush against the
    window edge at small widths (only .messages had its own padding). */
-.chat { flex: 1; display: flex; flex-direction: column; padding: 0 24px; }
+.chat { flex: 1; display: flex; flex-direction: column; padding: 0 24px; min-width: 0; }
 .messages {
   flex: 1; overflow-y: auto; padding: 32px 48px; display: flex; flex-direction: column;
   gap: 20px; max-width: 860px; width: 100%; margin: 0 auto;

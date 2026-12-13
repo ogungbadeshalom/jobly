@@ -194,6 +194,22 @@ export default function App(): React.ReactElement {
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Issue #136: the sidebar has a fixed 240px width and the chat column has
+  // intrinsic min-content widths, so below SIDEBAR_BREAKPOINT the flex row
+  // overflows and the sidebar gets clipped off-screen entirely. Below the
+  // breakpoint the sidebar auto-collapses to the icon rail (never removed)
+  // and re-expands as an overlay; the user's manual collapse preference is
+  // only applied while wide.
+  const SIDEBAR_BREAKPOINT = 640;
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < SIDEBAR_BREAKPOINT
+  );
+  const [narrowOverlay, setNarrowOverlay] = useState(false);
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < SIDEBAR_BREAKPOINT);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   // Issue #124: chat history strip above the chat area. Two-step clear confirm.
   const [clearHistoryArmed, setClearHistoryArmed] = useState(false);
   const [appVersion, setAppVersion] = useState('');
@@ -690,6 +706,12 @@ export default function App(): React.ReactElement {
   })();
 
   const toggleSidebar = () => {
+    // Issue #136: in narrow mode the toggle opens/closes the overlay rail and
+    // must not touch the persisted preference (which only applies while wide).
+    if (narrow) {
+      setNarrowOverlay((prev) => !prev);
+      return;
+    }
     setSidebarCollapsed((prev) => {
       const next = !prev;
       void window.jobly.setPreference('sidebarCollapsed', next);
@@ -716,9 +738,22 @@ export default function App(): React.ReactElement {
     .filter((c) => (c.preview ?? '').length > 0)
     .slice(0, 8);
 
+  // Issue #136: the sidebar body (search, list, footer) hides when collapsed —
+  // in narrow collapsed-rail mode as well as the manual wide collapse.
+  const sidebarBodyHidden = sidebarCollapsed || (narrow && !narrowOverlay);
+
   return (
     <div className="app">
-      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} data-collapsed={sidebarCollapsed ? 'true' : 'false'}>
+      <aside
+        className={
+          `sidebar` +
+          (sidebarCollapsed && !narrow ? ' collapsed' : '') +
+          (narrow ? ' narrow' : '') +
+          (narrow && !narrowOverlay ? ' collapsed' : '') +
+          (narrow && narrowOverlay ? ' overlay' : '')
+        }
+        data-collapsed={!narrow && sidebarCollapsed ? 'true' : 'false'}
+      >
         <div className="sidebar-head">
           <div className="sidebar-head-left">
             <img
@@ -727,8 +762,8 @@ export default function App(): React.ReactElement {
               className="sidebar-logo"
               data-testid="sidebar-logo"
             />
-            {!sidebarCollapsed && <span className="sidebar-wordmark">Jobly</span>}
-            {!sidebarCollapsed && (
+            {!sidebarBodyHidden && <span className="sidebar-wordmark">Jobly</span>}
+            {!sidebarBodyHidden && (
               <div className="sidebar-search">
                 <SearchIcon size={13} aria-hidden="true" />
                 <input
@@ -754,16 +789,16 @@ export default function App(): React.ReactElement {
             title="New chat"
           >
             <PlusIcon size={15} aria-hidden="true" />
-            {!sidebarCollapsed && <span className="sr-only">New chat</span>}
+            {!sidebarBodyHidden && <span className="sr-only">New chat</span>}
           </button>
           <button
             className="sidebar-collapse-toggle"
             onClick={toggleSidebar}
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={sidebarBodyHidden ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarBodyHidden ? 'Expand sidebar' : 'Collapse sidebar'}
             data-testid="sidebar-collapse-toggle"
           >
-            {sidebarCollapsed ? (
+                {sidebarBodyHidden ? (
               <PanelLeftOpen size={16} aria-hidden="true" />
             ) : (
               <PanelLeftClose size={16} aria-hidden="true" />
@@ -772,7 +807,7 @@ export default function App(): React.ReactElement {
         </div>
         {/* Live-review: Analytics sits directly under the search field /
             header row — quiet sidebar link, not a heavy bottom-stack button. */}
-        {!sidebarCollapsed && (
+        {!sidebarBodyHidden && (
           <button
             className="sidebar-analytics-link"
             onClick={() => setAnalyticsOpen(true)}
@@ -783,7 +818,7 @@ export default function App(): React.ReactElement {
           </button>
         )}
         {/* Issue #114: inbox watch — recruiter replies, interview invites, statuses. */}
-        {!sidebarCollapsed && (
+        {!sidebarBodyHidden && (
           <button
             className="sidebar-analytics-link"
             onClick={() => setInboxOpen(true)}
@@ -796,7 +831,7 @@ export default function App(): React.ReactElement {
         <div className="conv-list" role="list">
           {grouped.map(({ bucket, items }) => (
             <div key={bucket} className="conv-group">
-              {!sidebarCollapsed && (
+              {!sidebarBodyHidden && (
                 <h3 className="conv-group-heading" role="heading" aria-level={3}>
                   {bucket}
                 </h3>
@@ -856,7 +891,7 @@ export default function App(): React.ReactElement {
               )}
             </div>
           ))}
-          {grouped.length === 0 && (
+          {grouped.length === 0 && !sidebarBodyHidden && (
             <p className="conv-empty">{chatFilter ? 'No chats match.' : 'No chats yet.'}</p>
           )}
         </div>
@@ -867,7 +902,7 @@ export default function App(): React.ReactElement {
             data-testid="sidebar-settings"
           >
             <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
-            {!sidebarCollapsed && 'Settings'}
+            {!sidebarBodyHidden && 'Settings'}
           </button>
         </div>
       </aside>
