@@ -213,6 +213,9 @@ export class ApplyStore {
    * was sent, or the user said don't-apply); re-approving the same job must
    * never silently flip history back to 'queued' or re-send it. `failed` is
    * NOT terminal: re-approval is the legal retry path (failed -> queued).
+   * Issue #139: re-enqueue CLEARS the exclusion flag — a re-fetched job is
+   * renewed intent, so it returns to the working queue. Sticky exclusion made
+   * every re-fetched job land pre-excluded ("0 queued" despite pending jobs).
    */
   enqueue(job: { id: string; title: string; company: string; url: string; source: string }): void {
     this.db.run(
@@ -227,6 +230,7 @@ export class ApplyStore {
                       THEN applications.state
                       ELSE 'queued' END,
          error = '',
+         excluded = 0,
          updated_at = datetime('now')`,
       [job.id, job.title, job.company, job.url, job.source]
     );
@@ -253,8 +257,8 @@ export class ApplyStore {
   /**
    * Approve-inverted queue: toggle the user's "don't apply" flag on a row.
    * Works in any state — the flag only affects which queued rows the agent
-   * picks up, never the state machine. Re-enqueueing a job later (new
-   * search) preserves the user's exclusion.
+   * picks up, never the state machine. Re-enqueueing a job later (a new
+   * search re-fetching it) clears the exclusion (issue #139).
    */
   setExcluded(jobId: string, excluded: boolean): ApplicationRow {
     const row = this.getByJobId(jobId);

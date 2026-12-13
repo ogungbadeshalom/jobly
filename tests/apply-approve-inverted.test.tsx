@@ -88,13 +88,18 @@ describe('ApplyStore exclusion flag', () => {
     expect(fresh.queued()).toEqual([]);
   });
 
-  it('exclusion is sticky on re-enqueue: a re-fetched job the user excluded stays excluded', async () => {
+  // Issue #139: exclusion must NOT be sticky across re-enqueue. A re-fetched
+  // job (new search) is renewed intent — the row returns to the working queue
+  // with excluded = 0. Sticky exclusion made every re-fetched job land
+  // pre-excluded, so the run modal showed "0 queued" despite pending jobs.
+  it('re-enqueue clears the exclusion: a re-fetched job returns to the working queue', async () => {
     const s = await tmpStore();
     s.enqueue(J1);
     s.setExcluded('j1', true);
-    s.enqueue(J1); // re-fetched / re-approved
-    expect(s.getByJobId('j1')?.excluded).toBe(1);
-    expect(s.queued()).toEqual([]);
+    s.enqueue(J1); // re-fetched / re-approved in a later search
+    expect(s.getByJobId('j1')?.excluded).toBe(0);
+    expect(s.getByJobId('j1')?.state).toBe('queued');
+    expect(s.queued().map((r) => r.job_id)).toEqual(['j1']);
   });
 
   it('a db created before the exclusion flag still works (migration)', async () => {
