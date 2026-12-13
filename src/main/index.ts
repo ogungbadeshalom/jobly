@@ -933,10 +933,19 @@ function initUpdater(): void {
   // electron-builder's NSIS publish config feeds electron-updater; the repo
   // constant lives in src/main/updater.ts (engraved feed URL, gateway pattern).
   console.log(`[updater] feed: ${buildReleasesFeedUrl()}`);
-  void import('electron-updater').then(({ autoUpdater }) => {
-    autoUpdater.autoDownload = false; // the service triggers the download explicitly
-    autoUpdater.setFeedURL({ provider: 'generic', url: buildReleasesFeedUrl() });
-    updateService = new UpdateService(autoUpdater, {
+  void import('electron-updater').then((mod) => {
+    // electron-updater is CJS and defines `autoUpdater` via
+    // Object.defineProperty(exports, 'autoUpdater', {get}) — a shape Node's
+    // CJS→ESM named-export detection cannot see. The ESM namespace therefore
+    // lacks the named export and a `{ autoUpdater }` destructure yields
+    // undefined (packaged builds crashed silently here). Read it off the
+    // default (module.exports) interop view instead.
+    const autoUpdater = (mod as { default?: { autoUpdater?: unknown } }).default?.autoUpdater;
+    if (!autoUpdater) throw new Error('electron-updater did not expose autoUpdater');
+    const updater = autoUpdater as import('electron-updater').AppUpdater;
+    updater.autoDownload = false; // the service triggers the download explicitly
+    updater.setFeedURL({ provider: 'generic', url: buildReleasesFeedUrl() });
+    updateService = new UpdateService(updater, {
       currentVersion: app.getVersion(),
       broadcast: (channel, payload) => {
         if (channel === 'update:state') updateState = payload as UpdateState;
