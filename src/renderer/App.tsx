@@ -13,6 +13,7 @@ import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
 import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
 import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
 import { default as MoreVertical } from 'lucide-react/dist/esm/icons/more-vertical';
+import { default as HistoryIcon } from 'lucide-react/dist/esm/icons/history';
 import { default as X } from 'lucide-react/dist/esm/icons/x';
 import { default as Copy } from 'lucide-react/dist/esm/icons/copy';
 import { default as ThumbsUp } from 'lucide-react/dist/esm/icons/thumbs-up';
@@ -96,6 +97,20 @@ interface Conversation {
   title: string;
   created_at: string;
   updated_at?: string;
+  /** First user message, truncated (~120 chars) — shown in the chat-history strip. */
+  preview?: string;
+}
+
+/** Relative label for a chat-history entry: Today / Yesterday / else M D. */
+function historyDateLabel(updatedAt: string | undefined, now = new Date()): string {
+  if (!updatedAt) return '';
+  const d = new Date(updatedAt + (updatedAt.endsWith('Z') ? '' : 'Z'));
+  if (Number.isNaN(d.getTime())) return '';
+  const startOf = (x: Date): number => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.floor((startOf(now) - startOf(d)) / 86_400_000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 /**
@@ -177,6 +192,8 @@ export default function App(): React.ReactElement {
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Issue #124: chat history strip above the chat area. Two-step clear confirm.
+  const [clearHistoryArmed, setClearHistoryArmed] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   // Auto-update (v0.3.3): 'ready' shows the "Update ready" banner. User choice:
   // installing requires consent — "Restart to update" installs now, "Not now"
@@ -347,6 +364,16 @@ export default function App(): React.ReactElement {
       setActiveId(null);
       setMessages([]);
     }
+    await refreshConversations();
+  };
+
+  // Issue #124: clear chat history — delete every conversation except the
+  // active one (whose pane stays open), then disarm the confirm button.
+  const clearChatHistory = async () => {
+    for (const c of conversations) {
+      if (c.id !== activeId) await window.jobly.deleteConversation(c.id);
+    }
+    setClearHistoryArmed(false);
     await refreshConversations();
   };
 
@@ -674,6 +701,12 @@ export default function App(): React.ReactElement {
   }
   grouped.sort((a, b) => BUCKET_ORDER.indexOf(a.bucket) - BUCKET_ORDER.indexOf(b.bucket));
 
+  // Issue #124: chat-history strip above the chat area — most recent sessions
+  // with a real first message, capped so it stays a strip, not a second list.
+  const historyEntries = conversations
+    .filter((c) => (c.preview ?? '').length > 0)
+    .slice(0, 8);
+
   return (
     <div className="app">
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`} data-collapsed={sidebarCollapsed ? 'true' : 'false'}>
@@ -877,6 +910,50 @@ export default function App(): React.ReactElement {
             >
               Open Settings
             </button>
+          </div>
+        )}
+        {/* Issue #124: chat history ABOVE the chats — user-specified placement.
+            Horizontal strip of recent sessions (date + preview snippet); click
+            to reopen. Clear history deletes all other sessions (two-step
+            confirm, disabled while streaming). */}
+        {historyEntries.length > 0 && (
+          <div className="chat-history" data-testid="chat-history">
+            <div className="chat-history-head">
+              <HistoryIcon size={13} aria-hidden="true" />
+              <span>Chat history</span>
+            </div>
+            <div className="chat-history-items" role="list" aria-label="Chat history">
+              {historyEntries.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="listitem"
+                  className={`chat-history-item ${c.id === activeId ? 'active' : ''}`}
+                  onClick={() => void openConversation(c.id)}
+                  disabled={streaming}
+                  title={c.preview}
+                  data-testid={`chat-history-item-${c.id}`}
+                >
+                  <span className="chat-history-date">{historyDateLabel(c.updated_at ?? c.created_at)}</span>
+                  <span className="chat-history-preview">{c.preview}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chat-history-clear ${clearHistoryArmed ? 'armed' : ''}`}
+                onClick={() => {
+                  if (clearHistoryArmed) void clearChatHistory();
+                  else setClearHistoryArmed(true);
+                }}
+                onBlur={() => setClearHistoryArmed(false)}
+                disabled={streaming}
+                aria-label={clearHistoryArmed ? 'Confirm clear chat history' : 'Clear chat history'}
+                title={clearHistoryArmed ? 'Click once to arm, again to confirm' : 'Clear chat history'}
+                data-testid="chat-history-clear"
+              >
+                {clearHistoryArmed ? 'Confirm?' : 'Clear'}
+              </button>
+            </div>
           </div>
         )}
         <div className="messages" ref={listRef}>

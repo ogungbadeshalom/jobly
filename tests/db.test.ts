@@ -59,6 +59,32 @@ describe('ChatStore', () => {
     store.close();
   });
 
+  it('listConversations returns a preview snippet from the first user message', async () => {
+    const store = await tmpStore();
+    const c1 = store.createConversation('One');
+    store.appendMessage(c1.id, 'user', 'Find me software engineering roles to apply for');
+    store.appendMessage(c1.id, 'assistant', 'Searching the job feeds…');
+    const c2 = store.createConversation('Two');
+    store.appendMessage(c2.id, 'assistant', 'assistant speaks first');
+    const c3 = store.createConversation('Empty');
+
+    const list = store.listConversations();
+    const byId = new Map(list.map((c) => [c.id, c]));
+    expect(byId.get(c1.id)!.preview).toBe('Find me software engineering roles to apply for');
+    // No user message → empty preview, not garbage.
+    expect(byId.get(c2.id)!.preview).toBe('');
+    expect(byId.get(c3.id)!.preview).toBe('');
+
+    // Long snippets truncate with an ellipsis.
+    const long = 'x'.repeat(200);
+    const c4 = store.createConversation('Long');
+    store.appendMessage(c4.id, 'user', long);
+    const preview = store.listConversations().find((c) => c.id === c4.id)!.preview;
+    expect(preview.length).toBeLessThanOrEqual(121);
+    expect(preview.endsWith('…')).toBe(true);
+    store.close();
+  });
+
   it('loads messages in order', async () => {
     const store = await tmpStore();
     const conv = store.createConversation();

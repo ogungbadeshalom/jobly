@@ -841,6 +841,53 @@ body {
 .theme-icon { color: var(--faint); transition: color 150ms ease-out; }
 .theme-icon.active { color: var(--accent); }
 
+/* ── Issue #124: chat history strip ABOVE the chat area ─────────────────── */
+.chat-history {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 14px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-history-head {
+  display: inline-flex; align-items: center; gap: 5px;
+  flex-shrink: 0; color: var(--faint);
+  font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.chat-history-items {
+  display: flex; align-items: center; gap: 6px;
+  overflow-x: auto; min-width: 0; flex: 1;
+  scrollbar-width: thin;
+}
+.chat-history-item {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  flex-shrink: 0; max-width: 260px;
+  padding: 4px 10px; cursor: pointer;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 999px; color: var(--muted);
+  font-size: 12px; line-height: 1.4; font-family: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-history-item:hover { color: var(--text); border-color: var(--accent); }
+.chat-history-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chat-history-item.active { background: var(--accent-soft); color: var(--text); border-color: var(--accent); }
+.chat-history-item:disabled { opacity: 0.55; cursor: default; }
+.chat-history-date {
+  flex-shrink: 0; color: var(--faint);
+  font-size: 10.5px; letter-spacing: 0.02em; text-transform: uppercase;
+}
+.chat-history-preview {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chat-history-clear {
+  flex-shrink: 0; margin-left: auto; cursor: pointer;
+  padding: 4px 10px; background: none; border: 1px solid transparent;
+  border-radius: 999px; color: var(--faint);
+  font-size: 11.5px; font-family: inherit; letter-spacing: 0.02em;
+}
+.chat-history-clear:hover { color: var(--danger); border-color: var(--danger); }
+.chat-history-clear.armed { color: var(--danger); border-color: var(--danger); background: rgba(229, 72, 77, 0.1); }
+.chat-history-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chat-history-clear:disabled { opacity: 0.55; cursor: default; }
+
 /* ── UI round 2 #1: settings tab icons + C.Q preset rows ──────────────── */
 .tab-btn { display: flex; align-items: center; gap: 8px; }
 .tab-btn-icon { flex-shrink: 0; }
