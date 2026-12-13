@@ -150,6 +150,8 @@ export default function App(): React.ReactElement {
     [applyQueue]
   );
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
+  // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
+  const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
   // so the remembered-answers panel re-fetches instead of going stale.
   const [learnedRefreshKey, setLearnedRefreshKey] = useState(0);
@@ -495,6 +497,12 @@ export default function App(): React.ReactElement {
     const unsubReview = window.jobly.onApplyReview((payload) => {
       setApplyReview(payload as ReviewPayloadView);
     });
+    // Issue #123: human-in-the-loop blocker (CAPTCHA to solve / OTP not found).
+    // A modal shows the message; Continue releases the paused run.
+    const unsubBlocker = window.jobly.onApplyBlocker?.((blocker) => {
+      const b = blocker as { jobId: string; message: string };
+      setApplyBlocker(b);
+    });
     const unsubLearned = window.jobly.onLearnedSaved?.(() => {
       setLearnedRefreshKey((k) => k + 1);
     });
@@ -562,6 +570,7 @@ export default function App(): React.ReactElement {
       unsubJobs();
       unsubQueue();
       unsubReview();
+      unsubBlocker?.();
       unsubLearned?.();
       unsubStatus();
       unsubActivity?.();
@@ -975,6 +984,28 @@ export default function App(): React.ReactElement {
         learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}
       />
+      {/* Issue #123: human-in-the-loop blocker — CAPTCHA to solve in the
+          visible browser window, or OTP not found. Continue releases the run. */}
+      {applyBlocker && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" data-testid="apply-blocker-modal">
+          <div className="modal" style={{ width: 420, maxWidth: '90vw', padding: 22 }}>
+            <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 10 }}>
+              {applyBlocker.kind === 'captcha' ? 'CAPTCHA detected' : 'Verification code needed'}
+            </h2>
+            <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 18 }}>{applyBlocker.message}</p>
+            <button
+              className="apply-submit"
+              data-testid="blocker-continue"
+              onClick={() => {
+                window.jobly.continueAfterBlocker(applyBlocker.jobId);
+                setApplyBlocker(null);
+              }}
+            >
+              Continue
+            </button>
+          </div>
+        </div>
+      )}
       {contextMenu && (
         <div
           className="ctx-overlay"

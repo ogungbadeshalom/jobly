@@ -63,6 +63,9 @@ const baseApi: Api = {
   emailMarkSeen: () => Promise.resolve({ ok: true }),
   emailPollNow: () => Promise.resolve([]),
   onEmailFeedUpdated: () => () => {},
+  // Issue #123: blocker modal (CAPTCHA / OTP timeout)
+  onApplyBlocker: () => () => {},
+  continueAfterBlocker: () => Promise.resolve({ ok: true }),
   setOnboardingStatus: () => Promise.resolve({ ok: true }),
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),
