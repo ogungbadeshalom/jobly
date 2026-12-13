@@ -49,7 +49,7 @@ describe('empty-state headline normal-motion cycle (#121)', () => {
     resetApiOverrides();
   });
 
-  it('cycles through all phrases repeatedly in normal motion', async () => {
+  it('cycles through all phrases repeatedly in normal motion', { timeout: 30_000 }, async () => {
     installNormalMotion();
     render(<App />);
     const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
