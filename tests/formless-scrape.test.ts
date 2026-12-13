@@ -17,6 +17,26 @@ import { collectFields } from '../src/main/form-collect';
  * page.evaluate; tests call it directly.
  */
 
+describe('issue #123 — OTP-attribute capture in the scrape layer', () => {
+  it('collects placeholder, aria-label, inputmode and maxlength for OTP detection', () => {
+    const dom = new JSDOM(
+      `<html><body>
+        <input name="vcode" type="text" placeholder="Enter code" aria-label="Verification code"
+               inputmode="numeric" maxlength="6">
+        <input name="name" type="text">
+      </body></html>`
+    );
+    const r = collectFields(dom.window.document);
+    expect(r.fields[0].placeholder).toBe('Enter code');
+    expect(r.fields[0].ariaLabel).toBe('Verification code');
+    expect(r.fields[0].inputMode).toBe('numeric');
+    expect(r.fields[0].maxLength).toBe('6');
+    // absent attributes are undefined, not empty strings that fake a match
+    expect(r.fields[1].placeholder).toBeUndefined();
+    expect(r.fields[1].inputMode).toBeUndefined();
+  });
+});
+
 describe('issue #109 — formless scraping (bare inputs, no <form>)', () => {
   it('collects bare inputs with no <form> element (Workday-style React UI)', () => {
     const dom = new JSDOM(

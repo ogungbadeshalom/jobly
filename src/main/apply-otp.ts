@@ -24,6 +24,10 @@ export interface OtpFieldShape {
   label: string;
   nameAttr: string;
   type: string;
+  placeholder?: string;
+  ariaLabel?: string;
+  inputMode?: string;
+  maxLength?: string;
 }
 
 /** Minimal message shape needed to find a code (a slice of FetchedMessage). */
@@ -67,6 +71,18 @@ export function detectOtpField(field: OtpFieldShape): string | null {
   const id = `${field.id} ${field.nameAttr} ${field.label}`;
   if (OTP_FALSE_FRIEND_RE.test(id)) return null;
   if (OTP_NAME_RE.test(id)) return field.id;
+  // PM supplement pt 1: placeholder / aria-label text carries the same hints.
+  const hints = `${field.placeholder ?? ''} ${field.ariaLabel ?? ''}`;
+  if (!OTP_FALSE_FRIEND_RE.test(hints) && OTP_NAME_RE.test(hints)) return field.id;
+  // PM supplement pt 1: numeric-keypad input with an OTP-length cap
+  // (inputmode="numeric" + maxlength 4-8) — the classic 6-digit code box.
+  if (
+    field.inputMode === 'numeric' &&
+    field.maxLength &&
+    /^(4|5|6|7|8)$/.test(field.maxLength)
+  ) {
+    return field.id;
+  }
   // Loose signal: e.g. nameAttr "email_verification" with a generic label, or
   // a numeric-looking input name. Requires a non-generic id/name (not "f1").
   const named = `${field.id} ${field.nameAttr}`;

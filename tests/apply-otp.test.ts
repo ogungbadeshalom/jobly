@@ -48,6 +48,19 @@ describe('detectOtpField (issue #123 heuristic)', () => {
     expect(detectOtpField({ id: 'x', label: '', nameAttr: 'verification_code', type: 'text' })).not.toBeNull();
   });
 
+  it('flags via placeholder/aria-label hints (PM supplement pt 1)', () => {
+    expect(detectOtpField({ id: 'f2', label: '', nameAttr: '', type: 'text', placeholder: 'Enter the 6-digit code' })).not.toBeNull();
+    expect(detectOtpField({ id: 'f3', label: '', nameAttr: '', type: 'text', ariaLabel: 'Verification code input' })).not.toBeNull();
+  });
+
+  it('flags numeric-keypad inputs (inputmode=numeric, maxlength 4-8)', () => {
+    expect(detectOtpField({ id: 'f4', label: '', nameAttr: '', type: 'text', inputMode: 'numeric', maxLength: '6' })).not.toBeNull();
+    expect(detectOtpField({ id: 'f5', label: '', nameAttr: '', type: 'text', inputMode: 'numeric', maxLength: '10' })).toBeNull();
+    expect(detectOtpField({ id: 'f6', label: '', nameAttr: '', type: 'text', inputMode: 'numeric' })).toBeNull();
+    // a postal-code field with maxlength 5 is NOT an OTP despite inputmode
+    expect(detectOtpField({ id: 'zip', label: 'ZIP', nameAttr: 'zip', type: 'text', inputMode: 'numeric', maxLength: '5' })).toBeNull();
+  });
+
   it('never flags non-text controls (select/checkbox/file)', () => {
     expect(detectOtpField({ id: 'otp', label: 'OTP', nameAttr: 'otp', type: 'select' })).toBeNull();
     expect(detectOtpField({ id: 'otp', label: 'OTP', nameAttr: 'otp', type: 'checkbox' })).toBeNull();
