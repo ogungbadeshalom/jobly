@@ -277,6 +277,55 @@ describe('bug 3 — stuck transient rows', () => {
     s2.close();
   });
 
+  // Issue #129 H2: the shell's onStateChange handler calls processNextQueued
+  // while the singleFlight guard is still held — the advance must be deferred
+  // until the guard releases, or multi-job batches stall after the first job.
+  it('defers auto-advance past the singleFlight guard so job 2 starts (issue #129 H2)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    store.enqueue({ ...JOB, id: 'j2', url: 'https://ats.example/j2/apply' });
+    store.enqueue({ ...JOB, id: 'j3', url: 'https://ats.example/j3/apply' });
+    const { page } = fakePage();
+    const agent = makeAgent(store, fakeContext(page));
+    // Wire it exactly like the shell does: a synchronous handler that tries
+    // to advance on every state change.
+    let running = 0;
+    let maxConcurrent = 0;
+    let storeOpen = true;
+    (agent as unknown as { deps: { onStateChange: () => void } }).deps.onStateChange = () => {
+      if (storeOpen) agent.processNextQueued();
+    };
+    // the fix's deferred advance also fires after the store closes — guard
+    // the store rather than the handler so both paths are exercised
+    const origQueued = store.queued.bind(store);
+    (store as unknown as { queued: () => unknown }).queued = () => (storeOpen ? origQueued() : []);
+    const origProcess = agent.processJob.bind(agent);
+    (agent as unknown as { processJob: (id: string) => Promise<void> }).processJob = (id: string) => {
+      running += 1;
+      maxConcurrent = Math.max(maxConcurrent, running);
+      return origProcess(id).finally(() => {
+        running -= 1;
+      });
+    };
+
+    await agent.processJob('j1');
+    expect(store.getByJobId('j1')!.state).toBe('awaiting-review');
+    // The chain must advance one job at a time — never two processJob runs
+    // overlapping (pre-fix, the first sync onStateChange fires before the
+    // guard is assigned, so every job in the batch started concurrently).
+    expect(maxConcurrent).toBe(1);
+    // and the batch keeps moving without the user pressing Start again
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    expect(store.getByJobId('j2')!.state).toBe('awaiting-review');
+    expect(store.getByJobId('j3')!.state).toBe('awaiting-review');
+    // stop the chain before closing — deferred advances would otherwise hit
+    // the closed db; drain the already-scheduled setImmediate ticks first
+    storeOpen = false;
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+    store.close();
+  });
+
   it('chains to the next queued job when the current one reaches a stop state', async () => {
     const store = await tmpStore();
     store.enqueue(JOB);

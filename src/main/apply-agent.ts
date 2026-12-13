@@ -714,8 +714,12 @@ export class ApplyAgent {
   /**
    * Run `task` under the single-flight guard. If another operation is in
    * flight, the caller waits for it to settle and then refuses (no page
-   * interaction happens). The guard is set synchronously so two concurrent
-   * calls cannot both pass the check.
+   * interaction happens). The guard is set synchronously BEFORE the task
+   * body runs, so two concurrent calls (and the task's own synchronous
+   * onStateChange callbacks) cannot slip past it — issue #129 H2: the task
+   * body runs synchronously up to its first await, and a sync handler that
+   * advanced the queue inside that window saw isBusy() === false and started
+   * every queued job at once.
    */
   private singleFlight(task: () => Promise<void>): Promise<void> {
     if (this.inFlight) {
@@ -724,11 +728,41 @@ export class ApplyAgent {
         throw new Error('another apply operation is already in flight');
       });
     }
-    const run = task().finally(() => {
-      if (this.inFlight === run) this.inFlight = null;
+    // The placeholder guard must be in place BEFORE task() runs: an async
+    // task body executes synchronously up to its first await, and a sync
+    // onStateChange handler advancing the queue inside that window saw
+    // isBusy() === false and started every queued job at once (#129 H2).
+    this.inFlight = new Promise<void>(() => {});
+    let run: Promise<void>;
+    try {
+      run = task();
+      // swap the placeholder out for the real run promise (synchronously,
+      // so the guard identity check in finally works)
+      this.inFlight = run;
+    } catch (err) {
+      // task() threw synchronously: release the placeholder guard, then
+      // rethrow — the caller sees the error, isBusy() returns false.
+      this.inFlight = null;
+      throw err;
+    }
+    return run.finally(() => {
+      if (this.inFlight === run) {
+        this.inFlight = null;
+        // Issue #129 H2: doProcessJob/submit fire onStateChange while the
+        // guard is held — the shell's auto-advance (processNextQueued) is
+        // rejected as busy and lost. Retry once after the guard releases so
+        // multi-job batches continue to the next job. The callback can also
+        // land after shutdown (store closed) — a throw there would be an
+        // unhandled rejection, so it is swallowed.
+        setImmediate(() => {
+          try {
+            this.processNextQueued();
+          } catch {
+            // store already closed / shutting down — nothing to advance
+          }
+        });
+      }
     });
-    this.inFlight = run;
-    return run;
   }
 
   /** True while a submit/processJob is in flight (used by processNextQueued). */
