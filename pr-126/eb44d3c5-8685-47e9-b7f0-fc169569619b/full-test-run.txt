@@ -1,0 +1,60 @@
+ [32m✓[39m tests/accessibility.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 1469[2mms[22m[39m
+   [33m[2m✓[22m[39m ux-5: keyboard navigation and labels[2m > [22msidebar conversation items are focusable buttons with aria-current [33m1146[2mms[22m[39m
+[90mstderr[2m | tests/apply-panel-collapsed.test.tsx[2m > [22m[2mApplications panel collapsed by default[2m > [22m[2mqueued-only queue updates do NOT open the panel
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\eb44d3c5\src\renderer\App.tsx:148:67)
+
+ [32m✓[39m tests/apply-panel-collapsed.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 1039[2mms[22m[39m
+ [32m✓[39m tests/review-pause-repro-panel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 357[2mms[22m[39m
+ [32m✓[39m tests/silent-failures.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1275[2mms[22m[39m
+   [33m[2m✓[22m[39m bugs-9: JobPond search failure surfaces in the jobs modal[2m > [22mApp marks the search as failed when jobs:results carries an error [33m796[2mms[22m[39m
+ [32m✓[39m tests/run-progress-modal.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 348[2mms[22m[39m
+ [32m✓[39m tests/jobs-modal.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 557[2mms[22m[39m
+ [32m✓[39m tests/jobs-auto-enqueue.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 984[2mms[22m[39m
+   [33m[2m✓[22m[39m V14-1: search results auto-enqueue[2m > [22menqueues every fetched job as soon as results arrive [33m608[2mms[22m[39m
+ [32m✓[39m tests/chat-status.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 473[2mms[22m[39m
+   [33m[2m✓[22m[39m chat status transcript[2m > [22mrenders status lines inline and opens the modal only after results [33m447[2mms[22m[39m
+[90mstderr[2m | tests/consent-no-autostart.test.tsx[2m > [22m[2mconsent: search never auto-starts applying[2m > [22m[2mclicking "Start applying" is the trigger that starts processing
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\eb44d3c5\src\renderer\App.tsx:148:67)
+
+ [32m✓[39m tests/consent-no-autostart.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1506[2mms[22m[39m
+   [33m[2m✓[22m[39m consent: search never auto-starts applying[2m > [22menqueues results without calling startApply [33m697[2mms[22m[39m
+   [33m[2m✓[22m[39m consent: search never auto-starts applying[2m > [22mclicking "Start applying" is the trigger that starts processing [33m513[2mms[22m[39m
+ [32m✓[39m tests/v8-qa-remembered-refresh.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 771[2mms[22m[39m
+   [33m[2m✓[22m[39m v8 QA D3 — remembered answers refresh after a learn[2m > [22mre-fetches learned answers when the apply:learned event fires [33m603[2mms[22m[39m
+[90mstderr[2m | tests/apply-run-modal-lifecycle.test.tsx[2m > [22m[2mrun progress modal lifecycle (issue #102)[2m > [22m[2mopens the modal on a filling transition and chat receives no apply lines
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\eb44d3c5\src\renderer\App.tsx:148:67)
+
+ [32m✓[39m tests/apply-run-modal-lifecycle.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 785[2mms[22m[39m
+   [33m[2m✓[22m[39m run progress modal lifecycle (issue #102)[2m > [22mopens the modal on a filling transition and chat receives no apply lines [33m540[2mms[22m[39m
+ [32m✓[39m tests/typing-reduced-motion.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 1092[2mms[22m[39m
+   [33m[2m✓[22m[39m empty-state headline under prefers-reduced-motion (#96)[2m > [22mdoes NOT freeze on the first phrase — it types it once and holds it [33m1090[2mms[22m[39m
+ [32m✓[39m tests/sidebar-collapse-placement.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1429[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar collapse control placement[2m > [22mplaces an icon-only collapse toggle inside the sidebar header (logo row) [33m838[2mms[22m[39m
+ [32m✓[39m tests/activity-reset-new-chat.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 554[2mms[22m[39m
+   [33m[2m✓[22m[39m activity resets on chat switch (bug 2)[2m > [22mclears the activity list when the user starts a new chat [33m542[2mms[22m[39m
+ [32m✓[39m tests/lens-fixes-ui.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 224[2mms[22m[39m
+ [32m✓[39m tests/chat-resume-removal.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 1262[2mms[22m[39m
+   [33m[2m✓[22m[39m chat UI: resume section removed[2m > [22mmain chat sidebar renders no resume card, upload button or skill chips [33m1024[2mms[22m[39m
+ [32m✓[39m tests/apply-start-button-label.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 261[2mms[22m[39m
+ [32m✓[39m tests/modal-composer-input.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 644[2mms[22m[39m
+   [33m[2m✓[22m[39m composer input while a modal is open (issue #112 defect 3)[2m > [22mvisibly blocks the composer while the Settings modal is open (no silent discard) [33m626[2mms[22m[39m
+ [32m✓[39m tests/sidebar-icons.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 492[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar: lucide icons + labels[2m > [22mAnalytics button renders an aria-hidden svg icon alongside its label [33m436[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m94 passed[39m[22m[90m (94)[39m
+[2m      Tests [22m [1m[32m760 passed[39m[22m[90m (760)[39m
+[2m   Start at [22m 15:06:05
+[2m   Duration [22m 151.97s[2m (transform 6.39s, setup 0ms, collect 103.71s, tests 45.40s, environment 179.66s, prepare 41.58s)[22m
+
