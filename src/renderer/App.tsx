@@ -50,6 +50,19 @@ export default function App(): React.ReactElement {
   // Submit button so a second click cannot race the first.
   const [submitting, setSubmitting] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  // Issue #136: below BREAKPOINT px the fixed 240px sidebar overflows the
+  // viewport (horizontal scroll then clips it off-screen entirely). Collapse
+  // to an icon rail with a toggle; expanded narrow mode overlays the chat.
+  const SIDEBAR_BREAKPOINT = 640;
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < SIDEBAR_BREAKPOINT
+  );
+  const [railOpen, setRailOpen] = useState(false);
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < SIDEBAR_BREAKPOINT);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const refreshConversations = async () => {
     setConversations(await window.jobly.listConversations());
@@ -212,7 +225,23 @@ export default function App(): React.ReactElement {
 
   return (
     <div className="app">
-      <aside className="sidebar">
+      {narrow && (
+        <button
+          className="sidebar-toggle"
+          aria-label="Toggle sidebar"
+          onClick={() => setRailOpen((v) => !v)}
+        >
+          ☰
+        </button>
+      )}
+      <aside
+        className={
+          'sidebar' +
+          (narrow ? ' narrow' : '') +
+          (narrow && !railOpen ? ' collapsed' : '') +
+          (narrow && railOpen ? ' overlay' : '')
+        }
+      >
         <button className="new-chat" onClick={newChat} disabled={streaming}>
           + New chat
         </button>

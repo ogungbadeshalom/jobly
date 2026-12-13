@@ -36,9 +36,35 @@ body {
 
 /* ── Sidebar ─────────────────────────────────────────────────────────── */
 .sidebar {
-  width: 240px; background: var(--surface); border-right: 1px solid var(--border);
+  width: 240px; min-width: 0; background: var(--surface); border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
 }
+
+/* Issue #136: responsive collapse — below 640px the sidebar becomes an icon
+   rail; the toggle button re-opens it as an overlay. It never disappears. */
+.sidebar-toggle {
+  position: fixed; top: 10px; left: 10px; z-index: 60;
+  width: 34px; height: 34px; border-radius: var(--radius-sm);
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--border); cursor: pointer; font-size: 16px; line-height: 1;
+}
+.sidebar-toggle:hover { border-color: var(--accent); }
+.sidebar.narrow { width: 56px; min-width: 56px; }
+.sidebar.narrow.collapsed .new-chat,
+.sidebar.narrow.collapsed .resume-card,
+.sidebar.narrow.collapsed .conv-list { display: none; }
+.sidebar.narrow.collapsed { align-items: center; padding-top: 48px; }
+.sidebar.narrow.collapsed::before {
+  content: '☰'; font-size: 18px; color: var(--muted); padding: 8px 0; cursor: pointer;
+}
+.sidebar.narrow.overlay {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 55;
+  width: 240px; min-width: 240px; box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
+.app { position: relative; min-width: 0; }
+.chat { min-width: 0; }
+.composer textarea { min-width: 0; width: 100%; }
+.messages, .composer { min-width: 0; }
 .new-chat {
   margin: 12px; padding: 10px; background: var(--accent); color: #fff;
   border: none; border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; font-weight: 500;
