@@ -33,9 +33,12 @@ describe('ApplyPanel', () => {
     expect(screen.getByText('Queued')).toBeTruthy();
   });
 
-  it('renders nothing when queue is empty and nothing is in review', () => {
+  it('renders nothing visible when queue is empty and nothing is in review', () => {
+    // Layout-fix update: the empty branch now renders a fixed-position dock
+    // wrapper (never a flex child of .app — see ApplyPanel empty-queue branch).
+    // With no remembered answers loaded it stays empty; no queue UI, no text.
     const { container } = render(<ApplyPanel queue={[]} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
-    expect(container.firstChild).toBeNull();
+    expect(container.textContent).toBe('');
   });
 
   it('shows the review panel with filled fields and the unmapped question prompt', () => {
