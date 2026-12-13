@@ -895,6 +895,50 @@ export default function App(): React.ReactElement {
             <p className="conv-empty">{chatFilter ? 'No chats match.' : 'No chats yet.'}</p>
           )}
         </div>
+        {/* Issue #135: chat history lives in the sidebar, under the chats —
+            compact list of recent sessions (timestamp + preview snippet); click
+            to reopen. Clear history deletes all other sessions (two-step
+            confirm, disabled while streaming). */}
+        {!sidebarBodyHidden && historyEntries.length > 0 && (
+          <div className="chat-history" data-testid="chat-history">
+            <div className="chat-history-head">
+              <HistoryIcon size={13} aria-hidden="true" />
+              <span>History</span>
+            </div>
+            <div className="chat-history-items" role="list" aria-label="Chat history">
+              {historyEntries.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="listitem"
+                  className={`chat-history-item ${c.id === activeId ? 'active' : ''}`}
+                  onClick={() => void openConversation(c.id)}
+                  disabled={streaming}
+                  title={c.preview}
+                  data-testid={`chat-history-item-${c.id}`}
+                >
+                  <span className="chat-history-date">{historyDateLabel(c.updated_at ?? c.created_at)}</span>
+                  <span className="chat-history-preview">{c.preview}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chat-history-clear ${clearHistoryArmed ? 'armed' : ''}`}
+                onClick={() => {
+                  if (clearHistoryArmed) void clearChatHistory();
+                  else setClearHistoryArmed(true);
+                }}
+                onBlur={() => setClearHistoryArmed(false)}
+                disabled={streaming}
+                aria-label={clearHistoryArmed ? 'Confirm clear chat history' : 'Clear chat history'}
+                title={clearHistoryArmed ? 'Click once to arm, again to confirm' : 'Clear chat history'}
+                data-testid="chat-history-clear"
+              >
+                {clearHistoryArmed ? 'Confirm?' : 'Clear'}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="sidebar-bottom">
           <button
             className="sidebar-btn"
@@ -954,50 +998,6 @@ export default function App(): React.ReactElement {
             >
               Open Settings
             </button>
-          </div>
-        )}
-        {/* Issue #124: chat history ABOVE the chats — user-specified placement.
-            Horizontal strip of recent sessions (date + preview snippet); click
-            to reopen. Clear history deletes all other sessions (two-step
-            confirm, disabled while streaming). */}
-        {historyEntries.length > 0 && (
-          <div className="chat-history" data-testid="chat-history">
-            <div className="chat-history-head">
-              <HistoryIcon size={13} aria-hidden="true" />
-              <span>Chat history</span>
-            </div>
-            <div className="chat-history-items" role="list" aria-label="Chat history">
-              {historyEntries.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="listitem"
-                  className={`chat-history-item ${c.id === activeId ? 'active' : ''}`}
-                  onClick={() => void openConversation(c.id)}
-                  disabled={streaming}
-                  title={c.preview}
-                  data-testid={`chat-history-item-${c.id}`}
-                >
-                  <span className="chat-history-date">{historyDateLabel(c.updated_at ?? c.created_at)}</span>
-                  <span className="chat-history-preview">{c.preview}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className={`chat-history-clear ${clearHistoryArmed ? 'armed' : ''}`}
-                onClick={() => {
-                  if (clearHistoryArmed) void clearChatHistory();
-                  else setClearHistoryArmed(true);
-                }}
-                onBlur={() => setClearHistoryArmed(false)}
-                disabled={streaming}
-                aria-label={clearHistoryArmed ? 'Confirm clear chat history' : 'Clear chat history'}
-                title={clearHistoryArmed ? 'Click once to arm, again to confirm' : 'Clear chat history'}
-                data-testid="chat-history-clear"
-              >
-                {clearHistoryArmed ? 'Confirm?' : 'Clear'}
-              </button>
-            </div>
           </div>
         )}
         <div className="messages" ref={listRef}>

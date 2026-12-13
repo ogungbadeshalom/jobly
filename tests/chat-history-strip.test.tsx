@@ -5,11 +5,9 @@ import React from 'react';
 import { App, resetApiOverrides, __setApiOverride } from './app-test-helpers';
 
 /**
- * Issue #124 — chat history section ABOVE the chats (explicit user directive).
- *
- * Pins three things:
- * 1. The strip renders in the main chat column, ABOVE the messages area —
- *    not in the sidebar, not below the conversation.
+ * Issue #135 (supersedes the #124 placement) — chat history lives in the
+ * sidebar, UNDER the chats list. Pins:
+ * 1. History renders in the sidebar, after the chats list.
  * 2. Clicking a history entry loads that conversation.
  * 3. Clear history (two-step confirm) deletes past sessions but keeps the
  *    active conversation.
@@ -24,8 +22,8 @@ const convs = [
   {
     id: 2,
     title: 'Typescript roles',
-    created_at: '2026-12-13 10:00:00',
-    updated_at: '2026-12-13 10:05:00',
+    created_at: '2026-12-14 10:00:00',
+    updated_at: '2026-12-14 10:05:00',
     preview: 'Find me remote TypeScript roles'
   },
   {
@@ -37,18 +35,17 @@ const convs = [
   }
 ];
 
-describe('chat history strip (issue #124)', () => {
-  it('renders above the messages area in the main chat column', async () => {
+describe('chat history in sidebar (issue #135)', () => {
+  it('renders in the sidebar, after the chats list', async () => {
     __setApiOverride({ listConversations: () => Promise.resolve(convs) });
-    render(<App />);
+    const { container } = render(<App />);
     await waitFor(() => expect(screen.getByTestId('chat-history')).toBeTruthy());
     const strip = screen.getByTestId('chat-history');
-    const main = strip.closest('main.chat');
-    expect(main).not.toBeNull();
-    const messages = main!.querySelector('.messages');
-    expect(messages).not.toBeNull();
-    // ABOVE the chats: strip precedes the messages area in DOM order.
-    expect(strip.compareDocumentPosition(messages!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.closest('aside.sidebar')).not.toBeNull();
+    const convList = container.querySelector('.conv-list');
+    expect(convList).not.toBeNull();
+    // UNDER the chats: history section follows the conversations list.
+    expect(convList!.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows date + preview snippet for each recent session', async () => {
