@@ -160,6 +160,10 @@ export class SettingsStore {
     `);
     // Fresh installs: seed the single-row tables.
     this.db.run('INSERT OR IGNORE INTO settings_profile (id) VALUES (1)');
+    // Issue #128 (H1) migration: scrub any plaintext IMAP password left by a
+    // pre-#128 build. The safeStorage-encrypted copy is already in
+    // EmailCredentialStore, so the plaintext row is dropped, not re-encrypted.
+    this.db.run('UPDATE settings_email SET password = ? WHERE password <> ? AND password IS NOT NULL', ['', '']);
   }
 
   private flush(): void {
@@ -290,13 +294,21 @@ export class SettingsStore {
   }
 
   // ── Email access (IMAP) ───────────────────────────────────────────────
+  // Issue #128 (H1): the IMAP password must never be written to SQLite.
+  // The only at-rest copy lives in EmailCredentialStore (safeStorage-
+  // encrypted). settings_email keeps connection metadata only.
   setEmailConfig(config: EmailConfig): void {
     this.db.run(
       'INSERT INTO settings_email (id, host, port, user, password) VALUES (1, ?, ?, ?, ?) ' +
         'ON CONFLICT(id) DO UPDATE SET host = excluded.host, port = excluded.port, user = excluded.user, password = excluded.password',
-      [config.host, config.port, config.user, config.password]
+      [config.host, config.port, config.user, '']
     );
     this.flush();
+  }
+
+  /** Test/audit hook: the raw settings_email row as it exists in SQLite. */
+  rawEmailRow(): EmailConfig | null {
+    return this.getEmailConfig();
   }
 
   getEmailConfig(): EmailConfig | null {
@@ -307,7 +319,9 @@ export class SettingsStore {
   /** Applications require email access configured (same gate as profile). */
   emailConfigured(): boolean {
     const c = this.getEmailConfig();
-    return !!c && c.host.trim() !== '' && c.user.trim() !== '' && c.password.trim() !== '' && c.port > 0;
+    // Password presence is not tracked in SQLite anymore (H1): the encrypted
+    // copy lives in EmailCredentialStore, so host/user/port gate here.
+    return !!c && c.host.trim() !== '' && c.user.trim() !== '' && c.port > 0;
   }
 
   clearEmailConfig(): void {

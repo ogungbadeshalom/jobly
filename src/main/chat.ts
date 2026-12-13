@@ -159,7 +159,7 @@ export async function handleChatSend(
       const narration = busy
         ? 'AI is busy right now (the gateway is rate-limiting requests) — try again in a moment.'
         : '⚠️ AI gateway unreachable — I can\'t reply right now. Your message is saved; please try again shortly.';
-      const partial = assistantText.length > 0 ? assistantText : narration;
+      const partial = assistantText.length > 0 ? scrubPrivacyViolations(assistantText) : narration;
       const assistant = store.appendMessage(conversationId, 'assistant', partial);
       return { assistant, user, jobSearch: null };
     }

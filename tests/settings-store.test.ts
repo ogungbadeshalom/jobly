@@ -109,6 +109,47 @@ describe('SettingsStore email config', () => {
   });
 });
 
+describe('H1: no plaintext IMAP password in SQLite (issue #128)', () => {
+  it('setEmailConfig writes no password into settings_email', async () => {
+    const s = await tmpStore();
+    s.setEmailConfig({ host: 'imap.gmail.com', port: 993, user: 'me@gmail.com', password: 'supersecret' });
+    const row = s.rawEmailRow();
+    expect(row).not.toBeNull();
+    // The password column must never carry the plaintext — metadata only.
+    expect(row!.password).toBe('');
+    expect(String(row!.password)).not.toContain('supersecret');
+    // Still configured (host/user/port gate), so the app keeps working.
+    expect(s.emailConfigured()).toBe(true);
+  });
+
+  it('migration scrubs pre-existing plaintext passwords on startup', async () => {
+    // Simulate a legacy db written by the pre-#128 build.
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-settings-mig-'));
+    dirs.push(dir);
+    const legacy = await SettingsStore.create(join(dir, 'settings.db'));
+    legacy.setEmailConfig({ host: 'imap.gmail.com', port: 993, user: 'old@gmail.com', password: 'legacysecret' });
+    legacy.close();
+    // Force a plaintext row as the old build would have left it.
+    const dbPath = join(dir, 'settings.db');
+    const sqlJsModule = await import('sql.js');
+    const initSqlJsFn = (sqlJsModule.default ?? sqlJsModule) as unknown as (
+      o?: unknown
+    ) => Promise<{ Database: new (d?: Uint8Array) => { run: (s: string, p?: unknown[]) => void; export: () => Uint8Array } }>;
+    const SQL = await initSqlJsFn({ locateFile: (f: string) => require.resolve('sql.js/dist/' + f) });
+    {
+      const fs = await import('node:fs');
+      const db = new SQL.Database(new Uint8Array(fs.readFileSync(dbPath)));
+      db.run('UPDATE settings_email SET password = ? WHERE id = 1', ['legacysecret']);
+      fs.writeFileSync(dbPath, Buffer.from(db.export()));
+    }
+    // Reopening the store must scrub the plaintext (or re-encrypt it).
+    const fresh = await SettingsStore.create(dbPath);
+    const row = fresh.rawEmailRow();
+    expect(row!.password).not.toContain('legacysecret');
+    expect(fresh.emailConfigured()).toBe(true);
+  });
+});
+
 describe('applicationGate', () => {
   it('blocks with both reasons when nothing is set', () => {
     const g = applicationGate({ hasProfile: false, hasEmail: false });
