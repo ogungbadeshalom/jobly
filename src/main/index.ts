@@ -290,6 +290,30 @@ async function initStore(): Promise<void> {
         humanReadable: humanizeOperation(event.operation),
         status: 'running'
       });
+    },
+    // Issue #123: OTP via the user's connected IMAP account(s) — fetched
+    // read-only via the #114 stack, code extracted locally. Only the code
+    // leaves this path (into the form field), never the email content.
+    fetchOtpMessages: async (): Promise<
+      Array<{ uid: number; from: string; subject: string; date: string; body: string }>
+    > => {
+      const accounts = emailCreds.listAccounts();
+      if (accounts.length === 0) return [];
+      const first = await emailCreds.getAccount(accounts[0].id);
+      if (!first) return [];
+      const msgs = await fetchRecentMessages(
+        { host: first.host, port: first.port, user: first.user, password: first.password },
+        15
+      );
+      // fetchRecentMessages returns 200-char snippets (already derived from
+      // the body locally); OTP codes appear there. The message content goes
+      // no further than the local code extraction.
+      return msgs.map((m) => ({ ...m, body: m.snippet }));
+    },
+    onBlocker: (jobId, blocker) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
+      }
     }
   });
   // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
@@ -637,6 +661,17 @@ function registerIpc(): void {
       const row = applyStore!.setState(jobId, 'queued');
       await agent!.processJob(jobId);
       return { ok: true, row };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #123: user resolved a blocker modal (solved the CAPTCHA in the
+  // visible browser window / checked their inbox) — release the paused run.
+  ipcMain.handle('apply:blocker-continue', (_e, jobId: string) => {
+    try {
+      agent!.continueJob(jobId);
+      return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }

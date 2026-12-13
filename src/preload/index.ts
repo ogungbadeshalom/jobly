@@ -64,6 +64,14 @@ const api = {
     ipcRenderer.on('apply:review', listener);
     return () => ipcRenderer.removeListener('apply:review', listener);
   },
+  // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
+  onApplyBlocker: (cb: (blocker: unknown) => void) => {
+    const listener = (_e: unknown, blocker: unknown) => cb(blocker);
+    ipcRenderer.on('apply:blocker', listener);
+    return () => ipcRenderer.removeListener('apply:blocker', listener);
+  },
+  continueAfterBlocker: (jobId: string) =>
+    ipcRenderer.invoke('apply:blocker-continue', jobId),
   // ── v2: Settings page + onboarding ───────────────────────────────────
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setProfile: (fields: Record<string, string>) =>

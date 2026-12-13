@@ -551,6 +551,12 @@ import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { collectFields } from './form-collect';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
+import {
+  detectCaptchaField,
+  detectCaptchaInHtml,
+  detectOtpField,
+  pollForOtp
+} from './apply-otp';
 
 /** Result of trying to fill one field (used by the Tier 3 planner). */
 export interface FillResult {
@@ -637,6 +643,29 @@ export interface AgentDeps {
   navigationTimeoutMs?: number;
   /** Issue #109: max Apply-click hops per job. Default MAX_APPLY_HOPS (2). */
   maxApplyHops?: number;
+  /**
+   * Issue #123: OTP polling seam. When present and the form contains an OTP
+   * field, the agent clicks a "send code" control (if any), polls the user's
+   * IMAP inbox and fills the code. Pure test seam — production wires
+   * pollForOtp over email-imap.
+   */
+  pollForOtp?: typeof import('./apply-otp').pollForOtp;
+  /** Issue #123: fetch recent inbox messages for OTP polling (may be async-absent). */
+  fetchOtpMessages?: () => Promise<
+    Array<{ uid: number; from: string; subject: string; date: string; body: string }>
+  >;
+  /** Restrict OTP matching to this sender (e.g. the ATS host). Optional. */
+  otpSenderHint?: string;
+  /**
+   * Issue #123: called when the agent pauses for a human-in-the-loop blocker
+   * (CAPTCHA, OTP timeout). The UI shows a modal; the run continues when the
+   * user resolves it (resumeOtpWait / captcha-continue IPC).
+   */
+  onBlocker?: (jobId: string, blocker: { kind: 'captcha' | 'otp-timeout'; message: string }) => void;
+  /** Resolves an in-flight blocker wait (user clicked Continue / retried). */
+  resolveBlocker?: (jobId: string) => void;
+  /** Issue #123: max wait for the OTP email. Default 120s. */
+  otpTimeoutMs?: number;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
@@ -1149,6 +1178,54 @@ export class ApplyAgent {
         });
       }
 
+      // ── Issue #123: form blockers ──
+      // CAPTCHA (Part B): detect → pause for the user to solve it in the
+      // visible browser window, then continue. No automated solving.
+      const captchaField = scrape.fields.find((f) => detectCaptchaField(f));
+      if (captchaField) {
+        await this.pauseForBlocker(jobId, 'captcha', 'CAPTCHA detected — solve it in the browser window, then continue');
+      } else {
+        const html = await page
+          .evaluate(() => document.documentElement.outerHTML)
+          .catch(() => '');
+        if (detectCaptchaInHtml(String(html))) {
+          await this.pauseForBlocker(jobId, 'captcha', 'CAPTCHA detected — solve it in the browser window, then continue');
+        }
+      }
+
+      // OTP (Part A): if the form asks for a verification code, click a
+      // "send code" control when present, poll the user's IMAP inbox, and
+      // fill the code. Timeout → pause with the user-facing message.
+      const otpField = scrape.fields.find((f) => detectOtpField(f));
+      if (otpField && this.deps.fetchOtpMessages) {
+        await this.clickSendCodeControl(page);
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'waiting_input',
+          operation: 'otpPoll',
+          detail: 'waiting for the verification code email'
+        });
+        const pollFn = this.deps.pollForOtp ?? pollForOtp;
+        const result = await pollFn(
+          { fetchMessages: () => this.deps.fetchOtpMessages!() },
+          { timeoutMs: this.deps.otpTimeoutMs, senderHint: this.deps.otpSenderHint }
+        );
+        if (result.ok) {
+          const otpFill = await fillOne(page, otpField.id, result.code).catch(() => ({ ok: false }));
+          if (otpFill.ok) fillOk = true; // the OTP fill counts as progress
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: otpFill.ok ? 'tool_completed' : 'tool_failed',
+            operation: 'otpFill',
+            detail: otpFill.ok ? 'verification code filled' : 'could not fill the code field'
+          });
+        } else {
+          // result.reason is the user-facing message; the code/email content
+          // is never included anywhere (privacy hard rule).
+          await this.pauseForBlocker(jobId, 'otp-timeout', result.reason);
+        }
+      }
+
       if (profile.resumePath) {
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachResume' });
         const attached = await attachResume(page, profile.resumePath).catch(() => false);
@@ -1222,6 +1299,59 @@ export class ApplyAgent {
   /** User approved — fill the review answers in, then click submit. */
   submit(jobId: string, answers: Record<string, string> = {}): Promise<void> {
     return this.singleFlight(() => this.doSubmit(jobId, answers));
+  }
+
+  /**
+   * Issue #123 human-in-the-loop pause: notify the UI (modal) and wait until
+   * resolveBlocker is called (user solved the CAPTCHA / checked their inbox).
+   * Never times out on its own — the user is in control.
+   */
+  private async pauseForBlocker(
+    jobId: string,
+    kind: 'captcha' | 'otp-timeout',
+    message: string
+  ): Promise<void> {
+    this.deps.onActivity?.({
+      executionId: jobId,
+      type: 'waiting_input',
+      operation: kind === 'captcha' ? 'captchaPause' : 'otpTimeoutPause',
+      detail: message
+    });
+    this.deps.onBlocker?.(jobId, { kind, message });
+    const resolver = this.deps.resolveBlocker;
+    if (!resolver) return; // no UI wired (tests/headless) — do not hang
+    await new Promise<void>((resolve) => {
+      this.blockerWaiters.set(jobId, resolve);
+    });
+  }
+
+  private blockerWaiters = new Map<string, () => void>();
+
+  /** User clicked Continue in the blocker modal — release the paused run. */
+  continueJob(jobId: string): void {
+    const resolve = this.blockerWaiters.get(jobId);
+    if (resolve) {
+      this.blockerWaiters.delete(jobId);
+      resolve();
+    }
+  }
+
+  /** Click a "Send code"-type control if the form has one (best-effort). */
+  private async clickSendCodeControl(page: Page): Promise<void> {
+    const clicked = await page
+      .evaluate(() => {
+        const re = /(?:send|get|resend)[\s_-]?(?:\w+\s)?(?:code|otp)/i;
+        const btn = Array.from(
+          document.querySelectorAll('button, a, input[type="button"]')
+        ).find((b) => re.test((b.textContent ?? (b as HTMLInputElement).value ?? '').trim()));
+        if (!btn) return false;
+        (btn as HTMLElement).click();
+        return true;
+      })
+      .catch(() => false);
+    if (clicked) {
+      await page.waitForTimeout(1_000);
+    }
   }
 
   private async doSubmit(jobId: string, answers: Record<string, string>): Promise<void> {
