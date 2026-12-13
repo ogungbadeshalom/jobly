@@ -88,6 +88,12 @@ export interface ReviewPayload {
 export class ApplyStore {
   private db: Database;
   private dbPath: string;
+  /**
+   * Issue #129 H3: job_ids recovery marked 'failed' this session. Assigned in
+   * create() — instances are built via Object.create(prototype), so field
+   * initializers on the class body never run.
+   */
+  private recoveredJobIds: Set<string>;
 
   constructor(_dbPath: string) {
     throw new Error('use ApplyStore.create()');
@@ -100,6 +106,7 @@ export class ApplyStore {
     });
     const store = Object.create(ApplyStore.prototype) as ApplyStore;
     store.dbPath = dbPath;
+    store.recoveredJobIds = new Set<string>();
     let data: Uint8Array | null = null;
     try {
       const fs = await import('node:fs');
@@ -293,6 +300,11 @@ export class ApplyStore {
       // A row already 'failed' (e.g. by a navigation timeout) or 'cancelled'
       // must never be re-flipped back to 'filling' by a later sweep.
       swept.push(this.setState(row.job_id, 'failed', 'interrupted — retry'));
+      // Issue #129 H3: remember these rows so clearStaleFailures() (called
+      // later in the same startup, after us in main/index.ts) does not
+      // delete what recovery just made retryable — that erased quit-mid-fill
+      // applications entirely.
+      this.recoveredJobIds.add(row.job_id);
     }
     if (swept.length > 0) this.flush();
     return swept;
@@ -329,7 +341,12 @@ export class ApplyStore {
   clearStaleFailures(): string[] {
     const stale = this.all<ApplicationRow>(
       "SELECT job_id FROM applications WHERE state IN ('failed','cancelled')"
-    ).map((r) => r.job_id);
+    )
+      .map((r) => r.job_id)
+      // Issue #129 H3: rows recovery just marked 'failed — retryable' in this
+      // same startup session survive the cleanup; only pre-existing failures
+      // from a previous session are dropped.
+      .filter((jobId) => !this.recoveredJobIds.has(jobId));
     for (const jobId of stale) {
       this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
     }

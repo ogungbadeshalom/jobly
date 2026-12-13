@@ -78,6 +78,26 @@ describe('apply queue state machine', () => {
 
   // v12 QA blocker D3: a job stuck in `filling` (e.g. hung on a LinkedIn auth
   // wall) must be cancellable — the user has no other way to stop it.
+  // Issue #129 H3: recovery must not destroy what it recovers — a row swept
+  // from a transient state to 'failed' at startup has to survive the stale
+  // failure cleanup in the same session.
+  it('recovery-marked rows survive clearStaleFailures in the same session (issue #129 H3)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    store.setState(JOB.id, 'filling');
+    // startup order as in main/index.ts: recover, then clear stale failures
+    const recovered = store.recoverInterrupted();
+    expect(recovered.map((r) => r.job_id)).toEqual([JOB.id]);
+    const cleared = store.clearStaleFailures();
+    expect(cleared).not.toContain(JOB.id);
+    // the row is still there and retryable
+    const row = store.getByJobId(JOB.id)!;
+    expect(row).toBeDefined();
+    expect(row.state).toBe('failed');
+    expect(() => store.setState(JOB.id, 'queued')).not.toThrow();
+    store.close();
+  });
+
   it('allows cancelling from filling (v12 D3)', () => {
     expect(canTransition('filling', 'cancelled')).toBe(true);
     // cancelled stays terminal no matter where it came from
