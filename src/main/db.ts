@@ -6,6 +6,17 @@ export interface ConversationRow {
   created_at: string;
   /** Timestamp of the newest message (falls back to created_at) — drives the sidebar's date grouping. */
   updated_at: string;
+  /**
+   * Snippet of the first user message (truncated to ~120 chars, '…'-suffixed)
+   * for the chat-history strip. Empty when the conversation has no user message.
+   */
+  preview: string;
+}
+
+/** Truncate a preview snippet to a single line-ish length. */
+function truncatePreview(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > 120 ? t.slice(0, 120) + '…' : t;
 }
 
 export interface MessageRow {
@@ -99,12 +110,17 @@ export class ChatStore {
   listConversations(): ConversationRow[] {
     // updated_at = newest message time (else creation time) so the sidebar can
     // group chats under Today / Yesterday / Last 7 days / … headings.
-    return this.all<ConversationRow>(
+    // preview = first user message (issue #124 chat-history strip).
+    const rows = this.all<Omit<ConversationRow, 'preview'> & { preview: string | null }>(
       `SELECT c.id, c.title, c.created_at,
-              COALESCE(MAX(m.created_at), c.created_at) AS updated_at
+              COALESCE(MAX(m.created_at), c.created_at) AS updated_at,
+              (SELECT m2.content FROM messages m2
+               WHERE m2.conversation_id = c.id AND m2.role = 'user'
+               ORDER BY m2.id ASC LIMIT 1) AS preview
        FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
        GROUP BY c.id ORDER BY updated_at DESC, c.id DESC`
     );
+    return rows.map((r) => ({ ...r, preview: truncatePreview(r.preview ?? '') }));
   }
 
   createConversation(title?: string): ConversationRow {
