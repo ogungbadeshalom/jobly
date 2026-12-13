@@ -268,7 +268,10 @@ body {
 /* ── Chat ────────────────────────────────────────────────────────────── */
 /* Editorial round: the conversation column gets a comfortable reading
    measure — generous whitespace, centered content, typography-led. */
-.chat { flex: 1; display: flex; flex-direction: column; }
+/* Issue #122: the composer is width:100% of this column, so the column must
+   carry the side gutter — otherwise the composer sits flush against the
+   window edge at small widths (only .messages had its own padding). */
+.chat { flex: 1; display: flex; flex-direction: column; padding: 0 24px; }
 .messages {
   flex: 1; overflow-y: auto; padding: 32px 48px; display: flex; flex-direction: column;
   gap: 20px; max-width: 860px; width: 100%; margin: 0 auto;
