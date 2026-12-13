@@ -135,8 +135,8 @@ describe('editorial sidebar', () => {
 });
 
 describe('version bump', () => {
-  it('package.json is 0.3.4', () => {
+  it('package.json has a valid semver version (do not pin — it bumps every release)', () => {
     const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
-    expect(pkg.version).toBe('0.3.4');
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
