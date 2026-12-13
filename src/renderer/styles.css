@@ -585,6 +585,14 @@ body {
 .apply-submit:hover { background: var(--accent-hover); }
 
 /* ── Remembered answers (issue #33 features-10) ───────────────────────── */
+/* Layout fix (v0.3.5 scatter): the empty-queue ApplyPanel branch renders the
+   remembered panel as a sibling of .sidebar in .app's flex row — without a
+   fixed-position dock it became a flex child and squeezed the sidebar to
+   ~88px. Mirror .apply-panel's fixed dock so layout is never affected. */
+.apply-remembered-dock {
+  position: fixed; right: 20px; bottom: 20px; width: 340px; max-height: 70vh;
+  z-index: 50; overflow-y: auto;
+}
 .remembered { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
 .remembered-toggle {
   background: transparent; border: none; color: var(--muted); font-size: 12px;

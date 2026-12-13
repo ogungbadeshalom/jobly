@@ -104,7 +104,16 @@ export function ApplyPanel({
   if (queue.length === 0 && !review) {
     // Issue #33: remembered answers stay viewable/deletable even with no
     // application in flight. Fragment: renders null until answers load.
-    return <RememberedAnswers refreshKey={learnedRefreshKey} />;
+    // Layout fix (v0.3.5 scatter regression): this branch renders in place of
+    // the whole panel inside .app (display:flex row) — a static-positioned
+    // .remembered here became a flex child and flex-shrink squeezed the
+    // 240px sidebar to ~88px, clipping "Analytics"/"Settings". Dock it
+    // fixed-position like .apply-panel instead.
+    return (
+      <div className="apply-remembered-dock">
+        <RememberedAnswers refreshKey={learnedRefreshKey} />
+      </div>
+    );
   }
 
   if (!open) {
