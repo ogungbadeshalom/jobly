@@ -9,6 +9,7 @@ import { default as CreditCard } from 'lucide-react/dist/esm/icons/credit-card';
 import { default as Palette } from 'lucide-react/dist/esm/icons/palette';
 import { default as SlidersHorizontal } from 'lucide-react/dist/esm/icons/sliders-horizontal';
 import { CQ_PRESETS } from './cq-presets';
+import { RememberedTab } from './RememberedTab';
 import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
 
 /**
@@ -33,6 +34,7 @@ const TABS = [
   'Career history',
   'Answers library',
   'C.Q',
+  'Remembered answers',
   'Email access',
   'Appearance',
   'Billing',
@@ -222,6 +224,12 @@ export default function SettingsModal(props: {
             )}
 
             {settings && tab === 'C.Q' && <CqTab cqPairs={settings.cqPairs ?? []} onFlash={flash} onSaved={reload} />}
+
+            {/* Issue #148: remembered answers relocated here from the main
+                chat area (the #137 fixed dock sat over chat content). Full
+                functionality: view, delete. The agent re-learned answer
+                still refreshes live via onLearnedSaved. */}
+            {tab === 'Remembered answers' && <RememberedTab onFlash={flash} />}
 
             {settings && tab === 'Resume' && <ResumeTab onFlash={flash} />}
 

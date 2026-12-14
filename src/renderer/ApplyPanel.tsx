@@ -102,18 +102,12 @@ export function ApplyPanel({
   }, [review]);
 
   if (queue.length === 0 && !review) {
-    // Issue #33: remembered answers stay viewable/deletable even with no
-    // application in flight. Fragment: renders null until answers load.
-    // Layout fix (v0.3.5 scatter regression): this branch renders in place of
-    // the whole panel inside .app (display:flex row) — a static-positioned
-    // .remembered here became a flex child and flex-shrink squeezed the
-    // 240px sidebar to ~88px, clipping "Analytics"/"Settings". Dock it
-    // fixed-position like .apply-panel instead.
-    return (
-      <div className="apply-remembered-dock">
-        <RememberedAnswers refreshKey={learnedRefreshKey} />
-      </div>
-    );
+    // Issue #148: remembered answers moved OUT of the main chat area into
+    // the sidebar (App renders <RememberedAnswers> in .sidebar-remembered).
+    // The empty-queue branch renders nothing — no fixed dock over chat
+    // content, no flex-child in .app (the v0.3.5 squeeze regression cannot
+    // recur because this component no longer mounts in the main area).
+    return null;
   }
 
   if (!open) {

@@ -927,6 +927,8 @@ export default function App(): React.ReactElement {
         </div>
         {/* Issue #147: the History section (PR #143) is removed from the
             sidebar UI. ChatStore persistence stays in the codebase. */}
+        {/* Issue #148: remembered answers relocated to Settings ("Remembered
+            answers" tab) — fully out of the chat area and sidebar. */}
         <div className="sidebar-bottom">
           <button
             className="sidebar-btn"

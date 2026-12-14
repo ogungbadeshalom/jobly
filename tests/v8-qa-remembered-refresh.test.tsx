@@ -1,23 +1,23 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import React from 'react';
-import { App, __setApiOverride, resetApiOverrides } from './app-test-helpers';
+import { RememberedTab } from '../src/renderer/RememberedTab';
 
 /**
  * v8 QA D3: learning an answer (via the review panel OR via chat) saves to
- * learned.db, but the Remembered answers panel shows a stale count until an
+ * learned.db, but the Remembered answers panel showed a stale count until an
  * unrelated refresh. After a learn lands, the panel must re-fetch WITHOUT any
- * other trigger (no queue change, no review change, no toggle).
+ * other trigger.
  *
- * Fix contract: the main process broadcasts an 'apply:learned' event after
- * every successful save (covers chat-driven saves too); App subscribes and
- * bumps the panel's refresh trigger.
+ * Issue #148 update: the panel moved from the chat area to Settings →
+ * "Remembered answers" (RememberedTab). Same refresh contract — the main
+ * process broadcasts 'apply:learned' after every successful save; the tab
+ * subscribes via onLearnedSaved and re-fetches.
  */
 
 afterEach(() => {
   cleanup();
-  resetApiOverrides();
 });
 
 let listCalls: number;
@@ -34,30 +34,29 @@ function installLearnApi(): void {
   learnedRows = [
     { id: 1, question: 'Are you authorized to work?', answer: 'Yes', created_at: '2026-01-01' }
   ];
-  __setApiOverride({
+  (globalThis as unknown as { window: Record<string, unknown> }).window.jobly = {
     listLearnedAnswers: () => {
       listCalls += 1;
       return Promise.resolve(learnedRows);
     },
-    // Main-process save succeeds; the broadcast is what the renderer reacts to.
-    learnAnswer: () => Promise.resolve({ ok: true }),
+    deleteLearnedAnswer: () => Promise.resolve({ ok: true }),
     onLearnedSaved: (cb: () => void) => {
       learnedListeners.push(cb);
       return () => {
         learnedListeners = learnedListeners.filter((x) => x !== cb);
       };
     }
-  });
+  };
 }
 
-describe('v8 QA D3 — remembered answers refresh after a learn', () => {
+describe('v8 QA D3 — remembered answers refresh after a learn (#148 tab)', () => {
   it('re-fetches learned answers when the apply:learned event fires', async () => {
     installLearnApi();
-    render(<App />);
+    render(React.createElement(RememberedTab, { onFlash: () => {} }));
 
-    // Panel shows the one pre-existing remembered answer.
+    // Tab shows the one pre-existing remembered answer.
     await waitFor(() => {
-      expect(screen.getByText(/Remembered answers \(1\)/)).toBeTruthy();
+      expect(document.body.textContent).toContain('Are you authorized to work?');
     });
     const callsAfterInitialLoad = listCalls;
 
@@ -71,22 +70,21 @@ describe('v8 QA D3 — remembered answers refresh after a learn', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByText(/Remembered answers \(2\)/)).toBeTruthy();
+        expect(document.body.textContent).toContain('What is your expected salary range?');
       },
       { timeout: 2000 }
     );
     expect(listCalls).toBeGreaterThan(callsAfterInitialLoad);
   });
 
-  it('still refetches when the learn came from the panel itself (onLearn resolves)', async () => {
+  it('still refetches on a second broadcast (live, no remount)', async () => {
     installLearnApi();
-    render(<App />);
+    render(React.createElement(RememberedTab, { onFlash: () => {} }));
     await waitFor(() => {
-      expect(screen.getByText(/Remembered answers \(1\)/)).toBeTruthy();
+      expect(document.body.textContent).toContain('Are you authorized to work?');
     });
     const callsAfterInitialLoad = listCalls;
 
-    // A chat-driven / IPC save resolves and broadcasts:
     learnedRows = [
       ...learnedRows,
       { id: 2, question: 'Q2?', answer: 'A2', created_at: '2026-12-06' }
