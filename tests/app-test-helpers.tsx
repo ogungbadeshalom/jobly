@@ -33,6 +33,11 @@ const baseApi: Api = {
   getApplyQueue: () => Promise.resolve([]),
   approveJob: () => Promise.resolve({ ok: true }),
   startApply: () => Promise.resolve({ ok: true, started: false }),
+  // Issue #153: named Chrome profile registry
+  listProfiles: () => Promise.resolve([]),
+  createProfile: () => Promise.resolve({ ok: true, profile: null }),
+  deleteProfile: () => Promise.resolve({ ok: true }),
+  getLastUsedProfile: () => Promise.resolve({ profileId: null, session: null }),
   submitApplication: () => Promise.resolve({ ok: true }),
   cancelApplication: () => Promise.resolve({ ok: true }),
   retryApplication: () => Promise.resolve({ ok: true }),

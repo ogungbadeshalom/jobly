@@ -67,6 +67,8 @@ export default function SettingsModal(props: {
   const [emailDraft, setEmailDraft] = useState({ host: '', port: '993', user: '', password: '' });
   const [licenseKey, setLicenseKey] = useState('');
   const [credits] = useState(0);
+  // Issue #153: which Chrome profile the last apply run used (session.json).
+  const [lastUsedProfile, setLastUsedProfile] = useState<string | null>(null);
   // UI round: app version shown next to the "Settings" title.
   const [appVersion, setAppVersion] = useState('');
 
@@ -83,6 +85,13 @@ export default function SettingsModal(props: {
         .getAppVersion?.()
         .then((v: string) => setAppVersion(v))
         .catch(() => setAppVersion(''));
+      // Issue #153: last apply run's Chrome profile (session.json readout).
+      window.jobly
+        .getLastUsedProfile?.()
+        .then((r: { profileId: string | null; session: { profileId: string } | null }) =>
+          setLastUsedProfile(r?.session?.profileId ?? r?.profileId ?? null)
+        )
+        .catch(() => setLastUsedProfile(null));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -399,6 +408,9 @@ export default function SettingsModal(props: {
                 </p>
                 <p className="hint">
                   Detected: {String(settings.prefs.chromeProfile ?? 'not set yet')}
+                </p>
+                <p className="hint" data-testid="last-used-profile">
+                  Last apply run used profile: {lastUsedProfile ?? 'default'}
                 </p>
                 <h3>Data</h3>
                 <button className="danger-btn" onClick={resetAll}>

@@ -19,6 +19,18 @@ import {
   mapForm,
   greenhouseLabel
 } from './field-mapping';
+import {
+  ProfileRegistry,
+  DEFAULT_PROFILE_ID,
+  ProfileRecord
+} from './profile-registry';
+import {
+  readSession,
+  writeSession,
+  clearSession,
+  isSessionFresh,
+  SessionRecord
+} from './profile-session';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
 import type { ActivityType } from './agent-activity';
@@ -687,11 +699,194 @@ export interface AgentDeps {
   resolveBlocker?: (jobId: string) => void;
   /** Issue #123: max wait for the OTP email. Default 120s. */
   otpTimeoutMs?: number;
+  /**
+   * Issue #153: named-profile registry. When set and the run asks for a named
+   * profile id (joblyProfile), launches go through the registry (persistent
+   * user-data-dir + session reattach). Unset or id 'default' → today's
+   * single-profile path, byte-for-byte.
+   */
+  profileRegistry?: ProfileRegistry;
+  /** Issue #153: profile id for THIS run. Default 'default'. */
+  joblyProfile?: () => string;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
 function defaultChromeProfileSourceDir(): string {
   return path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data');
+}
+
+/**
+ * Issue #153 Phase 2: the registry-facing launch entry point. Shared spawn
+ * mechanics with spawnAndConnect (module-level so both the default
+ * single-profile path and named profiles use the identical flag/port/wait
+ * logic — no drift between the two paths).
+ *
+ * A named profile in use by another browser window is surfaced as a
+ * PROFILE_IN_USE error — NO silent fallback (a silent profile swap mid-apply
+ * corrupts the run's expectations: logins may be missing on the new dir).
+ * The legacy default path keeps isExistingSessionFailure →
+ * cdpLaunchFallbackDir behavior unchanged.
+ */
+export class ProfileInUseError extends Error {
+  constructor(profileName: string) {
+    super(
+      `profile "${profileName}" is in use — close the other browser window or pick another profile`
+    );
+    this.name = 'ProfileInUseError';
+  }
+}
+
+export interface LaunchForProfileResult {
+  endpoint: string;
+  context: BrowserContext;
+  child: { kill: () => void };
+  /** True when the session was reattached instead of a cold spawn. */
+  reattached: boolean;
+}
+
+/** Ask the endpoint's /json/list for live page target ids (reattach probe). */
+async function listLiveTargets(endpoint: string): Promise<string[]> {
+  try {
+    const res = await fetch(`${endpoint.replace(/\/+$/, '')}/json/list`, {
+      signal: AbortSignal.timeout(1500)
+    });
+    if (!res.ok) return [];
+    const list = (await res.json()) as Array<{ type?: string; id?: string }>;
+    return list.filter((t) => t.type === 'page' && t.id).map((t) => t.id as string);
+  } catch {
+    return [];
+  }
+}
+
+export async function launchForProfile(opts: {
+  registry: ProfileRegistry;
+  profileId: string;
+  showBrowser: boolean;
+  /** chrome-profile root — session.json lives here. */
+  sessionRoot: string;
+  findExe?: typeof findBrowserExecutable;
+  pickPort?: typeof pickFreePort;
+  waitEndpoint?: typeof waitForCdpEndpoint;
+  connect?: (endpoint: string) => Promise<BrowserContext>;
+  /** Test seam: enumerate live page targets on an endpoint (reattach probe). */
+  listTargets?: (endpoint: string) => Promise<string[]>;
+  /** Test seam: spawn the browser; returns a killable handle. */
+  spawnBrowser?: (
+    exe: string,
+    args: string[]
+  ) => { kill: () => void; on: (ev: string, cb: (err?: Error) => void) => void };
+  now?: number;
+}): Promise<LaunchForProfileResult> {
+  const findExe = opts.findExe ?? findBrowserExecutable;
+  const pickPort = opts.pickPort ?? pickFreePort;
+  const waitEndpoint = opts.waitEndpoint ?? waitForCdpEndpoint;
+  const listTargets = opts.listTargets ?? listLiveTargets;
+  const spawnBrowser =
+    opts.spawnBrowser ??
+    ((exe: string, args: string[]) => {
+      const child = spawn(exe, args, { stdio: 'ignore', detached: false });
+      return child;
+    });
+  const connect =
+    opts.connect ?? (async (endpoint: string) => {
+      const browser = await chromium.connectOverCDP(endpoint);
+      return browser.contexts()[0] ?? (await browser.newContext({ viewport: null }));
+    });
+
+  const exe = findExe();
+  if (!exe) {
+    throw new Error(
+      'no browser available — install Chrome or Edge so the apply agent can attach to it'
+    );
+  }
+
+  // ── Phase 3: reattach when the SAME profile has a fresh, live session ──
+  const session = readSession(opts.sessionRoot);
+  if (
+    session &&
+    isSessionFresh(session, opts.profileId, opts.now ?? Date.now()) &&
+    opts.profileId !== DEFAULT_PROFILE_ID
+  ) {
+    const endpoint = `http://127.0.0.1:${session.port}`;
+    const live = await listTargets(endpoint);
+    if (live.length > 0) {
+      const context = await connect(endpoint);
+      return {
+        endpoint,
+        context,
+        child: { kill: () => {} }, // we did not spawn it — never kill it here
+        reattached: true
+      };
+    }
+    // Dead socket → fall through to spawn; drop the stale record first.
+    clearSession(opts.sessionRoot);
+  }
+
+  // ── Resolve the profile to a user-data-dir ──
+  let userDataDir: string;
+  let record: ProfileRecord | null = null;
+  if (opts.profileId === DEFAULT_PROFILE_ID) {
+    userDataDir = opts.registry.profileDir(DEFAULT_PROFILE_ID);
+  } else {
+    const resolved = opts.registry.resolveProfile(opts.profileId);
+    if (!resolved) userDataDir = opts.registry.profileDir(DEFAULT_PROFILE_ID);
+    else {
+      userDataDir = resolved.userDataDir;
+      record = resolved.record;
+    }
+  }
+
+  const spawnOnce = async (dir: string) => {
+    const port = await pickPort();
+    const endpoint = `http://127.0.0.1:${port}`;
+    const child = spawnBrowser(exe, buildCdpLaunchArgs(port, dir, { showBrowser: opts.showBrowser }));
+    const up = await waitEndpoint(endpoint);
+    if (!up) {
+      try { child.kill(); } catch { /* already dead */ }
+      const probeMsg = `the browser debug endpoint did not open at ${endpoint}`;
+      throw new Error(probeMsg);
+    }
+    return { endpoint, child };
+  };
+
+  let spawned: { endpoint: string; child: import('node:child_process').ChildProcess };
+  try {
+    spawned = await spawnOnce(userDataDir);
+  } catch (err) {
+    const message = String((err as Error).message ?? err);
+    if (isExistingSessionFailure(message) && record) {
+      // Named profile locked by another window: surface to the UI, never
+      // silently swap profiles mid-apply.
+      throw new ProfileInUseError(record.name);
+    }
+    // Default profile keeps the legacy fallback behavior: one retry in a
+    // fresh jobly-dedicated dir.
+    if (isExistingSessionFailure(message)) {
+      spawned = await spawnOnce(cdpLaunchFallbackDir(userDataDir));
+    } else {
+      throw err;
+    }
+  }
+
+  const context = await connect(spawned.endpoint);
+  return {
+    endpoint: spawned.endpoint,
+    context,
+    child: { kill: () => { try { spawned.child.kill(); } catch { /* dead */ } } },
+    reattached: false
+  };
+}
+
+/** Persist the current CDP session for a later reattach (Phase 3). */
+export function persistSessionForProfile(
+  sessionRoot: string,
+  profileId: string,
+  endpoint: string,
+  targetIds: string[]
+): void {
+  const port = Number(endpoint.match(/:(\d+)$/)?.[1] ?? 0);
+  if (!port || targetIds.length === 0) return;
+  writeSession(sessionRoot, { profileId, port, targetIds, at: new Date().toISOString() });
 }
 
 /**
@@ -716,6 +911,8 @@ export class ApplyAgent {
   private context: BrowserContext | null = null;
   private page: Page | null = null;
   private spawnedBrowser: { kill: () => void } | null = null;
+  /** Issue #153: profile id the cached context belongs to (null = legacy). */
+  private contextProfileId: string | null = null;
 
   /**
    * Single-flight guard (issue #23, bugs-7): only one submit/processJob may
@@ -812,10 +1009,45 @@ export class ApplyAgent {
     if (this.context) return this.context;
     const profileDir = this.deps.profileDir ?? '';
     if (!profileDir) throw new Error('no chrome-profile directory configured');
+    // Issue #153: a named profile (registry wired + id != default) launches
+    // through launchForProfile — persistent dir, session reattach, and a
+    // ProfileInUseError surfaced to the UI instead of a silent swap.
+    const requested = this.deps.joblyProfile?.() ?? DEFAULT_PROFILE_ID;
+    if (this.deps.profileRegistry && requested !== DEFAULT_PROFILE_ID) {
+      const result = await launchForProfile({
+        registry: this.deps.profileRegistry,
+        profileId: requested,
+        showBrowser: this.deps.showBrowserPref ? this.deps.showBrowserPref() : true,
+        sessionRoot: profileDir
+      });
+      this.context = result.context;
+      this.contextProfileId = requested;
+      this.spawnedBrowser = result.child;
+      // Phase 3: persist the session so a NEXT run for the same profile can
+      // reattach instead of spawning cold. Only for cold spawns — a
+      // reattached session is already persisted.
+      if (!result.reattached) {
+        try {
+          const list = await fetch(`${result.endpoint}/json/list`, {
+            signal: AbortSignal.timeout(1500)
+          });
+          const targets = list.ok
+            ? ((await list.json()) as Array<{ type?: string; id?: string }>)
+                .filter((t) => t.type === 'page' && t.id)
+                .map((t) => t.id as string)
+            : [];
+          persistSessionForProfile(profileDir, requested, result.endpoint, targets);
+        } catch {
+          // session persistence is best-effort; the next run just spawns cold
+        }
+      }
+      return this.context;
+    }
     const launcher =
       this.deps.launchContext ??
       (async (dir: string) => this.launchOverCdp(dir));
     this.context = await launcher(profileDir);
+    this.contextProfileId = null;
     return this.context;
   }
 
@@ -940,6 +1172,7 @@ export class ApplyAgent {
     this.page = null;
     this.context = null;
     this.contextDestroyed = false;
+    this.contextProfileId = null;
     // The spawned browser is ours: shutting the agent down shuts it down too.
     if (this.spawnedBrowser) {
       try { this.spawnedBrowser.kill(); } catch { /* already dead */ }
