@@ -91,6 +91,22 @@ body {
 }
 .sidebar.collapsed { width: 56px; }
 
+/* Issue #138: draggable divider between the sidebar and the chat — a 6px hit
+   area carrying a 1px hairline visual (editorial design language). Pointer
+   events on the whole strip so the drag is forgiving. */
+.sidebar-resize-handle {
+  width: 6px; flex-shrink: 0; margin-left: -3px; z-index: 5;
+  cursor: col-resize; position: relative;
+  touch-action: none; user-select: none;
+}
+.sidebar-resize-handle::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 2px;
+  width: 1px; background: var(--border);
+  transition: background 150ms ease-out;
+}
+.sidebar-resize-handle:hover::before,
+.sidebar-resize-handle[aria-grabbed]::before { background: var(--faint); }
+
 /* Issue #136: responsive collapse — below 640px the sidebar auto-collapses to
    the icon rail (never removed from the DOM); the header toggle re-opens it as
    an overlay so it never squeezes or disappears. */
