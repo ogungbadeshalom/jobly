@@ -139,8 +139,10 @@ export default function SettingsModal(props: {
   };
 
   const toggleApplyBrowser = async () => {
-    const next = !settings?.prefs.showApplyBrowser;
-    await window.jobly.setPreference('showApplyBrowser', next);
+    // Issue #150: default ON — an unset pref counts as true, so toggling
+    // flips from the effective value, not from a null-coerced false.
+    const current = settings?.prefs.showApplyBrowser !== false;
+    await window.jobly.setPreference('showApplyBrowser', !current);
     await reload();
   };
 
@@ -378,10 +380,12 @@ export default function SettingsModal(props: {
             {settings && tab === 'Preferences' && (
               <div className="form-col">
                 <label className="toggle-row" htmlFor="pref-apply-browser">
+                  {/* Issue #150: default ON — unset (null) means visible,
+                      matching the agent's default-on launch behavior. */}
                   <input
                     id="pref-apply-browser"
                     type="checkbox"
-                    checked={!!settings.prefs.showApplyBrowser}
+                    checked={settings.prefs.showApplyBrowser !== false}
                     onChange={toggleApplyBrowser}
                   />
                   Show apply browser window while applying

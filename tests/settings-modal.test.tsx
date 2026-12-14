@@ -106,6 +106,30 @@ describe('SettingsModal', () => {
     expect(screen.getByRole('button', { name: /reset all data/i })).toBeTruthy();
   });
 
+  it('issue #150: apply-browser toggle defaults ON when the pref is unset', async () => {
+    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Preferences' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preferences' }));
+    const toggle = await screen.findByLabelText(/show apply browser/i) as HTMLInputElement;
+    await waitFor(() => expect(toggle.checked).toBe(true));
+  });
+
+  it('issue #150: toggling from default ON writes false, not true', async () => {
+    const setPreference = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      setPreference
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Preferences' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preferences' }));
+    const toggle = await screen.findByLabelText(/show apply browser/i);
+    await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(true));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setPreference).toHaveBeenCalledWith('showApplyBrowser', false));
+  });
+
   it('does not render when closed', () => {
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
     render(React.createElement(SettingsModal, { open: false, onClose: () => {} }));

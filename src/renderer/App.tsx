@@ -13,7 +13,6 @@ import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
 import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
 import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
 import { default as MoreVertical } from 'lucide-react/dist/esm/icons/more-vertical';
-import { default as HistoryIcon } from 'lucide-react/dist/esm/icons/history';
 import { default as X } from 'lucide-react/dist/esm/icons/x';
 import { default as Copy } from 'lucide-react/dist/esm/icons/copy';
 import { default as ThumbsUp } from 'lucide-react/dist/esm/icons/thumbs-up';
@@ -106,18 +105,6 @@ interface Conversation {
   updated_at?: string;
   /** First user message, truncated (~120 chars) — shown in the chat-history strip. */
   preview?: string;
-}
-
-/** Relative label for a chat-history entry: Today / Yesterday / else M D. */
-function historyDateLabel(updatedAt: string | undefined, now = new Date()): string {
-  if (!updatedAt) return '';
-  const d = new Date(updatedAt + (updatedAt.endsWith('Z') ? '' : 'Z'));
-  if (Number.isNaN(d.getTime())) return '';
-  const startOf = (x: Date): number => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.floor((startOf(now) - startOf(d)) / 86_400_000);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 /**
@@ -221,8 +208,6 @@ export default function App(): React.ReactElement {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  // Issue #124: chat history strip above the chat area. Two-step clear confirm.
-  const [clearHistoryArmed, setClearHistoryArmed] = useState(false);
   const [appVersion, setAppVersion] = useState('');
   // Auto-update (v0.3.3): 'ready' shows the "Update ready" banner. User choice:
   // installing requires consent — "Restart to update" installs now, "Not now"
@@ -288,21 +273,20 @@ export default function App(): React.ReactElement {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) {
-      // Issue #96: under reduced motion the headline used to render the full
-      // phrase statically — it read as a FROZEN typing animation ("chat
-      // typing bug still there"). Still honor the motion preference (no
-      // looping type/delete cycle, no caret blink), but type the first
-      // phrase once, slowly, and hold it so the line is never stuck
-      // mid-state.
-      let pos = 0;
-      let timer: ReturnType<typeof setTimeout>;
-      const tick = () => {
-        pos++;
-        setTypedPhrase(EMPTY_PHRASES[0].slice(0, pos));
-        if (pos < EMPTY_PHRASES[0].length) timer = setTimeout(tick, 90);
-      };
-      timer = setTimeout(tick, 400);
-      return () => clearTimeout(timer);
+      // Issue #96: under reduced motion there is no type/delete animation.
+      // Issue #147: do NOT type the first phrase once and hold it — users
+      // with Windows "Animation effects" off (prefers-reduced-motion: reduce)
+      // saw exactly that: "Chat with us to get started" frozen forever, read
+      // as a stalled typewriter. Instead show full phrases and swap them on a
+      // slow interval — the line always shows a complete phrase, and it
+      // visibly progresses without any per-character motion.
+      let i = 0;
+      setTypedPhrase(EMPTY_PHRASES[0]);
+      const timer = setInterval(() => {
+        i = (i + 1) % EMPTY_PHRASES.length;
+        setTypedPhrase(EMPTY_PHRASES[i]);
+      }, 6000);
+      return () => clearInterval(timer);
     }
     let i = 0;
     let pos = 0;
@@ -396,13 +380,10 @@ export default function App(): React.ReactElement {
     await refreshConversations();
   };
 
-  // Issue #124: clear chat history — delete every conversation except the
-  // active one (whose pane stays open), then disarm the confirm button.
   const clearChatHistory = async () => {
     for (const c of conversations) {
       if (c.id !== activeId) await window.jobly.deleteConversation(c.id);
     }
-    setClearHistoryArmed(false);
     await refreshConversations();
   };
 
@@ -777,12 +758,6 @@ export default function App(): React.ReactElement {
   }
   grouped.sort((a, b) => BUCKET_ORDER.indexOf(a.bucket) - BUCKET_ORDER.indexOf(b.bucket));
 
-  // Issue #124: chat-history strip above the chat area — most recent sessions
-  // with a real first message, capped so it stays a strip, not a second list.
-  const historyEntries = conversations
-    .filter((c) => (c.preview ?? '').length > 0)
-    .slice(0, 8);
-
   // Issue #136: the sidebar body (search, list, footer) hides when collapsed —
   // in narrow collapsed-rail mode as well as the manual wide collapse.
   const sidebarBodyHidden = sidebarCollapsed || (narrow && !narrowOverlay);
@@ -877,6 +852,13 @@ export default function App(): React.ReactElement {
           </button>
         )}
         <div className="conv-list" role="list">
+          {/* Issue #147: label the chats list, matching the sidebar's other
+              section headings. */}
+          {!sidebarBodyHidden && (
+            <h3 className="conv-group-heading conv-list-heading" role="heading" aria-level={3}>
+              Chats
+            </h3>
+          )}
           {grouped.map(({ bucket, items }) => (
             <div key={bucket} className="conv-group">
               {!sidebarBodyHidden && (
@@ -943,50 +925,8 @@ export default function App(): React.ReactElement {
             <p className="conv-empty">{chatFilter ? 'No chats match.' : 'No chats yet.'}</p>
           )}
         </div>
-        {/* Issue #135: chat history lives in the sidebar, under the chats —
-            compact list of recent sessions (timestamp + preview snippet); click
-            to reopen. Clear history deletes all other sessions (two-step
-            confirm, disabled while streaming). */}
-        {!sidebarBodyHidden && historyEntries.length > 0 && (
-          <div className="chat-history" data-testid="chat-history">
-            <div className="chat-history-head">
-              <HistoryIcon size={13} aria-hidden="true" />
-              <span>History</span>
-            </div>
-            <div className="chat-history-items" role="list" aria-label="Chat history">
-              {historyEntries.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="listitem"
-                  className={`chat-history-item ${c.id === activeId ? 'active' : ''}`}
-                  onClick={() => void openConversation(c.id)}
-                  disabled={streaming}
-                  title={c.preview}
-                  data-testid={`chat-history-item-${c.id}`}
-                >
-                  <span className="chat-history-date">{historyDateLabel(c.updated_at ?? c.created_at)}</span>
-                  <span className="chat-history-preview">{c.preview}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                className={`chat-history-clear ${clearHistoryArmed ? 'armed' : ''}`}
-                onClick={() => {
-                  if (clearHistoryArmed) void clearChatHistory();
-                  else setClearHistoryArmed(true);
-                }}
-                onBlur={() => setClearHistoryArmed(false)}
-                disabled={streaming}
-                aria-label={clearHistoryArmed ? 'Confirm clear chat history' : 'Clear chat history'}
-                title={clearHistoryArmed ? 'Click once to arm, again to confirm' : 'Clear chat history'}
-                data-testid="chat-history-clear"
-              >
-                {clearHistoryArmed ? 'Confirm?' : 'Clear'}
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Issue #147: the History section (PR #143) is removed from the
+            sidebar UI. ChatStore persistence stays in the codebase. */}
         <div className="sidebar-bottom">
           <button
             className="sidebar-btn"

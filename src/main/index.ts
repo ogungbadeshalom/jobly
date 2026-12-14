@@ -251,6 +251,10 @@ async function initStore(): Promise<void> {
     applyStore,
     // v2: persistent real-Chrome profile — site logins/cookies survive restarts.
     profileDir: path.join(userData, 'chrome-profile'),
+    // Issue #150: per-run read — toggling "Show apply browser window while
+    // applying" takes effect on the NEXT launch without a restart. Default
+    // ON (visible) when the preference was never set.
+    showBrowserPref: () => settings!.getPreference<boolean>('showApplyBrowser') !== false,
     getProfile: getProfileData,
     // Lens fix: fuzzy lookup — the agent's question phrasing rarely matches
     // the saved question verbatim; lookupBest falls back to token-overlap
