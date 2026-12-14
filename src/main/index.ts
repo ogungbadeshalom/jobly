@@ -15,7 +15,8 @@ import { EmailStore } from './email-store';
 import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
 import { streamChat } from './llm';
-import { ApplyAgent } from './apply-agent';
+import { ApplyAgent, defaultChromeProfileSourceDir } from './apply-agent';
+import { ProfileRegistry } from './profile-registry';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
@@ -255,6 +256,12 @@ async function initStore(): Promise<void> {
     // applying" takes effect on the NEXT launch without a restart. Default
     // ON (visible) when the preference was never set.
     showBrowserPref: () => settings!.getPreference<boolean>('showApplyBrowser') !== false,
+    // Issue #153: named-profile registry. The run's profileId is read per
+    // launch (preference 'applyProfileId', default 'default' = legacy
+    // single-snapshot behavior). Named profiles resolve seed-once/reuse via
+    // the registry, so logins persist across runs.
+    profileRegistryRoot: path.join(userData, 'chrome-profile'),
+    profileId: () => settings!.getPreference<string>('applyProfileId') ?? 'default',
     getProfile: getProfileData,
     // Lens fix: fuzzy lookup — the agent's question phrasing rarely matches
     // the saved question verbatim; lookupBest falls back to token-overlap
@@ -886,6 +893,64 @@ function registerIpc(): void {
   ipcMain.handle('settings:resetAll', () => {
     settings!.resetAll();
     return { ok: true };
+  });
+
+  // ── Issue #153: Chrome profile registry (named persistent profiles) ─────
+  let profileRegistry: ProfileRegistry | null = null;
+  const getProfileRegistry = (): ProfileRegistry => {
+    if (!profileRegistry) {
+      profileRegistry = new ProfileRegistry(path.join(app.getPath('userData'), 'chrome-profile'));
+    }
+    return profileRegistry;
+  };
+
+  ipcMain.handle('profiles:list', () => {
+    const registry = getProfileRegistry();
+    return {
+      profiles: registry.listProfiles(),
+      defaultDir: registry.resolveProfile('default')
+    };
+  });
+
+  ipcMain.handle('profiles:create', (_e, name: string, seedFromUserProfile: boolean) => {
+    try {
+      const registry = getProfileRegistry();
+      const p = registry.createProfile(String(name ?? ''), {
+        seedFromUserProfile: !!seedFromUserProfile ? defaultChromeProfileSourceDir() : undefined
+      });
+      return { ok: true, profile: p };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('profiles:delete', (_e, id: string) => {
+    try {
+      getProfileRegistry().deleteProfile(String(id ?? ''));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('profiles:resolve', (_e, id: string) => {
+    try {
+      return { ok: true, userDataDir: getProfileRegistry().resolveProfile(String(id ?? 'default')) };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('profiles:lastSession', () => {
+    // Phase 4: which profile did the last run use (session.json read).
+    try {
+      const sessionFile = path.join(app.getPath('userData'), 'chrome-profile', 'session.json');
+      const raw = fs.readFileSync(sessionFile, 'utf8');
+      const session = JSON.parse(raw) as { profileId?: string; at?: number };
+      return { profileId: session.profileId ?? 'default', at: session.at ?? null };
+    } catch {
+      return { profileId: 'default', at: null };
+    }
   });
 
   ipcMain.handle('apply:gate', () => gateOrBlock() ?? { ok: true });

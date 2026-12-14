@@ -400,6 +400,7 @@ export default function SettingsModal(props: {
                 <p className="hint">
                   Detected: {String(settings.prefs.chromeProfile ?? 'not set yet')}
                 </p>
+                <ProfilePicker />
                 <h3>Data</h3>
                 <button className="danger-btn" onClick={resetAll}>
                   Reset all data
@@ -826,6 +827,145 @@ function CareerHistoryTab(): React.ReactElement {
       >
         Add role
       </button>
+    </div>
+  );
+}
+
+/**
+ * Issue #153 Phase 4 — Chrome profile picker (minimal surface).
+ * Lists named profiles, create-new (optional "start with my current logins"),
+ * delete, and selects which profile the apply agent uses. One dropdown + one
+ * create row + per-item delete. Selection persists via the applyProfileId
+ * preference; the agent reads it per run.
+ */
+export function ProfilePicker(): React.ReactElement {
+  const [profiles, setProfiles] = useState<Array<{ id: string; name: string; lastUsedAt: number }>>([]);
+  const [selected, setSelected] = useState<string>('default');
+  const [newName, setNewName] = useState('');
+  const [seed, setSeed] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [lastRun, setLastRun] = useState<string>('default');
+
+  const reload = async () => {
+    const api = window.jobly as unknown as {
+      listProfiles?: () => Promise<{ profiles: Array<{ id: string; name: string; lastUsedAt: number }> }>;
+      getPreference?: (k: string) => Promise<string | null>;
+      lastRunProfile?: () => Promise<{ profileId: string }>;
+    };
+    if (!api.listProfiles) return;
+    const { profiles: list } = await api.listProfiles();
+    setProfiles(list);
+    const pref = api.getPreference ? await api.getPreference('applyProfileId') : null;
+    setSelected(pref ?? 'default');
+    if (api.lastRunProfile) {
+      setLastRun((await api.lastRunProfile()).profileId);
+    }
+  };
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  const name = (id: string): string =>
+    id === 'default' ? 'Default (fresh snapshot each run)' : profiles.find((p) => p.id === id)?.name ?? id;
+
+  const selectProfile = async (id: string) => {
+    setSelected(id);
+    await window.jobly.setPreference('applyProfileId', id);
+    flash(`Profile: ${name(id)}`);
+  };
+
+  const flash = (m: string) => {
+    setMsg(m);
+    setTimeout(() => setMsg(''), 2500);
+  };
+
+  const createProfile = async () => {
+    if (!newName.trim()) return;
+    const api = window.jobly as unknown as {
+      createProfile?: (n: string, seed: boolean) => Promise<{ ok: boolean; error?: string; profile?: { id: string; name: string } }>;
+    };
+    if (!api.createProfile) return;
+    const r = await api.createProfile(newName.trim(), seed);
+    if (r.ok && r.profile) {
+      setNewName('');
+      setSeed(false);
+      await selectProfile(r.profile.id);
+      await reload();
+    } else {
+      flash(r.error ?? 'Could not create profile');
+    }
+  };
+
+  const deleteProfile = async (id: string) => {
+    const api = window.jobly as unknown as {
+      deleteProfile?: (i: string) => Promise<{ ok: boolean; error?: string }>;
+    };
+    if (!api.deleteProfile) return;
+    const r = await api.deleteProfile(id);
+    if (r.ok) {
+      if (selected === id) await selectProfile('default');
+      await reload();
+    } else {
+      flash(r.error ?? 'Could not delete');
+    }
+  };
+
+  return (
+    <div className="profile-picker" data-testid="profile-picker">
+      <label htmlFor="profile-select" className="hint">
+        Profile for applications:
+      </label>
+      <div className="form-col">
+        <select
+          id="profile-select"
+          value={selected}
+          onChange={(e) => void selectProfile(e.target.value)}
+        >
+          <option value="default">Default (fresh snapshot each run)</option>
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        {selected !== 'default' && (
+          <button
+            className="danger-btn"
+            data-testid="profile-delete"
+            onClick={() => void deleteProfile(selected)}
+          >
+            Delete profile
+          </button>
+        )}
+        <div className="profile-create-row">
+          <input
+            data-testid="profile-new-name"
+            placeholder="New profile name"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+          />
+          <label className="toggle-row" htmlFor="profile-seed">
+            <input
+              id="profile-seed"
+              data-testid="profile-seed"
+              type="checkbox"
+              checked={seed}
+              onChange={(e) => setSeed(e.target.checked)}
+            />
+            Start with my current logins
+          </label>
+          <button className="primary-btn" data-testid="profile-create" onClick={() => void createProfile()}>
+            Create
+          </button>
+        </div>
+        <p className="hint">Last run used: {name(lastRun)}</p>
+        {msg && (
+          <p className="hint" role="status">
+            {msg}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

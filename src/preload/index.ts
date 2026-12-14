@@ -109,6 +109,12 @@ const api = {
     ipcRenderer.invoke('settings:setPreference', key, value),
   getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
   resetSettings: () => ipcRenderer.invoke('settings:resetAll'),
+  // Issue #153: Chrome profile registry (named persistent profiles).
+  listProfiles: () => ipcRenderer.invoke('profiles:list'),
+  createProfile: (name: string, seedFromUserProfile: boolean) =>
+    ipcRenderer.invoke('profiles:create', name, seedFromUserProfile),
+  deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
+  lastRunProfile: () => ipcRenderer.invoke('profiles:lastSession'),
   checkApplyGate: () => ipcRenderer.invoke('apply:gate'),
   // Round 3: agent activity — subscribe returns the current snapshot, then
   // 'agent-activity:event' streams sanitized events in real time.

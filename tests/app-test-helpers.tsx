@@ -70,6 +70,11 @@ const baseApi: Api = {
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),
   getPreference: () => Promise.resolve(null),
+  // Issue #153: Chrome profile registry
+  listProfiles: () => Promise.resolve({ profiles: [], defaultDir: '' }),
+  createProfile: () => Promise.resolve({ ok: true, profile: { id: '', name: '' } }),
+  deleteProfile: () => Promise.resolve({ ok: true }),
+  lastRunProfile: () => Promise.resolve({ profileId: 'default', at: null }),
   resetSettings: () => Promise.resolve({ ok: true }),
   checkApplyGate: () => Promise.resolve({ ok: true }),
   // Auto-update (v0.3.3)

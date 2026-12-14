@@ -656,6 +656,17 @@ export interface AgentDeps {
    */
   showBrowserPref?: () => boolean;
   /**
+   * Issue #153: named Chrome profile registry root. When set AND the run's
+   * profileId is a NAMED profile (not the implicit default), the agent
+   * resolves the dir through the registry (seed-once, then reuse — logins
+   * persist across runs). Unset or 'default' → today's single-snapshot
+   * behavior, byte-for-byte.
+   */
+  profileRegistryRoot?: string;
+  /** Which named profile this run uses. Default 'default' (legacy behavior).
+   * May be a value or a per-launch getter (read at browser() time). */
+  profileId?: string | (() => string);
+  /**
    * Test seam: launch the browser and return the connected context. Defaults
    * to the CDP-attach launcher (spawn real browser → connectOverCDP).
    */
@@ -690,7 +701,7 @@ export interface AgentDeps {
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
-function defaultChromeProfileSourceDir(): string {
+export function defaultChromeProfileSourceDir(): string {
   return path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data');
 }
 
@@ -810,7 +821,21 @@ export class ApplyAgent {
       this.page = null;
     }
     if (this.context) return this.context;
-    const profileDir = this.deps.profileDir ?? '';
+    // Issue #153: a NAMED profile resolves through the registry (seed-once,
+    // then reuse — logins persist across runs). The implicit 'default' (or an
+    // unset registry root) keeps today's single-snapshot behavior exactly.
+    let profileDir = this.deps.profileDir ?? '';
+    const rawProfileId =
+      typeof this.deps.profileId === 'function'
+        ? this.deps.profileId()
+        : this.deps.profileId;
+    const namedProfile =
+      this.deps.profileRegistryRoot && rawProfileId && rawProfileId !== 'default';
+    if (namedProfile) {
+      const { ProfileRegistry } = await import('./profile-registry');
+      const registry = new ProfileRegistry(this.deps.profileRegistryRoot!);
+      profileDir = registry.resolveProfile(rawProfileId);
+    }
     if (!profileDir) throw new Error('no chrome-profile directory configured');
     const launcher =
       this.deps.launchContext ??
