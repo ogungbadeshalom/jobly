@@ -254,6 +254,8 @@ export default function App(): React.ReactElement {
   );
   // 'unknown' until the first checkApplyGate resolves — banner hidden then.
   const [gateBlocked, setGateBlocked] = useState<string[] | null | 'unknown'>('unknown');
+  // Issue #153: selected named Chrome profile for apply runs ('default' = legacy).
+  const [applyProfile, setApplyProfile] = useState('default');
   // null = onboarding not started yet / done; 'wizard' = show it
   const [onboarding, setOnboarding] = useState<'pending' | 'wizard' | 'done'>('pending');
   const listRef = useRef<HTMLDivElement>(null);
@@ -411,7 +413,8 @@ export default function App(): React.ReactElement {
       return;
     }
     setGateBlocked(null);
-    await window.jobly.startApply();
+    // Issue #153: pass the selected named Chrome profile through the run API.
+    await window.jobly.startApply({ profileId: applyProfile });
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
@@ -1090,6 +1093,8 @@ export default function App(): React.ReactElement {
         queue={applyQueue}
         review={applyReview}
         onStart={startApply}
+        profileId={applyProfile}
+        onProfileChange={setApplyProfile}
         onSubmit={submitApplication}
         submitting={submitting}
         submitError={submitError}

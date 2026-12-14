@@ -34,7 +34,13 @@ const api = {
   listApprovals: () => ipcRenderer.invoke('jobs:approvals'),
   unapproveJob: (jobId: string) => ipcRenderer.invoke('jobs:unapprove', jobId),
   // slice #5: apply-er
-  startApply: () => ipcRenderer.invoke('apply:start'),
+  startApply: (opts?: { profileId?: string }) => ipcRenderer.invoke('apply:start', opts),
+  // Issue #153: named Chrome profile registry
+  listProfiles: () => ipcRenderer.invoke('profiles:list'),
+  createProfile: (name: string, seedFromUserProfile: boolean) =>
+    ipcRenderer.invoke('profiles:create', name, seedFromUserProfile),
+  deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
+  getLastUsedProfile: () => ipcRenderer.invoke('profiles:last-used'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
   // Approve-inverted queue: toggle the "don't apply" exclusion flag.
   toggleExcluded: (jobId: string, excluded: boolean) =>
