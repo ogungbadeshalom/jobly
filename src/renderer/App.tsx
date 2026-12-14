@@ -21,6 +21,13 @@ import { default as ThumbsDown } from 'lucide-react/dist/esm/icons/thumbs-down';
 import { default as RefreshCw } from 'lucide-react/dist/esm/icons/refresh-cw';
 import { default as MoreHorizontal } from 'lucide-react/dist/esm/icons/more-horizontal';
 import { plainAssistantText } from './lib/plain-text';
+import {
+  DEFAULT_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  clampSidebarWidth,
+  parseSidebarWidth
+} from './sidebar-width';
 // Bundled by Vite so the built renderer ships the logo (a runtime
 // ../resources path doesn't resolve inside out/renderer).
 import logoUrl from '../../resources/icon.png';
@@ -194,6 +201,10 @@ export default function App(): React.ReactElement {
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Issue #138: draggable divider between sidebar and chat — width persisted
+  // via the settings store, applied only while wide + expanded (the collapse
+  // rail and the #136 narrow mode keep their fixed widths).
+  const [sidebarWidth, setSidebarWidth] = useState<number>(DEFAULT_SIDEBAR_WIDTH);
   // Issue #136: the sidebar has a fixed 240px width and the chat column has
   // intrinsic min-content widths, so below SIDEBAR_BREAKPOINT the flex row
   // overflows and the sidebar gets clipped off-screen entirely. Below the
@@ -494,6 +505,11 @@ export default function App(): React.ReactElement {
       .getPreference('sidebarCollapsed')
       .then((v) => setSidebarCollapsed(v === true))
       .catch(() => setSidebarCollapsed(false));
+    // Issue #138: restore the user's splitter width (clamped on parse).
+    window.jobly
+      .getPreference('sidebarWidth')
+      .then((v) => setSidebarWidth(parseSidebarWidth(v)))
+      .catch(() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH));
     window.jobly
       .getAppVersion?.()
       .then((v: string) => setAppVersion(v))
@@ -719,6 +735,35 @@ export default function App(): React.ReactElement {
     });
   };
 
+  // Issue #138: splitter drag. Width is tracked during the drag and committed
+  // to the settings store once, on pointerup (no write per move event).
+  const dragState = useRef<{ startX: number; startWidth: number } | null>(null);
+  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0) return;
+    dragState.current = { startX: e.clientX, startWidth: sidebarWidth };
+    // Pointer capture keeps the drag alive when the cursor outruns the 6px
+    // strip; guarded because jsdom (tests) doesn't implement it.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture unavailable — drag still works while over the handle */
+    }
+  };
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = dragState.current;
+    if (!d) return;
+    setSidebarWidth(clampSidebarWidth(d.startWidth + (e.clientX - d.startX)));
+  };
+  const onResizeEnd = (): void => {
+    if (!dragState.current) return;
+    dragState.current = null;
+    void window.jobly.setPreference('sidebarWidth', sidebarWidth);
+  };
+  const resetSidebarWidth = (): void => {
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    void window.jobly.setPreference('sidebarWidth', DEFAULT_SIDEBAR_WIDTH);
+  };
+
   // Group filtered conversations under date headings (item 2).
   const filteredConversations = conversations.filter((c) =>
     c.title.toLowerCase().includes(chatFilter.trim().toLowerCase())
@@ -752,6 +797,9 @@ export default function App(): React.ReactElement {
           (narrow && !narrowOverlay ? ' collapsed' : '') +
           (narrow && narrowOverlay ? ' overlay' : '')
         }
+        // Issue #138: user-resizable width only while wide + expanded — the
+        // collapsed rail and the narrow overlay keep their CSS-fixed widths.
+        style={!narrow && !sidebarCollapsed ? { width: sidebarWidth } : undefined}
         data-collapsed={!narrow && sidebarCollapsed ? 'true' : 'false'}
       >
         <div className="sidebar-head">
@@ -950,6 +998,22 @@ export default function App(): React.ReactElement {
           </button>
         </div>
       </aside>
+      {/* Issue #138: draggable divider — 6px hit area with a hairline visual.
+          Hidden when the sidebar is collapsed or in narrow rail mode, so the
+          collapse behavior from #136 is untouched. */}
+      {!sidebarBodyHidden && !narrow && (
+        <div
+          className="sidebar-resize-handle"
+          data-testid="sidebar-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onDoubleClick={resetSidebarWidth}
+        />
+      )}
       <main className="chat">
         {/* Fix 4: light/dark mode as a Switch at the TOP RIGHT of the app. */}
         <div className="chat-topbar">
