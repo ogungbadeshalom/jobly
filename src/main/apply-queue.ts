@@ -81,8 +81,50 @@ export interface ApplicationRow {
    * email (subject + snippet) shown in the queue badge's expandable list.
    */
   interview_preview: string;
+  /**
+   * Issue #155: fit score (0-100) from the deterministic keyword-overlap
+   * ranker (rankJobs), null when the job was never scored. Drives best-fit-
+   * first processing order in queued().
+   */
+  fitScore: number | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Raw sqlite row shape (snake_case columns) before mapping. */
+interface RawRow {
+  id: number;
+  job_id: string;
+  title: string;
+  company: string;
+  url: string;
+  source: string;
+  state: QueueState;
+  error: string;
+  excluded: number;
+  fit_score: number | null;
+  interview_preview: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Map a raw sqlite row to the camelCase ApplicationRow the app consumes. */
+function mapRow(r: RawRow): ApplicationRow {
+  return {
+    id: r.id,
+    job_id: r.job_id,
+    title: r.title,
+    company: r.company,
+    url: r.url,
+    source: r.source,
+    state: r.state,
+    error: r.error,
+    excluded: r.excluded,
+    fitScore: r.fit_score ?? null,
+    interview_preview: r.interview_preview ?? '',
+    created_at: r.created_at,
+    updated_at: r.updated_at
+  };
 }
 
 export interface ReviewPayload {
@@ -134,6 +176,7 @@ export class ApplyStore {
   private migrate(): void {
     this.ensureCancelledState();
     this.ensureExcludedColumn();
+    this.ensureFitScoreColumn();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -147,6 +190,7 @@ export class ApplyStore {
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
         interview_preview TEXT NOT NULL DEFAULT '',
+        fit_score INTEGER,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -197,6 +241,16 @@ export class ApplyStore {
       this.db.run("ALTER TABLE applications ADD COLUMN interview_preview TEXT NOT NULL DEFAULT ''");
     }
     this.flush();
+  }
+
+  /**
+   * Issue #155: dbs created before fit-ranked queueing carry no fit_score
+   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   */
+  private ensureFitScoreColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
   }
 
   /**
@@ -272,10 +326,18 @@ export class ApplyStore {
    * renewed intent, so it returns to the working queue. Sticky exclusion made
    * every re-fetched job land pre-excluded ("0 queued" despite pending jobs).
    */
-  enqueue(job: { id: string; title: string; company: string; url: string; source: string }): void {
+  enqueue(job: {
+    id: string;
+    title: string;
+    company: string;
+    url: string;
+    source: string;
+    /** Issue #155: optional fit score (0-100). Null/absent = unscored. */
+    fitScore?: number | null;
+  }): void {
     this.db.run(
-      `INSERT INTO applications (job_id, title, company, url, source, state)
-       VALUES (?, ?, ?, ?, ?, 'queued')
+      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?)
        ON CONFLICT(job_id) DO UPDATE SET
          title = excluded.title,
          company = excluded.company,
@@ -286,8 +348,18 @@ export class ApplyStore {
                       ELSE 'queued' END,
          error = '',
          excluded = 0,
+         fit_score = excluded.fit_score,
          updated_at = datetime('now')`,
-      [job.id, job.title, job.company, job.url, job.source]
+      [
+        job.id,
+        job.title,
+        job.company,
+        job.url,
+        job.source,
+        typeof job.fitScore === 'number' && Number.isFinite(job.fitScore)
+          ? Math.round(Math.max(0, Math.min(100, job.fitScore)))
+          : null
+      ]
     );
     this.flush();
   }
@@ -295,18 +367,28 @@ export class ApplyStore {
   list(): ApplicationRow[] {
     return this.all<ApplicationRow>(
       'SELECT * FROM applications ORDER BY id ASC'
-    ) as ApplicationRow[];
+    ).map(mapRow);
   }
 
   getByJobId(jobId: string): ApplicationRow | undefined {
-    return this.all<ApplicationRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
+    const r = this.all<RawRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
+    return r ? mapRow(r) : undefined;
   }
 
-  /** Jobs still waiting to be worked, oldest first. Excluded rows are skipped. */
+  /**
+   * Jobs still waiting to be worked. Excluded rows are skipped.
+   * Issue #155: BEST-FIT FIRST — scored rows order by fit DESC; unscored
+   * rows keep arrival order after them. Same set of pending jobs, only the
+   * processing ORDER changes (no cap/do-not-apply/ban-avoidance impact).
+   */
   queued(): ApplicationRow[] {
-    return this.all<ApplicationRow>(
-      "SELECT * FROM applications WHERE state = 'queued' AND excluded = 0 ORDER BY id ASC"
-    );
+    return this.all<RawRow>(
+      `SELECT * FROM applications
+       WHERE state = 'queued' AND excluded = 0
+       ORDER BY CASE WHEN fit_score IS NULL THEN 0 ELSE 1 END DESC,
+                fit_score DESC,
+                id ASC`
+    ).map(mapRow);
   }
 
   /**

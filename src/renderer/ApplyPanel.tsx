@@ -14,6 +14,10 @@ export interface ApplicationRowView {
   error: string;
   /** Approve-inverted queue: 1 = user said "don't apply" (skipped by the agent). */
   excluded?: number;
+  /** Issue #155: fit score (0-100) from the deterministic ranker; null when
+   * unscored. Shown as a small fit% chip so the best-first ordering is
+   * visible. */
+  fitScore?: number | null;
 }
 
 export interface ReviewFieldView {
@@ -205,7 +209,20 @@ export function ApplyPanel({
       <ul className="apply-queue">
         {queue.map((row) => (
           <li key={row.job_id} className={`apply-row state-${row.state}`}>
-            <span className="apply-title">{row.title}</span>
+            <span className="apply-title">
+              {row.title}
+              {/* Issue #155: fit% chip — shows the ordering rationale (the
+                  run processes best-fit first). Unscored rows show no chip. */}
+              {typeof row.fitScore === 'number' && (
+                <span
+                  className="apply-fit-chip"
+                  data-testid={`fit-chip-${row.job_id}`}
+                  title="Fit score against your resume (higher = better match)"
+                >
+                  {Math.round(row.fitScore)}%
+                </span>
+              )}
+            </span>
             <span className="apply-company">{row.company}</span>
             <span className={`apply-state state-${row.state}`}>
               {STATE_LABEL[row.state]}
