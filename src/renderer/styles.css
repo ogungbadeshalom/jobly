@@ -546,6 +546,13 @@ body {
   padding: 10px 12px; display: flex; flex-direction: column; gap: 2px;
 }
 .apply-title { font-weight: 600; color: var(--text); font-size: 13px; }
+/* Issue #155: fit% chip — ordering rationale on each queue row. */
+.apply-fit-chip {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  background: var(--accent-soft); color: var(--accent);
+  border-radius: 999px; font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums; vertical-align: middle;
+}
 .apply-company { color: var(--muted); font-size: 12px; }
 .apply-state { font-size: 12px; font-weight: 600; margin-top: 4px; }
 .apply-state.state-queued { color: var(--muted); }

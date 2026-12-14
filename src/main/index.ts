@@ -610,7 +610,10 @@ function registerIpc(): void {
         title: a.title,
         company: a.company,
         url: a.url,
-        source: a.source
+        source: a.source,
+        // Issue #155: carry the approval payload's fitScore (from the
+        // deterministic ranker) so the queue processes best-fit first.
+        fitScore: a.fitScore
       });
     }
     const next = applyStore!.queued()[0];
