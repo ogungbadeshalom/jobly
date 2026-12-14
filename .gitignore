@@ -9,3 +9,9 @@ scratch/
 .electron-driver/
 dist2/
 dist3/
+dist4/
+dist5/
+dist7/
+dist8/
+electron-builder.local.yml
+release-notes-0.3.7.md
