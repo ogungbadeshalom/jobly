@@ -572,6 +572,7 @@ function cssEscape(value: string): string {
 import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
+import { resolveField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { collectFields } from './form-collect';
@@ -1381,10 +1382,57 @@ export class ApplyAgent {
       const ats = fingerprintAts(row.url);
       const recipeMappings = applyRecipe(scrape.fields, ats);
 
-      // ── TIER 2 (+ cache): LLM mapping of what Tier 0/1 left unmatched ──
+      // ── TIER 0.5 (issue #158): deterministic semantic resolver ──
+      // Weighted keyword scoring with guard-words + 0.7 confidence gate over
+      // the unmapped fields (covers Workday data-automation-ids and any ATS
+      // the recipes don't know). Deterministic-first: fills what it can
+      // above the gate, leaves the rest for the model. Never guesses.
+      const semanticMappings: Record<string, string> = {};
+      const recipeClaimedIds = new Set(Object.keys(recipeMappings));
+      const semanticUnclaimed = unmapped.filter((f) => !recipeClaimedIds.has(f.id));
+      const allowlistForSemantic = buildValueAllowlist(profile, {});
+      const semanticKeyToAllow = new Map<string, string>([
+        ['person.first_name', 'first_name'],
+        ['person.last_name', 'last_name'],
+        ['person.full_name', 'full_name'],
+        ['person.email', 'email'],
+        ['person.phone', 'phone'],
+        ['links.linkedin', 'linkedin'],
+        ['links.github', 'github'],
+        ['links.portfolio', 'website'],
+        ['address.city', 'location'],
+        ['address.country', 'location'],
+        ['address.postal_code', 'location'],
+        ['address.state', 'location'],
+        ['address.line1', 'location'],
+        ['experience.title', 'title']
+      ]);
+      for (const f of semanticUnclaimed) {
+        const r = resolveField({
+          id: f.id,
+          label: f.label ?? '',
+          nameAttr: f.nameAttr ?? '',
+          ariaLabel: null,
+          placeholder: null,
+          type: f.type,
+          options: f.options ?? []
+        });
+        if (r.key === null) continue; // below gate → model tier
+        const allowKey = semanticKeyToAllow.get(r.key);
+        if (!allowKey) continue; // no profile counterpart (education.* etc.)
+        const value = allowlistForSemantic[allowKey];
+        if (typeof value === 'string' && value.trim() !== '') {
+          semanticMappings[f.id] = value.trim();
+        }
+      }
+
+      // ── TIER 2 (+ cache): LLM mapping of what Tier 0/0.5/1 left unmatched ──
       // Cache key = ATS + company + label set. On a hit, Tier 2 is skipped
       // entirely and the cached profile-key mapping is applied.
-      const recipeClaimed = new Set(Object.keys(recipeMappings));
+      const recipeClaimed = new Set([
+        ...Object.keys(recipeMappings),
+        ...Object.keys(semanticMappings)
+      ]);
       const stillUnmapped = unmapped.filter((f) => !recipeClaimed.has(f.id));
       let tier2Values: Record<string, string> = {};
       const labels = scrape.fields.map((f) => f.label || f.nameAttr || f.id);
@@ -1446,7 +1494,13 @@ export class ApplyAgent {
       const finalUnmapped = stillUnmapped.filter((f) => !tier2Ids.has(f.id));
 
       let fillOk = false;
-      const allMapped = [...mapped, ...tier2Mapped];
+      // Issue #158: deterministic semantic-resolver fills join the fill set
+      // before any LLM-derived ones (deterministic-first).
+      const semanticMapped = Object.entries(semanticMappings).map(([fieldId, value]) => {
+        const field = scrape.fields.find((f) => f.id === fieldId)!;
+        return { field, value, source: 'profile' as const };
+      });
+      const allMapped = [...mapped, ...semanticMapped, ...tier2Mapped];
       const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
       if (textFills.length > 0) {
 

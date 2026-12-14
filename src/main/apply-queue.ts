@@ -189,7 +189,10 @@ export class ApplyStore {
           CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
+<<<<<<< HEAD
         interview_preview TEXT NOT NULL DEFAULT '',
+=======
+>>>>>>> 84ca2a7 (feat(apply): deterministic ATS fill layer + Workday selector map (#158))
         fit_score INTEGER,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -241,6 +244,16 @@ export class ApplyStore {
       this.db.run("ALTER TABLE applications ADD COLUMN interview_preview TEXT NOT NULL DEFAULT ''");
     }
     this.flush();
+  }
+
+  /**
+   * Issue #155: dbs created before fit-ranked queueing carry no fit_score
+   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   */
+  private ensureFitScoreColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
   }
 
   /**
