@@ -55,6 +55,29 @@ describe('B1 — apply agent attaches to a real browser over CDP', () => {
     expect(args.some((a) => a.includes('window-size') || a.includes('viewport'))).toBe(false);
   });
 
+  it('issue #150: visible-mode launch adds --start-maximized and no background flags', () => {
+    const args = buildCdpLaunchArgs(9223, 'C:\\ud', { showBrowser: true });
+    expect(args).toContain('--start-maximized');
+    // Visible mode must not include window-automation flags.
+    expect(args.some((a) => a.includes('headless'))).toBe(false);
+    expect(args.some((a) => a.includes('enable-automation'))).toBe(false);
+  });
+
+  it('issue #150: default (setting unset) is VISIBLE per the original design', () => {
+    const args = buildCdpLaunchArgs(9223, 'C:\\ud');
+    expect(args).toContain('--start-maximized');
+  });
+
+  it('issue #150: buildCdpLaunchArgs stays minimal in both modes', () => {
+    for (const showBrowser of [true, false]) {
+      const args = buildCdpLaunchArgs(9223, 'C:\\ud', { showBrowser });
+      expect(args).toContain(`--remote-debugging-port=9223`);
+      expect(args).toContain('--user-data-dir=C:\\ud');
+      expect(args).toContain('--no-first-run');
+      expect(args.some((a) => a.includes('enable-automation'))).toBe(false);
+    }
+  });
+
   it('labels the browser for the chat status line', () => {
     expect(browserLabelFor('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')).toBe('Chrome');
     expect(browserLabelFor('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe')).toBe('Edge');

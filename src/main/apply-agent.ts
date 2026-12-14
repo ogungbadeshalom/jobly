@@ -109,14 +109,27 @@ export function browserLabelFor(exePath: string): string {
  * navigator.webdriver and the "Chrome is being controlled" infobar), no
  * --window-size / viewport emulation — the real window opens at its default
  * size.
+ *
+ * Issue #150: the browser is VISIBLE by default (the user-confirmed design —
+ * "Apply browser = REAL CHROME, visible"; this also un-breaks the
+ * "Show apply browser window while applying" settings toggle, which was
+ * stored by the UI but never read by the launcher). `showBrowser` defaults to
+ * true; --start-maximized makes the visible window a real full-size window
+ * without viewport emulation.
  */
-export function buildCdpLaunchArgs(port: number, userDataDir: string): string[] {
-  return [
+export function buildCdpLaunchArgs(
+  port: number,
+  userDataDir: string,
+  opts: { showBrowser?: boolean } = {}
+): string[] {
+  const args = [
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${userDataDir}`,
     '--no-first-run',
     '--no-default-browser-check'
   ];
+  if (opts.showBrowser !== false) args.push('--start-maximized');
+  return args;
 }
 
 /**
@@ -635,6 +648,14 @@ export interface AgentDeps {
   /** User's real Chrome profile dir (source of the snapshot). Auto-probed. */
   chromeProfileSourceDir?: string;
   /**
+   * Issue #150: per-run read of the "Show apply browser window while
+   * applying" preference. Read FRESH on every browser launch (not cached at
+   * construction) so toggling the setting takes effect on the next apply run
+   * without a restart. Unset/absent → visible (default ON per the original
+   * design).
+   */
+  showBrowserPref?: () => boolean;
+  /**
    * Test seam: launch the browser and return the connected context. Defaults
    * to the CDP-attach launcher (spawn real browser → connectOverCDP).
    */
@@ -848,7 +869,9 @@ export class ApplyAgent {
     }
     const port = await pickFreePort();
     const endpoint = `http://127.0.0.1:${port}`;
-    const child = spawn(exe, buildCdpLaunchArgs(port, userDataDir), {
+    // Issue #150: read the visibility preference per launch, not at startup.
+    const showBrowser = this.deps.showBrowserPref ? this.deps.showBrowserPref() : true;
+    const child = spawn(exe, buildCdpLaunchArgs(port, userDataDir, { showBrowser }), {
       stdio: 'ignore',
       detached: false
     });

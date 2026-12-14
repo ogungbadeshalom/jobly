@@ -1,11 +1,11 @@
-@import 'tailwindcss';
+﻿@import 'tailwindcss';
 
 /*
- * jobly — Direction A "Linear-clean" re-skin.
+ * jobly â€” Direction A "Linear-clean" re-skin.
  * Tokens (docs/design-proposals.md, dark palette):
- *   bg #08090a · surface #101113 · surface2 #16181b · border #232629
- *   text #f7f8f8 · muted #9ca0a6 · accent #6e79f4 (soft rgba(110,121,244,.14))
- *   success #4cb782 · warning #d8a03d · mono: JetBrains Mono for numbers
+ *   bg #08090a Â· surface #101113 Â· surface2 #16181b Â· border #232629
+ *   text #f7f8f8 Â· muted #9ca0a6 Â· accent #6e79f4 (soft rgba(110,121,244,.14))
+ *   success #4cb782 Â· warning #d8a03d Â· mono: JetBrains Mono for numbers
  */
 :root,
 [data-theme='dark'] {
@@ -31,7 +31,7 @@
   color-scheme: dark;
 }
 
-/* UI round 2 #6: light theme — same structure, light palette. */
+/* UI round 2 #6: light theme â€” same structure, light palette. */
 [data-theme='light'] {
   --bg: #f9f9f8;
   --surface: #ffffff;
@@ -81,7 +81,7 @@ body {
 
 .app { display: flex; height: 100%; min-width: 0; }
 
-/* ── Sidebar ─────────────────────────────────────────────────────────── */
+/* â”€â”€ Sidebar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .sidebar {
   width: 240px; min-width: 0; flex-shrink: 0;
   background: var(--surface); border-right: 1px solid var(--border);
@@ -91,7 +91,7 @@ body {
 }
 .sidebar.collapsed { width: 56px; }
 
-/* Issue #138: draggable divider between the sidebar and the chat — a 6px hit
+/* Issue #138: draggable divider between the sidebar and the chat â€” a 6px hit
    area carrying a 1px hairline visual (editorial design language). Pointer
    events on the whole strip so the drag is forgiving. */
 .sidebar-resize-handle {
@@ -107,7 +107,7 @@ body {
 .sidebar-resize-handle:hover::before,
 .sidebar-resize-handle[aria-grabbed]::before { background: var(--faint); }
 
-/* Issue #136: responsive collapse — below 640px the sidebar auto-collapses to
+/* Issue #136: responsive collapse â€” below 640px the sidebar auto-collapses to
    the icon rail (never removed from the DOM); the header toggle re-opens it as
    an overlay so it never squeezes or disappears. */
 .sidebar.narrow { width: 56px; min-width: 56px; }
@@ -132,7 +132,7 @@ body {
   border: none; background: transparent; color: var(--text);
   font-size: 12px; width: 100%; min-width: 0; outline: none; font-family: inherit;
 }
-/* Analytics link sits directly under the search field — quiet editorial
+/* Analytics link sits directly under the search field â€” quiet editorial
    sidebar link, not a heavy full-width button. Spans the full sidebar width
    below the single header row without breaking that row's alignment. */
 .sidebar-analytics-link {
@@ -170,7 +170,7 @@ body {
 .sidebar-collapse-toggle:hover { background: var(--surface2); color: var(--text); }
 .conv-list { flex: 1; overflow-y: auto; padding: 0 8px; }
 
-/* Themed scrollbar (Linear/Slack-style overlay feel) — scoped to the sidebar
+/* Themed scrollbar (Linear/Slack-style overlay feel) â€” scoped to the sidebar
    chat list. Thumb uses border/faint tokens so it adapts to both themes. */
 .conv-list::-webkit-scrollbar { width: 8px; }
 .conv-list::-webkit-scrollbar-track { background: transparent; }
@@ -184,7 +184,7 @@ body {
 .conv-list::-webkit-scrollbar-thumb:active { background: var(--accent); background-clip: padding-box; }
 .conv-list::-webkit-scrollbar-corner { background: transparent; }
 
-/* Main chat transcript scrollbar — same treatment for consistency. */
+/* Main chat transcript scrollbar â€” same treatment for consistency. */
 .messages::-webkit-scrollbar { width: 8px; }
 .messages::-webkit-scrollbar-track { background: transparent; }
 .messages::-webkit-scrollbar-thumb {
@@ -196,7 +196,7 @@ body {
 .messages::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
 .messages::-webkit-scrollbar-thumb:active { background: var(--accent); background-clip: padding-box; }
 
-/* Modal / panel scroll areas — same themed treatment for consistency
+/* Modal / panel scroll areas â€” same themed treatment for consistency
    (Analytics body, Settings tabs, onboarding, jobs panel, activity feed). */
 .analytics-body::-webkit-scrollbar,
 .tab-panel::-webkit-scrollbar,
@@ -229,6 +229,9 @@ body {
   color: var(--faint); padding: 16px 10px 6px; margin: 0;
 }
 .conv-empty { color: var(--faint); font-size: 12px; padding: 10px 10px; }
+/* Issue #147: "Chats" label above the chats list — same style as group
+   headings, slightly tighter top padding since it leads the list. */
+.conv-list-heading { padding-top: 10px; }
 .rename-input {
   width: calc(100% - 16px); margin: 2px 8px; padding: 6px 8px;
   background: var(--surface2); color: var(--text);
@@ -236,7 +239,7 @@ body {
   font-size: 13px; font-family: inherit; outline: none;
 }
 /* Collapsed rail: single-column, icons only. Logo on top, collapse toggle
-   (now PanelLeftOpen) directly beneath it — same button that collapsed it. */
+   (now PanelLeftOpen) directly beneath it â€” same button that collapsed it. */
 .sidebar.collapsed .sidebar-head { flex-direction: column; padding: 10px 6px; gap: 8px; }
 .sidebar.collapsed .sidebar-head-left { flex-direction: column; }
 .sidebar.collapsed .sidebar-collapse-toggle { justify-content: center; }
@@ -285,25 +288,25 @@ body {
 .conv-kebab:hover { color: var(--text); background: var(--surface2); }
 .conv-kebab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Shared resume display styles (Settings → Resume tab + onboarding wizard) */
+/* Shared resume display styles (Settings â†’ Resume tab + onboarding wizard) */
 .resume-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .skill-chip {
   background: var(--accent-soft); color: var(--accent); border-radius: var(--radius-sm);
   padding: 2px 8px; font-size: 11px; font-family: var(--font-mono);
 }
 
-/* ── Chat ────────────────────────────────────────────────────────────── */
+/* â”€â”€ Chat â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Editorial round: the conversation column gets a comfortable reading
-   measure — generous whitespace, centered content, typography-led. */
+   measure â€” generous whitespace, centered content, typography-led. */
 /* Issue #122: the composer is width:100% of this column, so the column must
-   carry the side gutter — otherwise the composer sits flush against the
+   carry the side gutter â€” otherwise the composer sits flush against the
    window edge at small widths (only .messages had its own padding). */
 .chat { flex: 1; display: flex; flex-direction: column; padding: 0 24px; min-width: 0; }
 .messages {
   flex: 1; overflow-y: auto; padding: 32px 48px; display: flex; flex-direction: column;
   gap: 20px; max-width: 860px; width: 100%; margin: 0 auto;
 }
-/* Editorial empty state — a typographic moment, not a dead centered line. */
+/* Editorial empty state â€” a typographic moment, not a dead centered line. */
 .empty-state {
   margin: auto; display: flex; flex-direction: column; align-items: center;
   text-align: center; padding: 0 24px;
@@ -316,7 +319,7 @@ body {
   font-size: 24px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3;
   color: var(--text); margin-top: 0; min-height: 1.3em;
 }
-/* Typewriter caret — subtle editorial blink, disabled under reduced motion. */
+/* Typewriter caret â€” subtle editorial blink, disabled under reduced motion. */
 .typing-caret {
   display: inline-block; width: 2px; height: 1em;
   margin-left: 3px; vertical-align: -0.12em;
@@ -342,9 +345,9 @@ body {
   white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.5;
 }
 .msg.user .bubble { background: var(--accent); color: #fff; }
-/* Chat layout redesign: assistant replies are plain text on the chat surface —
+/* Chat layout redesign: assistant replies are plain text on the chat surface â€”
    no background, no border, no bubble. Comfortable spacing under the bubble. */
-/* Editorial round: replies read like text on a page — larger type, refined
+/* Editorial round: replies read like text on a page â€” larger type, refined
    line-height, no chrome. Still transparent (plain-text contract). */
 .assistant-text {
   max-width: 85%; padding: 2px 4px; margin-top: 2px;
@@ -375,7 +378,7 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Editorial round: the composer is the focus — centered, minimal, no heavy
+/* Editorial round: the composer is the focus â€” centered, minimal, no heavy
    borders. Borderless textarea inside a bordered container. */
 .composer {
   display: flex; align-items: flex-end; gap: 10px;
@@ -414,7 +417,7 @@ body {
 .composer .composer-send:disabled { opacity: 0.4; cursor: default; }
 .composer .composer-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* ── Jobs modal ──────────────────────────────────────────────────────── */
+/* â”€â”€ Jobs modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .jobs-overlay {
   position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 100;
@@ -506,7 +509,7 @@ body {
 .jobs-approve:hover { background: var(--accent-hover); }
 .jobs-approve:disabled { opacity: 0.45; cursor: default; }
 
-/* ── Apply panel ─────────────────────────────────────────────────────── */
+/* â”€â”€ Apply panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .apply-panel {
   position: fixed; right: 20px; bottom: 20px; width: 340px; max-height: 70vh;
   display: flex; flex-direction: column; z-index: 50;
@@ -522,7 +525,7 @@ body {
 }
 .apply-collapse:hover { color: var(--text); border-color: var(--muted); }
 .apply-expand {
-  /* UI fixes round 2 #3: sit fully above the composer (60px textarea + 2×14px
+  /* UI fixes round 2 #3: sit fully above the composer (60px textarea + 2Ã—14px
      padding + border = ~90px) so the Send button is never obstructed. */
   position: fixed; right: 20px; bottom: 104px; z-index: 50;
   background: var(--surface); color: var(--text); border: 1px solid var(--border);
@@ -611,9 +614,9 @@ body {
 }
 .apply-submit:hover { background: var(--accent-hover); }
 
-/* ── Remembered answers (issue #33 features-10) ───────────────────────── */
+/* â”€â”€ Remembered answers (issue #33 features-10) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Layout fix (v0.3.5 scatter): the empty-queue ApplyPanel branch renders the
-   remembered panel as a sibling of .sidebar in .app's flex row — without a
+   remembered panel as a sibling of .sidebar in .app's flex row â€” without a
    fixed-position dock it became a flex child and squeezed the sidebar to
    ~88px. Mirror .apply-panel's fixed dock so layout is never affected. */
 .apply-remembered-dock {
@@ -640,7 +643,7 @@ body {
 }
 .remembered-delete:hover { background: rgba(255, 99, 99, 0.12); }
 
-/* ── v2: Sidebar utility buttons ─────────────────────────────────────── */
+/* â”€â”€ v2: Sidebar utility buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Editorial round: quiet ghost rows, no borders or scale pop. */
 .sidebar-btn {
   margin: 0 8px 2px; padding: 8px 10px; background: transparent; color: var(--muted);
@@ -655,7 +658,7 @@ body {
 .sidebar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sidebar-btn:first-child { margin-top: 8px; }
 
-/* ── v2: Gate banner ("fill in the required details first") ──────────── */
+/* â”€â”€ v2: Gate banner ("fill in the required details first") â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .gate-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px; background: rgba(216, 160, 61, 0.12);
@@ -667,14 +670,14 @@ body {
   white-space: nowrap;
 }
 
-/* ── v2: Settings modal (7 tabs) ─────────────────────────────────────── */
+/* â”€â”€ v2: Settings modal (7 tabs) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .modal-overlay {
   position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 200;
 }
 /* Fix 2: blur behind modals. The dark palette keeps the overlay mostly
    opaque, so also blur whatever shows through; Electron (Chromium) renders
-   backdrop-filter natively — verified with an on-screen probe. */
+   backdrop-filter natively â€” verified with an on-screen probe. */
 .blur-overlay {
   background: color-mix(in srgb, var(--overlay) 82%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
@@ -693,7 +696,7 @@ body {
 .settings-head h2 { font-size: 18px; font-weight: 600; }
 .icon-btn {
   background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer;
-  /* Fix 3: icon hover animations — smooth color + lift on hover. */
+  /* Fix 3: icon hover animations â€” smooth color + lift on hover. */
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--radius-sm);
   transition: color 150ms ease-out, background-color 150ms ease-out, transform 150ms ease-out;
@@ -762,7 +765,7 @@ body {
 .toggle-row input { accent-color: var(--accent); }
 .contacts-line { font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
 
-/* ── v2: Onboarding wizard ───────────────────────────────────────────── */
+/* â”€â”€ v2: Onboarding wizard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Fixed height keeps the wizard from resizing between steps; the modal itself scrolls. */
 .onboarding-modal { width: 520px; height: 560px; max-width: 92vw; max-height: 85vh; overflow-y: auto; padding: 24px; }
 .onboarding-head {
@@ -775,13 +778,13 @@ body {
 }
 .onboarding-modal .form-col { margin-top: 10px; }
 
-/* ── UI round 2 #2: backdrop blur behind modals ───────────────────────── */
+/* â”€â”€ UI round 2 #2: backdrop blur behind modals â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .modal-overlay {
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
   backdrop-filter: blur(14px) saturate(1.1);
 }
 
-/* ── UI round 2 #3: conversation context menu ─────────────────────────── */
+/* â”€â”€ UI round 2 #3: conversation context menu â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .ctx-overlay {
   position: fixed; inset: 0; z-index: 300;
 }
@@ -799,7 +802,7 @@ body {
 }
 .ctx-item:hover { background: rgba(229, 72, 77, 0.12); transform: translateX(2px); }
 
-/* ── UI round 2 #4: analytics view → fix 1: full dashboard ───────────── */
+/* â”€â”€ UI round 2 #4: analytics view â†’ fix 1: full dashboard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* UI fixes round 2 #1: cap the modal height (X stays reachable) and favor
    width; the body scrolls while the head stays pinned. */
 .analytics-modal {
@@ -856,7 +859,7 @@ body {
 .analytics-session-state.state-awaiting-review { color: var(--warning); border-color: var(--warning); }
 .analytics-session-state.state-queued { color: var(--accent); border-color: var(--accent); }
 
-/* Chat history — editorial list of the user's chats inside Analytics,
+/* Chat history â€” editorial list of the user's chats inside Analytics,
    same surface/row language as "Recent applications". Rows are clickable
    and jump to the conversation. */
 .analytics-chats-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
@@ -869,7 +872,7 @@ body {
 .analytics-chat-row:hover { background: var(--surface); border-color: var(--faint); }
 .analytics-chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 
-/* ── Fix 4: theme switch top bar ──────────────────────────────────────── */
+/* â”€â”€ Fix 4: theme switch top bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .chat-topbar {
   display: flex; align-items: center; justify-content: flex-end;
   padding: 8px 14px 0; min-height: 34px;
@@ -879,52 +882,7 @@ body {
 .theme-icon { color: var(--faint); transition: color 150ms ease-out; }
 .theme-icon.active { color: var(--accent); }
 
-/* ── Issue #135: chat history — compact section UNDER the chats in the sidebar ── */
-.chat-history {
-  padding: 6px 10px 8px;
-  border-top: 1px solid var(--border);
-}
-.chat-history-head {
-  display: inline-flex; align-items: center; gap: 5px;
-  color: var(--faint);
-  font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase;
-}
-.chat-history-items {
-  display: flex; flex-direction: column; gap: 2px;
-  overflow-y: auto; min-height: 0;
-  max-height: 180px;
-  scrollbar-width: thin;
-}
-.chat-history-item {
-  display: flex; align-items: baseline; gap: 8px;
-  width: 100%; padding: 5px 8px; cursor: pointer;
-  background: none; border: none; border-radius: 6px; color: var(--muted);
-  font-size: 12px; line-height: 1.4; font-family: inherit;
-  text-align: left;
-}
-.chat-history-item:hover { color: var(--text); background: var(--surface2); }
-.chat-history-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chat-history-item.active { background: var(--accent-soft); color: var(--text); }
-.chat-history-item:disabled { opacity: 0.55; cursor: default; }
-.chat-history-date {
-  flex-shrink: 0; color: var(--faint);
-  font-size: 10.5px; letter-spacing: 0.02em; text-transform: uppercase;
-}
-.chat-history-preview {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.chat-history-clear {
-  align-self: flex-start; cursor: pointer;
-  padding: 4px 8px; background: none; border: none;
-  border-radius: 6px; color: var(--faint);
-  font-size: 11.5px; font-family: inherit; letter-spacing: 0.02em;
-}
-.chat-history-clear:hover { color: var(--danger); border-color: var(--danger); }
-.chat-history-clear.armed { color: var(--danger); border-color: var(--danger); background: rgba(229, 72, 77, 0.1); }
-.chat-history-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chat-history-clear:disabled { opacity: 0.55; cursor: default; }
-
-/* ── UI round 2 #1: settings tab icons + C.Q preset rows ──────────────── */
+/* â”€â”€ UI round 2 #1: settings tab icons + C.Q preset rows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tab-btn { display: flex; align-items: center; gap: 8px; }
 .tab-btn-icon { flex-shrink: 0; }
 .tab-btn.active .tab-btn-icon { color: var(--accent); }
@@ -937,14 +895,14 @@ body {
 .cq-preset-row input:focus { outline: none; border-color: var(--accent); }
 .cq-preset-row .secondary-btn { align-self: flex-start; }
 
-/* ── Round 3: Agent Activity block ────────────────────────────────────── */
+/* â”€â”€ Round 3: Agent Activity block â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .agent-activity {
   margin: 8px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface2);
   overflow: hidden;
-  /* Round 4: flex item inside .messages (flex column) — never let the
+  /* Round 4: flex item inside .messages (flex column) â€” never let the
      collapsed summary row shrink to nothing when the transcript overflows. */
   flex-shrink: 0;
   animation: status-line-in 240ms ease-out both;
@@ -965,7 +923,7 @@ body {
   cursor: pointer;
 }
 .activity-toggle:hover { color: var(--text); }
-/* Round 4: compact collapsed summary ("✓ 4 steps · 12s") */
+/* Round 4: compact collapsed summary ("âœ“ 4 steps Â· 12s") */
 .activity-summary {
   color: var(--faint);
   font-weight: 500;
@@ -1059,12 +1017,12 @@ body {
 }
 .activity-error { color: var(--danger); font-size: 11.5px; }
 
-/* ═══ shadcn/ui adoption (0.3.1) ═══════════════════════════════════════
+/* â•â•â• shadcn/ui adoption (0.3.1) â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
    Tailwind v4 + shadcn primitives, themed onto the EXISTING tokens above
    (--surface/--surface2/--accent #6e79f4/--radius-*) so the Linear-clean
    look is preserved exactly. Component classes use the shad- prefix. */
 
-/* shadcn token bridge → existing design tokens (no new palette). */
+/* shadcn token bridge â†’ existing design tokens (no new palette). */
 :root,
 [data-theme='dark'],
 [data-theme='light'] {
@@ -1233,7 +1191,7 @@ body {
 .shad-separator[data-orientation='horizontal'] { height: 1px; width: 100%; }
 .shad-separator[data-orientation='vertical'] { width: 1px; height: 100%; }
 
-/* ── Issue #102: run progress modal (jobs-modal design language) ─────── */
+/* â”€â”€ Issue #102: run progress modal (jobs-modal design language) â”€â”€â”€â”€â”€â”€â”€ */
 .run-modal { width: 520px; }
 .run-body { gap: 14px; padding-bottom: 20px; }
 .run-progress-count {
@@ -1277,7 +1235,7 @@ body {
 .run-summary-fail { color: var(--danger); }
 .run-summary-cancel { color: var(--muted); }
 
-/* ── Issue #114: inbox watch feed ─────────────────────────────────── */
+/* â”€â”€ Issue #114: inbox watch feed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .inbox-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-muted, #888); padding: 24px 12px; text-align: center; }
 .inbox-accounts { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
 .inbox-account-chip { border: 1px solid var(--border, #333); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
