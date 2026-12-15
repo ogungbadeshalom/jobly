@@ -16,6 +16,11 @@ import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
 import { streamChat } from './llm';
 import { ApplyAgent } from './apply-agent';
+import {
+  scoreQueueAsync,
+  type RankableJob,
+  type RankProfile
+} from './queue-ranking';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
@@ -613,9 +618,42 @@ function registerIpc(): void {
         source: a.source
       });
     }
-    const next = applyStore!.queued()[0];
+    // Issue #155: score the queue against the profile, then start the run at
+    // the BEST-FIT job. Deterministic pre-filter + heuristic score happen
+    // locally; the model scorer seam is not wired yet (heuristic default —
+    // scoring never fails a run). Daily cap / do-not-apply contracts unchanged.
+    const profileForRanking = getProfileData();
+    const rankable: RankableJob[] = applyStore!.queued().map((r) => ({
+      id: r.job_id,
+      title: r.title,
+      company: r.company,
+      url: r.url,
+      source: r.source
+    }));
+    const rankProfile: RankProfile | null = profileForRanking
+      ? {
+          title: profileForRanking.title,
+          skills: profileForRanking.skills,
+          summary: profileForRanking.summary
+        }
+      : null;
+    try {
+      const ranked = await scoreQueueAsync(rankable, rankProfile);
+      for (const r of ranked) {
+        applyStore!.setFitPercent(r.id, r.fitPercent);
+      }
+    } catch (err) {
+      // scoring must never block the run — queue keeps arrival order
+      console.error('[apply-queue] fit scoring failed (continuing unranked):', (err as Error).message);
+    }
+    const next = applyStore!.queuedBestFirst()[0];
     if (next) void agent!.processJob(next.job_id).catch(() => {});
     return { ok: true, started: !!next };
+  });
+
+  // Issue #155: pin/unpin a queued row (manual run-order override).
+  ipcMain.handle('apply:pin', (_e, jobId: string, pinned: boolean) => {
+    return applyStore!.setPinned(jobId, pinned);
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());

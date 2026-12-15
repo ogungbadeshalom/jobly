@@ -11,6 +11,10 @@ export interface ApplicationRowView {
   error: string;
   /** Approve-inverted queue: 1 = user said "don't apply" (skipped by the agent). */
   excluded?: number;
+  /** Issue #155: 0-100 fit vs the profile (undefined/null = unscored). */
+  fit_percent?: number | null;
+  /** Issue #155: 1 = pinned to run first. */
+  pinned?: number;
 }
 
 export interface ReviewFieldView {
@@ -52,6 +56,8 @@ interface Props {
   /** Approve-inverted queue: toggle the "don't apply" flag on a queue row.
    * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
+  /** Issue #155: pin/unpin a queued row — pinned runs first (fit-order override). */
+  onTogglePinned?: (jobId: string, pinned: boolean) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
   /** v8 QA D3: bumped after every learned-answer save so the remembered
    * answers panel re-fetches (chat-driven saves leave it stale otherwise). */
@@ -86,6 +92,7 @@ export function ApplyPanel({
   onCancel,
   onRetry,
   onToggleExcluded,
+  onTogglePinned,
   onLearn,
   learnedRefreshKey = 0,
   onDismissReview
@@ -204,7 +211,16 @@ export function ApplyPanel({
       <ul className="apply-queue">
         {queue.map((row) => (
           <li key={row.job_id} className={`apply-row state-${row.state}`}>
-            <span className="apply-title">{row.title}</span>
+            <span className="apply-title">
+              {/* Issue #155: fit% chip — the ordering rationale at a glance.
+                  Unscored rows (null) show nothing rather than a fake 0%. */}
+              {typeof row.fit_percent === 'number' && (
+                <span className="apply-fit-chip" title="Fit score vs your profile">
+                  {row.fit_percent}%
+                </span>
+              )}
+              {row.title}
+            </span>
             <span className="apply-company">{row.company}</span>
             <span className={`apply-state state-${row.state}`}>
               {STATE_LABEL[row.state]}
@@ -220,6 +236,16 @@ export function ApplyPanel({
                 title="Don't apply to this job — skip it in the queue"
               >
                 Don&apos;t apply
+              </button>
+            )}
+            {/* Issue #155: manual override — pin runs this job first, over fit order. */}
+            {onTogglePinned && row.state === 'queued' && !row.excluded && (
+              <button
+                className={`apply-pin ${row.pinned ? 'pinned' : ''}`}
+                onClick={() => onTogglePinned(row.job_id, !row.pinned)}
+                title={row.pinned ? 'Unpin — return to fit order' : 'Pin — apply to this job first'}
+              >
+                {row.pinned ? 'Unpin' : 'Pin'}
               </button>
             )}
             {onToggleExcluded && !!row.excluded && (

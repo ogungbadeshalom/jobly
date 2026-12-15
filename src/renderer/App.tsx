@@ -464,6 +464,12 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
+  // Issue #155: pin/unpin a queued row — pinned jobs run first regardless of fit.
+  const togglePinned = async (jobId: string, pinned: boolean) => {
+    await window.jobly.pinJob(jobId, pinned);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   const learnAnswer = async (question: string, answer: string) => {
     await window.jobly.learnAnswer(question, answer);
   };
@@ -1072,6 +1078,7 @@ export default function App(): React.ReactElement {
         queue={applyQueue}
         onClose={() => setJobsOpen(false)}
         onToggleExcluded={toggleExcluded}
+        onTogglePinned={togglePinned}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);
@@ -1096,6 +1103,7 @@ export default function App(): React.ReactElement {
         onCancel={cancelApplication}
         onRetry={retryApplication}
         onToggleExcluded={toggleExcluded}
+        onTogglePinned={togglePinned}
         onLearn={learnAnswer}
         learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}

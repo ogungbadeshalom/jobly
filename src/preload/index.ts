@@ -39,6 +39,8 @@ const api = {
   // Approve-inverted queue: toggle the "don't apply" exclusion flag.
   toggleExcluded: (jobId: string, excluded: boolean) =>
     ipcRenderer.invoke('apply:toggle-excluded', jobId, excluded),
+  // Issue #155: pin/unpin a queued row (runs first, manual fit-order override).
+  pinJob: (jobId: string, pinned: boolean) => ipcRenderer.invoke('apply:pin', jobId, pinned),
   submitApplication: (jobId: string, answers?: Record<string, string>) =>
     ipcRenderer.invoke('apply:submit', jobId, answers ?? {}),
   cancelApplication: (jobId: string) => ipcRenderer.invoke('apply:cancel', jobId),

@@ -1521,7 +1521,10 @@ export class ApplyAgent {
    */
   processNextQueued(): void {
     if (this.isBusy()) return;
-    const next = this.deps.applyStore.queued()[0];
+    // Issue #155: chain-processing picks the BEST-FIT queued job (pinned
+    // first, then fit_percent DESC), not just the oldest. Falls back to
+    // arrival order when nothing is scored — identical behavior unscored.
+    const next = this.deps.applyStore.queuedBestFirst()[0];
     if (next) void this.processJob(next.job_id).catch(() => {});
   }
 }

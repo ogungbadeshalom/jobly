@@ -69,6 +69,10 @@ export interface ApplicationRow {
    * can be re-included at any time. The agent skips excluded rows.
    */
   excluded: number;
+  /** Issue #155: 0-100 fit score vs the profile (null = not scored yet). */
+  fit_percent: number | null;
+  /** Issue #155: 1 = user pinned this row to run first. */
+  pinned: number;
   created_at: string;
   updated_at: string;
 }
@@ -142,6 +146,7 @@ export class ApplyStore {
         value TEXT NOT NULL
       );
     `);
+    this.ensureFitColumns();
   }
 
   /**
@@ -183,6 +188,22 @@ export class ApplyStore {
     const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
     if (cols.length === 0 || cols.some((c) => c.name === 'excluded')) return;
     this.db.run('ALTER TABLE applications ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0');
+  }
+
+  /**
+   * Issue #155: fit ranking columns — `fit_percent` (0-100, null = unscored)
+   * and `pinned` (1 = user pinned this row to run first). Simple in-place
+   * adds; no-op when present.
+   */
+  private ensureFitColumns(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0) return;
+    if (!cols.some((c) => c.name === 'fit_percent')) {
+      this.db.run('ALTER TABLE applications ADD COLUMN fit_percent INTEGER');
+    }
+    if (!cols.some((c) => c.name === 'pinned')) {
+      this.db.run('ALTER TABLE applications ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   private flush(): void {
@@ -252,6 +273,48 @@ export class ApplyStore {
     return this.all<ApplicationRow>(
       "SELECT * FROM applications WHERE state = 'queued' AND excluded = 0 ORDER BY id ASC"
     );
+  }
+
+  /**
+   * Issue #155: the RUN ORDER — pinned first (user override), then best-fit
+   * (fit_percent DESC), then arrival order (id ASC) for unscored/tied rows.
+   * Excluded rows are skipped. Falls back to pure arrival order when nothing
+   * has been scored yet — byte-for-byte today's behavior.
+   */
+  queuedBestFirst(): ApplicationRow[] {
+    return this.all<ApplicationRow>(
+      `SELECT * FROM applications
+       WHERE state = 'queued' AND excluded = 0
+       ORDER BY pinned DESC,
+                CASE WHEN fit_percent IS NULL THEN -1 ELSE fit_percent END DESC,
+                id ASC`
+    );
+  }
+
+  /** Issue #155: persist a fit score (0-100) for a queued row. */
+  setFitPercent(jobId: string, fitPercent: number | null): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    const clamped =
+      fitPercent === null ? null : Math.max(0, Math.min(100, Math.round(fitPercent)));
+    this.db.run(
+      "UPDATE applications SET fit_percent = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [clamped, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
+  }
+
+  /** Issue #155: manual override — pin (run first) or unpin a row. */
+  setPinned(jobId: string, pinned: boolean): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    this.db.run(
+      "UPDATE applications SET pinned = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [pinned ? 1 : 0, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
   }
 
   /**

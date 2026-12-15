@@ -575,6 +575,19 @@ body {
 .apply-exclude:hover { border-color: var(--danger); color: var(--danger); }
 .apply-reinclude { border-color: var(--accent); color: var(--accent); }
 .apply-reinclude:hover { background: var(--accent-soft); }
+/* Issue #155: fit% chip + pin override on queue rows. */
+.apply-fit-chip {
+  display: inline-block; margin-right: 6px; padding: 1px 6px;
+  background: var(--accent-soft); color: var(--accent);
+  border-radius: 999px; font-size: 10px; font-weight: 700;
+}
+.apply-pin {
+  align-self: flex-start; margin-top: 6px; background: transparent;
+  border: 1px solid var(--border); color: var(--muted); border-radius: var(--radius-sm);
+  padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.apply-pin:hover { border-color: var(--accent); color: var(--accent); }
+.apply-pin.pinned { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .apply-state.state-excluded { color: var(--warning); }
 /* V14-1: queue status + toggle strip inside the search results modal rows. */
 .job-queue-status { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
