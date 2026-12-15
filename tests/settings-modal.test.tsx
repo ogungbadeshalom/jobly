@@ -130,6 +130,52 @@ describe('SettingsModal', () => {
     await waitFor(() => expect(setPreference).toHaveBeenCalledWith('showApplyBrowser', false));
   });
 
+  it('issue #167: IMAP test success shows a persistent "Connection OK" result', async () => {
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      emailTestConnection: () => Promise.resolve({ ok: true })
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(screen.getByText('Testing connection…')).toBeTruthy();
+    const result = await screen.findByTestId('imap-test-result');
+    await waitFor(() => expect(result.textContent).toBe('Connection OK'));
+  });
+
+  it('issue #167: IMAP test failure shows the error inline (kept visible)', async () => {
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      emailTestConnection: () => Promise.resolve({ ok: false, error: 'Invalid credentials' })
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    const result = await screen.findByTestId('imap-test-result');
+    await waitFor(() => expect(result.textContent).toContain('Invalid credentials'));
+    // Result stays visible well past the 2.5s save-flash window — no auto-clear.
+    expect(result.textContent).toContain('Connection failed');
+  });
+
+  it('issue #167: IMAP test rejection (IPC throw) shows an error instead of staying silent', async () => {
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      emailTestConnection: () => Promise.reject(new Error('main process gone'))
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    const result = await screen.findByTestId('imap-test-result');
+    await waitFor(() => expect(result.textContent).toContain('main process gone'));
+    // Button re-enables after a failure so the user can retry
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Test connection' }) as HTMLButtonElement).disabled).toBe(false)
+    );
+  });
+
   it('does not render when closed', () => {
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
     render(React.createElement(SettingsModal, { open: false, onClose: () => {} }));
