@@ -176,6 +176,52 @@ describe('SettingsModal', () => {
     );
   });
 
+  it('issue #157: Preferences tab shows memory gateway URL, toggle, and status line', async () => {
+    const setPreference = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () =>
+        Promise.resolve(
+          settingsFixture({
+            prefs: { showApplyBrowser: null, chromeProfile: null, memoryGatewayUrl: 'http://vps:8005', memoryEnabled: true }
+          })
+        ),
+      setPreference,
+      getMemoryStatus: () =>
+        Promise.resolve({ enabled: true, url: 'http://vps:8005', lastSyncOk: true, lastSyncAt: '2026-12-15T00:00:00Z', localCount: 0 })
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Preferences' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preferences' }));
+    const urlInput = await screen.findByTestId('memory-url') as HTMLInputElement;
+    expect(urlInput.value).toBe('http://vps:8005');
+    const toggle = screen.getByTestId('memory-enabled') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    await waitFor(() => expect(screen.getByTestId('memory-status').textContent).toMatch(/last sync OK/i));
+    // Saving writes the memoryGatewayUrl preference.
+    fireEvent.click(screen.getByRole('button', { name: /save memory url/i }));
+    await waitFor(() => expect(setPreference).toHaveBeenCalledWith('memoryGatewayUrl', 'http://vps:8005'));
+  });
+
+  it('issue #157: memory status surfaces gateway failure with local fallback count', async () => {
+    __setApiOverride({
+      getSettings: () =>
+        Promise.resolve(
+          settingsFixture({
+            prefs: { showApplyBrowser: null, chromeProfile: null, memoryGatewayUrl: 'http://vps:8005', memoryEnabled: true }
+          })
+        ),
+      getMemoryStatus: () =>
+        Promise.resolve({ enabled: true, url: 'http://vps:8005', lastSyncOk: false, lastSyncAt: null, localCount: 3 })
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Preferences' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preferences' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('memory-status').textContent).toMatch(/failed/i)
+    );
+    expect(screen.getByTestId('memory-status').textContent).toMatch(/3 local entries/);
+  });
+
   it('does not render when closed', () => {
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
     render(React.createElement(SettingsModal, { open: false, onClose: () => {} }));

@@ -633,6 +633,12 @@ export interface AgentDeps {
   learnedLookup: (question: string) => string | null;
   /** v2: Settings-wins lookup — checked before learnedLookup when set. */
   settingsLookup?: (question: string) => string | null;
+  /**
+   * Issue #157: company-history lookup — memory facts about the target
+   * company (prior application, rejection, 'do not apply'), consulted BEFORE
+   * the deterministic fill. Returns ''/'null' when nothing is stored.
+   */
+  companyContextLookup?: (company: string) => string | null;
   /** C.Q ("Commonly Asked Questions") lookup — user-entered Q&A for fields
    * the AI cannot infer. Checked after profile fields, before learned answers. */
   cqLookup?: (question: string) => string | null;
@@ -1395,6 +1401,13 @@ export class ApplyAgent {
         : this.deps.learnedLookup;
       // C.Q precedence: profile fields (inside mapForm) > C.Q pairs > learned.
       const { mapped, unmapped } = mapForm(scrape.fields, profile, lookup, this.deps.cqLookup);
+      // Issue #157: company-history lookup — memory facts about the target
+      // company (prior application, rejection, 'do not apply' nuances) are
+      // pulled BEFORE the fill so they can inform the review payload. The
+      // lookup itself is sync + local; failures are handled inside memory.ts
+      // (never fails a run). Stored on the payload for the review step.
+      const companyContext =
+        this.deps.companyContextLookup?.(row.company)?.trim() ?? '';
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'tool_completed',
@@ -1466,8 +1479,11 @@ export class ApplyAgent {
       const ckey = cacheKey(ats, row.company, labels);
       const cached = mappingCache.get(ckey);
       if (stillUnmapped.length > 0) {
+        // Issue #157: company history is the LAST-resort answer — profile /
+        // settings / learned beat it; it only fills questions nothing else
+        // answers (e.g. "have you applied before?").
         const answerLookupForTier2 = (q: string): string =>
-          this.deps.settingsLookup?.(q) ?? this.deps.learnedLookup(q) ?? '';
+          this.deps.settingsLookup?.(q) ?? this.deps.learnedLookup(q) ?? companyContext;
         const answers: Record<string, string> = {};
         for (const f of stillUnmapped) {
           const a = answerLookupForTier2(f.label) ?? answerLookupForTier2(greenhouseLabel(f));
@@ -1628,7 +1644,10 @@ export class ApplyAgent {
           id: f.id,
           label: greenhouseLabel(f) || f.id
         })),
-        screenshot
+        screenshot,
+        // Issue #157: memory-derived company context, shown in the review
+        // panel so the user sees what the agent knows before submitting.
+        companyContext: companyContext || null
       };
       if (finalUnmapped.length > 0 && !fillOk) {
         applyStore.setState(jobId, 'failed', 'could not fill any fields');

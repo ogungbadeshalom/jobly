@@ -132,6 +132,11 @@ export interface ReviewPayload {
   fields: { key: string; label: string; value: string }[];
   unmapped: { id: string; label: string }[];
   screenshot: string | null;
+  /**
+   * Issue #157: memory-derived company context (prior application/rejection/
+   * do-not-apply facts) shown in the review panel. Null when nothing stored.
+   */
+  companyContext?: string | null;
 }
 
 /**
