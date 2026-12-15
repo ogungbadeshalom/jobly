@@ -49,6 +49,10 @@ function fakePage(opts: { fileInputCount?: number } = {}): Page {
         return {
           count: async () => n,
           nth: () => ({
+            // Real Playwright locators resolve evaluate() to a promise even
+            // when the element is gone — mirror that contract, or the sync
+            // TypeError escapes the call-site's .catch and fakes a failure.
+            evaluate: async () => ({ id: '', name: '', aria: '', cls: '' }),
             setInputFiles: async () => {
               throw new Error('strict mode violation / hidden input');
             }
@@ -150,7 +154,10 @@ describe('issue #186 — resume attach failure is loud', () => {
       if (selector === 'input[type="file"]') {
         return {
           count: async () => 1,
-          nth: () => ({ setInputFiles: async () => {} })
+          nth: () => ({
+            evaluate: async () => ({ id: '', name: '', aria: '', cls: '' }),
+            setInputFiles: async () => {}
+          })
         } as never;
       }
       return (origLocator as (s: string) => unknown)(selector);
