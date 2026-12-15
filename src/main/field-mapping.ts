@@ -19,6 +19,9 @@ export interface ProfileData {
   website?: string;
   github?: string;
   resumePath?: string;
+  /** Issue #185: optional cover-letter file path, attached to cover-letter
+   * inputs when the profile provides one. */
+  coverLetterPath?: string;
   title?: string;
   skills?: string[];
   summary?: string;

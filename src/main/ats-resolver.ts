@@ -153,6 +153,19 @@ export function isHoneypot(f: ResolverField): boolean {
 }
 
 /**
+ * Issue #185 — cover-letter field detection. A field is a cover-letter
+ * request when its identifying text mentions "cover letter/letter" while
+ * NOT being a resume request ("CV"/"resume" win — they are distinct uploads).
+ * Works for both file inputs and free-text cover-letter boxes.
+ */
+export function isCoverLetterField(f: ResolverField): boolean {
+  const texts = [f.label ?? '', f.nameAttr ?? '', f.ariaLabel ?? '', f.placeholder ?? ''];
+  const resumeRe = /\bresume\b|\bcv\b|curriculum[\s_-]*vitae/i;
+  const coverRe = /cover[\s_-]*ing?[\s_-]*letter|cover[\s_-]*letter/i;
+  return texts.some((t) => coverRe.test(t)) && !texts.some((t) => resumeRe.test(t));
+}
+
+/**
  * Workday data-automation-id → semantic key (Phase 2). Ported from the
  * Jobify workday.ts selector-map pattern (MIT). Includes wizard-page
  * selectors — Workday applications flow page by page and Jobly previously

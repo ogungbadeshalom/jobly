@@ -535,19 +535,38 @@ export async function fillOne(
 }
 
 /** Attach a resume to the first empty file input on the page (if any). */
-async function attachResume(page: Page, resumePath: string): Promise<boolean> {
+async function attachResume(page: Page, resumePath: string, coverLetterPath?: string): Promise<boolean> {
   const inputs = page.locator('input[type="file"]');
   const n = await inputs.count();
+  let attachedResume = false;
   for (let i = 0; i < n; i++) {
     const input = inputs.nth(i);
+    // Identify the input: label text via the accessible name / id / name
+    // attrs (Playwright's locator doesn't give us the label directly).
+    const attrs = await input
+      .evaluate((el) => ({
+        id: el.id ?? '',
+        name: el.getAttribute('name') ?? '',
+        aria: el.getAttribute('aria-label') ?? '',
+        cls: el.className ?? ''
+      }))
+      .catch(() => ({ id: '', name: '', aria: '', cls: '' }));
+    const text = `${attrs.id} ${attrs.name} ${attrs.aria} ${attrs.cls}`;
+    const isCover = /cover[\s_-]*ing?[\s_-]*letter|cover[\s_-]*letter/i.test(text);
+    const isResume = /\bresume\b|\bcv\b/i.test(text);
     try {
-      await input.setInputFiles(resumePath);
-      return true;
+      if (isCover && coverLetterPath) {
+        await input.setInputFiles(coverLetterPath);
+        attachedResume = true; // something attached — caller cares only that it worked
+      } else if (!attachedResume && !isCover) {
+        await input.setInputFiles(resumePath);
+        attachedResume = true;
+      }
     } catch {
       // hidden/disabled input — try the next one
     }
   }
-  return false;
+  return attachedResume;
 }
 
 /** Click the form's submit button through Playwright. */
@@ -580,7 +599,7 @@ function cssEscape(value: string): string {
 import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
-import { resolveField } from './ats-resolver';
+import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { collectFields } from './form-collect';
@@ -1615,7 +1634,7 @@ export class ApplyAgent {
 
       if (profile.resumePath) {
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachResume' });
-        const attached = await attachResume(page, profile.resumePath).catch(() => false);
+        const attached = await attachResume(page, profile.resumePath, profile.coverLetterPath).catch(() => false);
         if (attached) {
 
           this.deps.onActivity?.({ executionId: jobId, type: 'tool_completed', operation: 'attachResume' });
@@ -1627,6 +1646,36 @@ export class ApplyAgent {
             detail: 'no file input accepted the resume'
           });
         }
+      }
+
+      // Issue #185: surface a cover-letter field that was left empty so the
+      // user can fill it during review — silence was the bug.
+      const coverLetterFields = scrape.fields.filter(
+        (f) =>
+          (f.type === 'file' || f.type === 'textarea') &&
+          isCoverLetterField({
+            id: f.id,
+            label: f.label ?? '',
+            nameAttr: f.nameAttr ?? '',
+            ariaLabel: null,
+            placeholder: null,
+            type: f.type,
+            options: []
+          })
+      );
+      if (coverLetterFields.length > 0 && !profile.coverLetterPath) {
+        const note = 'cover letter skipped — no content (add one in your resume folder or fill it during review)';
+        for (const f of coverLetterFields) {
+          if (!finalUnmapped.some((u) => u.id === f.id) && !mapped.some((m) => m.field.id === f.id)) {
+            finalUnmapped.push(f);
+          }
+        }
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'attachResume',
+          detail: note
+        });
       }
 
       const screenshot = await page
