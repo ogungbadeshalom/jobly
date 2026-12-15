@@ -441,6 +441,12 @@ function createWindow(): BrowserWindow {
     width: 1100,
     height: 750,
     title: 'Jobly',
+    // Issue #184: explicit window icon — without it the taskbar entry falls
+    // back to the generic Electron icon even though the packaged exe has one.
+    // icon.png ships via extraResources; dev falls back to the repo copy.
+    icon: fs.existsSync(path.join(process.resourcesPath ?? '', 'icon.png'))
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.join(__dirname, '../../resources/icon.png'),
     webPreferences: {
       // electron-vite emits the preload as ESM (.mjs); a .js path here makes
       // Electron reject it under "type": "module" → blank window (QA bug 1)

@@ -34,6 +34,10 @@
       {
         "from": "resources/jobly.env.example",
         "to": "jobly.env.example"
+      },
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
       }
     ],
     "win": {
