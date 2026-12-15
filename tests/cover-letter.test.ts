@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isCoverLetterField } from '../src/main/ats-resolver';
+import { isCoverLetterField, resolveField } from '../src/main/ats-resolver';
 
 /**
  * Issue #185 — cover-letter fields silently skipped.
@@ -48,5 +48,51 @@ describe('#185 cover-letter handling in the agent', () => {
       'utf8'
     );
     expect(mappingSrc).toMatch(/coverLetterPath\?:/);
+  });
+
+  it('the skipped-cover-letter narration uses the attachCoverLetter activity op', () => {
+    expect(mainSrc).toMatch(/operation:\s*'attachCoverLetter'/);
+  });
+});
+
+describe('issue #185 — ats-resolver cover-letter rule', () => {
+  it('resolves a cover-letter file input to the cover_letter semantic key', () => {
+    const r = resolveField({
+      id: 'cover_letter',
+      label: 'Cover Letter',
+      nameAttr: 'cover_letter',
+      ariaLabel: null,
+      placeholder: null,
+      type: 'file',
+      options: []
+    });
+    expect(r.key).toBe('cover_letter');
+    expect(r.confidence).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('a cover-letter textarea also resolves', () => {
+    const r = resolveField({
+      id: 'question_cl',
+      label: 'Please upload/paste a cover letter',
+      nameAttr: 'question_cl',
+      ariaLabel: null,
+      placeholder: null,
+      type: 'textarea',
+      options: []
+    });
+    expect(r.key).toBe('cover_letter');
+  });
+
+  it('plain resume fields do not resolve to cover_letter', () => {
+    const r = resolveField({
+      id: 'resume',
+      label: 'Resume/CV',
+      nameAttr: 'resume',
+      ariaLabel: null,
+      placeholder: null,
+      type: 'file',
+      options: []
+    });
+    expect(r.key).not.toBe('cover_letter');
   });
 });
