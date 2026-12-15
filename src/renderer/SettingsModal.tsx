@@ -25,7 +25,12 @@ export interface SettingsView {
   emailConfigured: boolean;
   email: { host: string; port: number; user: string; hasPassword: boolean } | null;
   onboardingStatus: string;
-  prefs: { showApplyBrowser: unknown; chromeProfile: unknown };
+  prefs: {
+    showApplyBrowser: unknown;
+    chromeProfile: unknown;
+    memoryGatewayUrl?: unknown;
+    memoryEnabled?: unknown;
+  };
 }
 
 const TABS = [
@@ -105,6 +110,13 @@ export default function SettingsModal(props: {
         )
         .catch(() => setLastUsedProfile(null));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Issue #157: memory last-sync status for the Preferences tab (after the
+  // hooks so the refresh helper is in scope).
+  useEffect(() => {
+    if (open) refreshMemoryStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -199,6 +211,38 @@ export default function SettingsModal(props: {
     const current = settings?.prefs.showApplyBrowser !== false;
     await window.jobly.setPreference('showApplyBrowser', !current);
     await reload();
+  };
+
+  // Issue #157: memory gateway URL + toggle + last-sync status line.
+  const [memoryUrlDraft, setMemoryUrlDraft] = useState<string | null>(null);
+  const [memoryStatus, setMemoryStatus] = useState<{
+    enabled: boolean;
+    lastSyncOk: boolean | null;
+    lastSyncAt: string | null;
+    localCount: number;
+  } | null>(null);
+
+  const memoryUrl = memoryUrlDraft ?? String(settings?.prefs.memoryGatewayUrl ?? '');
+  const memoryEnabled = settings?.prefs.memoryEnabled !== false;
+
+  const refreshMemoryStatus = () => {
+    window.jobly
+      .getMemoryStatus?.()
+      .then((s) => setMemoryStatus(s as typeof memoryStatus))
+      .catch(() => setMemoryStatus(null));
+  };
+
+  const saveMemoryUrl = async () => {
+    await window.jobly.setPreference('memoryGatewayUrl', memoryUrl.trim());
+    flash('Memory gateway saved');
+    await reload();
+    refreshMemoryStatus();
+  };
+
+  const toggleMemory = async () => {
+    await window.jobly.setPreference('memoryEnabled', !memoryEnabled);
+    await reload();
+    refreshMemoryStatus();
   };
 
   return (
@@ -465,6 +509,45 @@ export default function SettingsModal(props: {
                   />
                   Show apply browser window while applying
                 </label>
+                <h3>Memory</h3>
+                {/* Issue #157: persistent user understanding via the graphiti
+                    gateway. Off until a URL is set; runs never fail on it. */}
+                <p className="hint">
+                  Optional: a Graphiti memory gateway remembers your preferences and
+                  application history between runs. Jobly works fine without it.
+                </p>
+                <label htmlFor="memory-url">Memory gateway URL</label>
+                <input
+                  id="memory-url"
+                  data-testid="memory-url"
+                  value={memoryUrl}
+                  placeholder="https://your-vps:8005"
+                  onChange={(e) => setMemoryUrlDraft(e.target.value)}
+                />
+                <button className="secondary-btn" onClick={() => void saveMemoryUrl()}>
+                  Save memory URL
+                </button>
+                <label className="toggle-row" htmlFor="memory-enabled">
+                  <input
+                    id="memory-enabled"
+                    data-testid="memory-enabled"
+                    type="checkbox"
+                    checked={memoryEnabled && memoryUrl.trim() !== ''}
+                    onChange={() => void toggleMemory()}
+                  />
+                  Use memory gateway when set
+                </label>
+                <p className="hint" data-testid="memory-status" role="status">
+                  {memoryStatus == null
+                    ? 'Memory: no sync yet'
+                    : !memoryStatus.enabled
+                      ? 'Memory: disabled'
+                      : memoryStatus.lastSyncOk === null
+                        ? 'Memory: no sync yet'
+                        : memoryStatus.lastSyncOk
+                          ? `Memory: last sync OK${memoryStatus.lastSyncAt ? ` (${new Date(memoryStatus.lastSyncAt).toLocaleTimeString()})` : ''}`
+                          : `Memory: last sync FAILED — using local fallback${memoryStatus.localCount > 0 ? ` (${memoryStatus.localCount} local entries)` : ''}`}
+                </p>
                 <h3>Updates</h3>
                 <UpdatesSection appVersion={appVersion} />
                 <h3>Chrome profile</h3>

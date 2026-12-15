@@ -77,6 +77,9 @@ const baseApi: Api = {
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),
   getPreference: () => Promise.resolve(null),
+  // Issue #157: memory gateway status
+  getMemoryStatus: () =>
+    Promise.resolve({ enabled: false, url: '', lastSyncOk: null, lastSyncAt: null, localCount: 0 }),
   resetSettings: () => Promise.resolve({ ok: true }),
   checkApplyGate: () => Promise.resolve({ ok: true }),
   // Auto-update (v0.3.3)

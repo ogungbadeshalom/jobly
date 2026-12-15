@@ -27,6 +27,8 @@ export interface ReviewPayloadView {
   fields: ReviewFieldView[];
   unmapped: { id: string; label: string }[];
   screenshot: string | null;
+  /** Issue #157: memory-derived company context, null when nothing stored. */
+  companyContext?: string | null;
 }
 
 interface Props {
@@ -275,6 +277,11 @@ export function ApplyPanel({
           ref={reviewDialogRef}
         >
           <h4>Review before submit</h4>
+          {review.companyContext && (
+            <p className="apply-company-context" data-testid="company-context">
+              {review.companyContext}
+            </p>
+          )}
           <table className="apply-fields">
             <tbody>
               {review.fields.map((f) => (

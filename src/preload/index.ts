@@ -119,6 +119,8 @@ const api = {
   setPreference: (key: string, value: unknown) =>
     ipcRenderer.invoke('settings:setPreference', key, value),
   getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
+  // Issue #157: memory gateway status line (Settings → Preferences).
+  getMemoryStatus: () => ipcRenderer.invoke('memory:status'),
   resetSettings: () => ipcRenderer.invoke('settings:resetAll'),
   checkApplyGate: () => ipcRenderer.invoke('apply:gate'),
   // Round 3: agent activity — subscribe returns the current snapshot, then

@@ -32,6 +32,13 @@ import {
   type ActivityEvent
 } from './agent-activity';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
+import {
+  MemoryClient,
+  memoryGroupId,
+  reflectionEpisode,
+  learnedAnswerFact,
+  profileCorrectionFacts
+} from './memory';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
 import {
@@ -53,6 +60,8 @@ let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
 let lastSearchKeywords: string[] | null = null;
 let updateService: UpdateService | null = null;
+/** Issue #157: graphiti gateway memory client (null = memory disabled). */
+let memoryClient: MemoryClient | null = null;
 let updateState: UpdateState = { status: 'idle' };
 let emailWatcher: EmailWatcher | null = null;
 /** Issue #153: named Chrome profile registry + the profile the last apply
@@ -101,6 +110,52 @@ function emitActivity(event: {
     humanReadable: humanizeOperation(event.operation),
     status: 'running'
   });
+}
+
+/** Issue #157: build the memory client from current settings (null when off). */
+function makeMemoryClient(): MemoryClient | null {
+  const url = String(settings!.getPreference('memoryGatewayUrl') ?? '').trim();
+  const enabled = settings!.getPreference('memoryEnabled') !== false;
+  if (!url || !enabled) return null;
+  return new MemoryClient({
+    baseUrl: url,
+    enabled,
+    localDir: path.join(app.getPath('userData'), 'memory')
+  });
+}
+
+/** Issue #157: fire-and-forget memory write — never blocks or fails a run. */
+function rememberText(text: string, kind: 'episode' | 'fact' = 'episode'): void {
+  const client = memoryClient ?? makeMemoryClient();
+  memoryClient = client;
+  if (!client) return;
+  void (kind === 'episode'
+    ? client.addEpisode(text, memoryGroupId('default'))
+    : client.addFact(text, memoryGroupId('default'))
+  ).catch(() => {});
+}
+
+/**
+ * Issue #157: per-company memory facts cached at apply-start so the agent's
+ * SYNC companyContextLookup can serve them without stalling the fill loop.
+ * Refreshed when a run begins (apply:start) — one gateway round-trip max.
+ */
+const memoryCompanyCache = new Map<string, string[]>();
+
+async function refreshMemoryCompanyCache(companies: string[]): Promise<void> {
+  const client = memoryClient ?? makeMemoryClient();
+  memoryClient = client;
+  if (!client) return;
+  for (const company of companies) {
+    const c = String(company ?? '').trim();
+    if (!c) continue;
+    try {
+      const facts = await client.searchFacts(c, memoryGroupId('default'));
+      memoryCompanyCache.set(c.toLowerCase(), facts);
+    } catch {
+      // memory down — leave whatever cache exists; the run proceeds
+    }
+  }
 }
 
 /** The locally parsed resume feeds both slice #3 IPC and slice #4 ranking. */
@@ -288,6 +343,15 @@ async function initStore(): Promise<void> {
     // the saved question verbatim; lookupBest falls back to token-overlap
     // matching instead of only exact normalized matches.
     learnedLookup: (q) => learned!.lookupBest(q),
+    // Issue #157 hook 4: company-history lookup — memory facts about the
+    // target company inform the fill/review. Sync wrapper over the async
+    // search is NOT possible; the agent's lookup is served from the local
+    // mirror + last gateway fetch (refreshMemoryCompanyCache below).
+    companyContextLookup: (company) => {
+      const facts = memoryCompanyCache.get(company.toLowerCase()) ?? [];
+      if (facts.length === 0) return null;
+      return facts.join('; ');
+    },
     // v2 settings-wins: Settings answers beat learned answers on conflict.
     settingsLookup: (q) => settings!.lookupAnswer(q, () => null),
     // C.Q ("Commonly Asked Questions") pairs: user-entered answers for fields
@@ -304,6 +368,17 @@ async function initStore(): Promise<void> {
         if (!win.isDestroyed()) {
           win.webContents.send('apply:queue', applyStore!.list());
         }
+      }
+      // Issue #157 hook 1: post-run reflection — one episode per terminal
+      // state (submitted/failed/cancelled/awaiting-review) summarizing what
+      // happened. Fire-and-forget; memory down never fails the run.
+      if (row && (state === 'submitted' || state === 'failed' || state === 'cancelled')) {
+        const applied = state === 'submitted' ? [{ company: row.company, title: row.title }] : [];
+        const skipped =
+          state === 'submitted'
+            ? []
+            : [{ company: row.company, reasons: state === 'cancelled' ? 'user chose not to apply' : row.error }];
+        rememberText(reflectionEpisode({ applied, skipped, corrections: [] }));
       }
       // Issue #23 (bugs-8): chain to the next queued job once the current one
       // reaches a stop state (awaiting-review / failed / submitted) — a batch
@@ -651,6 +726,10 @@ function registerIpc(): void {
       });
     }
     const next = applyStore!.queued()[0];
+    // Issue #157: refresh the per-company memory cache before the run so the
+    // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).
+    const companies = [...new Set(applyStore!.queued().map((r) => r.company))];
+    void refreshMemoryCompanyCache(companies);
     if (next) void agent!.processJob(next.job_id).catch(() => {});
     return { ok: true, started: !!next, profileId: lastRunProfile };
   });
@@ -742,6 +821,9 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
     learned!.save(question, answer);
+    // Issue #157 hook 2: learned answers also go to memory as a long-term
+    // fact (learned-answers stays the hot path). Fire-and-forget.
+    rememberText(learnedAnswerFact(String(question), String(answer)), 'fact');
     // v8 QA D3: the remembered-answers panel only re-fetches on its refresh
     // trigger — a chat-driven save left it stale. Broadcast so every window
     // (panel or chat-driven save) refreshes its list.
@@ -795,7 +877,9 @@ function registerIpc(): void {
     onboardingStatus: settings!.getOnboardingStatus(),
     prefs: {
       showApplyBrowser: settings!.getPreference('showApplyBrowser'),
-      chromeProfile: settings!.getPreference('chromeProfile')
+      chromeProfile: settings!.getPreference('chromeProfile'),
+      memoryGatewayUrl: settings!.getPreference('memoryGatewayUrl'),
+      memoryEnabled: settings!.getPreference('memoryEnabled')
     }
   }));
 
@@ -807,7 +891,16 @@ function registerIpc(): void {
       phone: typeof f.phone === 'string' ? f.phone : undefined,
       location: typeof f.location === 'string' ? f.location : undefined
     };
+    const beforeProfile = settings!.getProfile();
     settings!.setProfile(clean);
+    // Issue #157 hook 3: profile edits become memory facts ("user's email is
+    // X") — graphiti's temporal layer supersedes the older fact. Only changed
+    // fields are captured; fire-and-forget.
+    const facts = profileCorrectionFacts(
+      beforeProfile as Record<string, unknown>,
+      clean as Record<string, unknown>
+    );
+    for (const f of facts) rememberText(f, 'fact');
     return { ok: true, profile: settings!.getProfile() };
   });
 
@@ -955,6 +1048,8 @@ function registerIpc(): void {
   ipcMain.handle('settings:setPreference', (_e, key: string, value: unknown) => {
     if (typeof key !== 'string' || key.length === 0) return { ok: false };
     settings!.setPreference(key, value);
+    // Issue #157: URL/toggle changes rebuild the client on the next use.
+    if (key === 'memoryGatewayUrl' || key === 'memoryEnabled') memoryClient = null;
     // In-process hook: main-process consumers (updater) learn about
     // preference changes without polling the store.
     ipcMain.emit('settings:set-preference-sync', _e, key, value);
@@ -972,6 +1067,21 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:gate', () => gateOrBlock() ?? { ok: true });
+
+  // ── Issue #157: memory status line (Settings → Preferences) ────────────
+  ipcMain.handle('memory:status', () => {
+    const client = memoryClient ?? makeMemoryClient();
+    memoryClient = client;
+    const url = String(settings!.getPreference('memoryGatewayUrl') ?? '').trim();
+    const enabled = !!url && settings!.getPreference('memoryEnabled') !== false;
+    return {
+      enabled,
+      url,
+      lastSyncOk: client?.status.lastSyncOk ?? null,
+      lastSyncAt: client?.status.lastSyncAt ?? null,
+      localCount: client?.status.localCount ?? 0
+    };
+  });
 
   // ── Auto-update (v0.3.3) ────────────────────────────────────────────────
   ipcMain.handle('update:get-state', () => updateState);
