@@ -40,6 +40,8 @@ const baseApi: Api = {
   getLastUsedProfile: () => Promise.resolve({ profileId: null, session: null }),
   submitApplication: () => Promise.resolve({ ok: true }),
   cancelApplication: () => Promise.resolve({ ok: true }),
+  // Issue #172: global stop
+  cancelAllApplications: () => Promise.resolve({ ok: true, cancelled: 0 }),
   retryApplication: () => Promise.resolve({ ok: true }),
   learnAnswer: () => Promise.resolve({ ok: true }),
   listLearnedAnswers: () => Promise.resolve([]),
@@ -90,13 +92,30 @@ const baseApi: Api = {
 };
 
 let overrides: Api = {};
+let callLog: string[] = [];
+
+function logged(name: string, fn: (...args: unknown[]) => unknown): (...args: unknown[]) => unknown {
+  return (...args: unknown[]) => {
+    callLog.push([name, ...args.map((a) => String(a))].join(':'));
+    return fn(...args);
+  };
+}
+
+/** Issue #172 tests: last call to a fake API method, "name:arg1:arg2". */
+export function __lastApiCall(pattern: string): string | undefined {
+  return callLog.filter((c) => c.startsWith(pattern)).pop();
+}
 
 export function __setApiOverride(patch: Api): void {
-  overrides = { ...overrides, ...patch };
+  overrides = {
+    ...overrides,
+    ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, logged(k, v)]))
+  };
 }
 
 export function resetApiOverrides(): void {
   overrides = {};
+  callLog = [];
 }
 
 // Installed at module load (jsdom window is per-file here); tests add
@@ -112,6 +131,7 @@ function installFakeApi(): void {
     get: (_t, prop: string) => (...args: unknown[]) => {
       const fn = overrides[prop] ?? baseApi[prop];
       if (!fn) throw new Error(`no fake jobly impl for ${prop}`);
+      callLog.push([prop, ...args.map((a) => String(a))].join(':'));
       return fn(...args);
     }
   });

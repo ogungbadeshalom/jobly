@@ -1265,6 +1265,47 @@ body {
 .run-summary-fail { color: var(--danger); }
 .run-summary-cancel { color: var(--muted); }
 
+/* â”€â”€ Issue #172: minimize + global stop + floating indicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.run-head-actions { display: flex; align-items: center; gap: 8px; }
+.run-minimize {
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); width: 26px; height: 26px; cursor: pointer;
+  font-size: 12px; line-height: 1; padding: 0; font-family: inherit;
+}
+.run-minimize:hover { color: var(--text); border-color: var(--muted); }
+.run-stop-all-row {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+}
+.run-stop-confirm-label { font-size: 12px; color: var(--danger); margin-right: auto; }
+.run-stop-all {
+  font-size: 12px; cursor: pointer; background: none;
+  border: 1px solid var(--danger); color: var(--danger);
+  border-radius: var(--radius-md); padding: 6px 12px;
+}
+.run-stop-all:hover { background: rgba(229, 72, 77, 0.12); }
+.run-stop-keep {
+  font-size: 12px; cursor: pointer; background: none;
+  border: 1px solid var(--border); color: var(--muted);
+  border-radius: var(--radius-md); padding: 6px 12px;
+}
+.run-stop-keep:hover { color: var(--text); border-color: var(--muted); }
+.run-indicator {
+  position: fixed; right: 20px; bottom: 20px; z-index: 60;
+  display: flex; align-items: center; gap: 8px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--accent);
+  border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.run-indicator:hover { border-color: var(--accent-hover); }
+.run-indicator-dot {
+  width: 8px; height: 8px; border-radius: 999px; background: var(--accent);
+  animation: run-indicator-pulse 1.6s ease-in-out infinite;
+}
+@keyframes run-indicator-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
 /* â”€â”€ Issue #114: inbox watch feed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .inbox-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-muted, #888); padding: 24px 12px; text-align: center; }
 .inbox-accounts { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }

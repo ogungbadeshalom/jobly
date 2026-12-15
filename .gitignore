@@ -9,3 +9,4 @@ scratch/
 .electron-driver/
 dist2/
 dist3/
+.qa-tmp/

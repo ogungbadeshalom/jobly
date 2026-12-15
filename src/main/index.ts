@@ -41,6 +41,13 @@ import {
   type UpdateState
 } from './updater';
 
+// Issue #172 QA: opt-in throwaway userData for screenshot/QA runs so the
+// lifecycle of a live apply run can be exercised without touching the real
+// install's data. Must be set before whenReady reads userData.
+if (process.env.JOBLY_QA_USER_DATA) {
+  app.setPath('userData', process.env.JOBLY_QA_USER_DATA);
+}
+
 let store: ChatStore | null = null;
 let resumeStore: ResumeStore | null = null;
 let approvals: ApprovalStore | null = null;
@@ -713,6 +720,38 @@ function registerIpc(): void {
     try {
       agent!.cancel(jobId);
       return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #172: global stop — cancel the filling/awaiting-review rows and
+  // drop everything queued. The state machine forbids queued → cancelled
+  // (history must not be fabricated), so queued rows are excluded instead —
+  // the agent skips them and they leave the run view. Rows already terminal
+  // keep their history. Broadcasting the queue is what flips the run modal
+  // into its "run stopped" end state.
+  ipcMain.handle('apply:cancel-all', () => {
+    try {
+      const rows = applyStore!.list();
+      let n = 0;
+      for (const row of rows) {
+        if (row.state === 'filling' || row.state === 'awaiting-review') {
+          try {
+            agent!.cancel(row.job_id);
+            n++;
+          } catch {
+            // already terminal — leave it as history
+          }
+        } else if (row.state === 'queued' && !row.excluded) {
+          applyStore!.setExcluded(row.job_id, true);
+          n++;
+        }
+      }
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true, cancelled: n };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }
