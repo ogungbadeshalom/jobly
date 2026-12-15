@@ -28,6 +28,7 @@ import {
   type ActivityEvent
 } from './agent-activity';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
+import { enforceSingleInstance, focusExistingWindow } from './single-instance';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
 import {
@@ -928,6 +929,23 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(async () => {
+  // Issue #173: single instance — a second exe launch must not duplicate the
+  // app. The duplicate requests the lock, is denied, and quits before any
+  // bootstrap (no windows, no IPC). The FIRST instance receives Electron's
+  // `second-instance` event and brings its existing window to the front, so
+  // the user's double-click "opens" the app they already have. The apply
+  // agent's Chrome processes are a separate process tree — the chrome-profile
+  // pkill contract is unaffected by an app-level lock.
+  const gotLock = enforceSingleInstance(
+    {
+      requestSingleInstanceLock: () => app.requestSingleInstanceLock(),
+      onSecondInstance: (cb) => app.on('second-instance', () => cb()),
+      quit: () => app.quit()
+    },
+    () => focusExistingWindow(BrowserWindow.getAllWindows())
+  );
+  if (!gotLock) return;
+
   // Fix 9: hide the default Electron menu (File/Edit/View/…). Dev-only manual
   // shortcuts keep reload + devtools usable without the default menu in prod.
   Menu.setApplicationMenu(null);
