@@ -140,6 +140,14 @@ export function RunProgressModal({
                 ))}
               </div>
               <div className="run-stage-detail">{STAGE_LABEL[cur.stage]}</div>
+              {/* Issue #187: at review, enumerate the required fields the
+                  agent couldn't answer so the user approves knowing exactly
+                  what stays empty. */}
+              {cur.stage === 'review' && cur.unansweredRequiredLine && (
+                <div className="run-stage-detail run-unanswered" role="status">
+                  {cur.unansweredRequiredLine}
+                </div>
+              )}
               {cur.stage === 'review' ? null : (
                 <button
                   className="run-cancel"

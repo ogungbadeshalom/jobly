@@ -17,7 +17,9 @@ import {
   FormField,
   ProfileData,
   mapForm,
-  greenhouseLabel
+  greenhouseLabel,
+  unansweredRequiredFields,
+  formatUnansweredRequired
 } from './field-mapping';
 import {
   ProfileRegistry,
@@ -1690,6 +1692,11 @@ export class ApplyAgent {
         .screenshot({ type: 'png' })
         .then((buf) => `data:image/png;base64,${buf.toString('base64')}`)
         .catch(() => null);
+      // Issue #187: aggregate the required questions nothing could answer —
+      // every tier's fills count as answered; the misses are the review's
+      // "unanswered required" list.
+      const answeredIds = new Set(allMapped.map((m) => m.field.id));
+      const unansweredRequired = unansweredRequiredFields(scrape.fields, answeredIds);
       const payload: ReviewPayload = {
         jobId,
         fields: mapped.map((m) => ({
@@ -1702,10 +1709,19 @@ export class ApplyAgent {
           label: greenhouseLabel(f) || f.id
         })),
         screenshot,
+        unansweredRequired,
         // Issue #157: memory-derived company context, shown in the review
         // panel so the user sees what the agent knows before submitting.
         companyContext: companyContext || null
       };
+      if (unansweredRequired.length > 0) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'waiting_input',
+          operation: 'unansweredRequired',
+          detail: formatUnansweredRequired(unansweredRequired)
+        });
+      }
       if (finalUnmapped.length > 0 && !fillOk) {
         applyStore.setState(jobId, 'failed', 'could not fill any fields');
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));

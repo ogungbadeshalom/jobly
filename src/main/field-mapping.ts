@@ -162,4 +162,32 @@ export function greenhouseLabel(field: Pick<FormField, 'nameAttr' | 'label' | 'i
   return field.id.replace(/[_-]/g, ' ').trim();
 }
 
+/**
+ * Issue #187: the required fields the agent could NOT answer, as human
+ * labels. `answeredIds` carries the ids that were mapped/filled (all tiers),
+ * so a required field filled by any tier is not counted as a miss.
+ */
+export function unansweredRequiredFields(
+  fields: Pick<FormField, 'id' | 'label' | 'nameAttr'>[],
+  answeredIds?: Set<string>
+): string[] {
+  const labels: string[] = [];
+  for (const f of fields) {
+    if (!('required' in f && (f as FormField).required)) continue;
+    if (answeredIds?.has(f.id)) continue;
+    labels.push(greenhouseLabel(f as FormField) || f.id);
+  }
+  return labels;
+}
+
+/** Issue #187: one user-facing line for the review/run-modal surface. */
+export function formatUnansweredRequired(labels: string[]): string {
+  if (labels.length === 0) return '';
+  const n = labels.length;
+  const list = labels.map((l) => `${l}*`).join(', ');
+  return n === 1
+    ? `1 required field unanswered: ${list}`
+    : `${n} required fields unanswered: ${list}`;
+}
+
 export { normalizeQuestion };

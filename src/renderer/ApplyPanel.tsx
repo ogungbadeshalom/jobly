@@ -31,6 +31,8 @@ export interface ReviewPayloadView {
   fields: ReviewFieldView[];
   unmapped: { id: string; label: string }[];
   screenshot: string | null;
+  /** Issue #187: required fields the agent had no answer for, as labels. */
+  unansweredRequired?: string[];
   /** Issue #157: memory-derived company context, null when nothing stored. */
   companyContext?: string | null;
 }
@@ -333,6 +335,15 @@ export function ApplyPanel({
           {review.unmapped.length > 0 && (
             <div className="apply-unmapped">
               <p>I couldn&apos;t answer these — please answer before submitting:</p>
+              {/* Issue #187: required misses are called out explicitly so the
+                  user sees exactly what stays empty before approving. */}
+              {review.unansweredRequired && review.unansweredRequired.length > 0 && (
+                <p className="apply-unanswered-required" role="status">
+                  {review.unansweredRequired.length} required{' '}
+                  {review.unansweredRequired.length === 1 ? 'field' : 'fields'} unanswered:{' '}
+                  {review.unansweredRequired.join(', ')}*
+                </p>
+              )}
               {review.unmapped.map((q) => (
                 <div key={q.id} className="apply-question">
                   <label>{q.label}</label>
