@@ -578,6 +578,14 @@ body {
   border-radius: 999px; font-size: 10px; font-weight: 700;
   font-variant-numeric: tabular-nums; vertical-align: middle;
 }
+
+/* Issue #189: armed destructive button — visible confirm state before the
+   action fires (two-step confirm). */
+.danger-btn.armed {
+  background: rgba(229, 72, 77, 0.14);
+  border-color: var(--danger);
+  color: var(--danger);
+}
 .apply-company { color: var(--muted); font-size: 12px; }
 .apply-state { font-size: 12px; font-weight: 600; margin-top: 4px; }
 .apply-state.state-queued { color: var(--muted); }

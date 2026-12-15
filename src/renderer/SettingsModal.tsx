@@ -180,6 +180,10 @@ export default function SettingsModal(props: {
     await reload();
   };
 
+  // Issue #189: destructive actions are two-step — first click arms (label
+  // changes to a confirm prompt), second click on the armed button executes.
+  const [armedAction, setArmedAction] = useState<'email' | 'reset' | null>(null);
+
   const exportLearned = async () => {
     setPortabilityBusy(true);
     setPortabilityMsg(null);
@@ -445,8 +449,19 @@ export default function SettingsModal(props: {
                   </p>
                 )}
                 {settings.emailConfigured && (
-                  <button className="danger-btn" onClick={clearEmail}>
-                    Remove email access
+                  <button
+                    className={armedAction === 'email' ? 'danger-btn armed' : 'danger-btn'}
+                    data-testid="remove-email-btn"
+                    onClick={() => {
+                      if (armedAction === 'email') {
+                        setArmedAction(null);
+                        void clearEmail();
+                      } else {
+                        setArmedAction('email');
+                      }
+                    }}
+                  >
+                    {armedAction === 'email' ? 'Confirm — remove email access?' : 'Remove email access'}
                   </button>
                 )}
                 <div className="provider-guides">
@@ -574,8 +589,19 @@ export default function SettingsModal(props: {
                   </button>
                   {portabilityMsg && <span className="hint" role="status">{portabilityMsg}</span>}
                 </div>
-                <button className="danger-btn" onClick={resetAll}>
-                  Reset all data
+                <button
+                  className={armedAction === 'reset' ? 'danger-btn armed' : 'danger-btn'}
+                  data-testid="reset-all-btn"
+                  onClick={() => {
+                    if (armedAction === 'reset') {
+                      setArmedAction(null);
+                      void resetAll();
+                    } else {
+                      setArmedAction('reset');
+                    }
+                  }}
+                >
+                  {armedAction === 'reset' ? 'Confirm — erase ALL settings data?' : 'Reset all data'}
                 </button>
               </div>
             )}
