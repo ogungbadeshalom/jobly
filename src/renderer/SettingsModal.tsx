@@ -129,6 +129,12 @@ export default function SettingsModal(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // Issue #189: destructive actions are two-step — first click arms (label
+  // changes to a confirm prompt), second click on the armed button executes.
+  // MUST live above the `if (!open) return null` early return so the hook
+  // order is stable across renders (React hooks rule).
+  const [armedAction, setArmedAction] = useState<'email' | 'reset' | null>(null);
+
   if (!open) return null;
 
   const flash = (msg: string) => {
@@ -179,10 +185,6 @@ export default function SettingsModal(props: {
     flash('All settings data reset');
     await reload();
   };
-
-  // Issue #189: destructive actions are two-step — first click arms (label
-  // changes to a confirm prompt), second click on the armed button executes.
-  const [armedAction, setArmedAction] = useState<'email' | 'reset' | null>(null);
 
   const exportLearned = async () => {
     setPortabilityBusy(true);
