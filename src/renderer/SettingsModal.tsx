@@ -88,6 +88,15 @@ export default function SettingsModal(props: {
   const [lastUsedProfile, setLastUsedProfile] = useState<string | null>(null);
   // UI round: app version shown next to the "Settings" title.
   const [appVersion, setAppVersion] = useState('');
+  // Issue #157: memory gateway URL draft + last-sync status. Declared with
+  // the other hooks — an early return below forbids later hook calls.
+  const [memoryUrlDraft, setMemoryUrlDraft] = useState<string | null>(null);
+  const [memoryStatus, setMemoryStatus] = useState<{
+    enabled: boolean;
+    lastSyncOk: boolean | null;
+    lastSyncAt: string | null;
+    localCount: number;
+  } | null>(null);
 
   const reload = async () => {
     const s = (await window.jobly.getSettings()) as SettingsView;
@@ -214,14 +223,6 @@ export default function SettingsModal(props: {
   };
 
   // Issue #157: memory gateway URL + toggle + last-sync status line.
-  const [memoryUrlDraft, setMemoryUrlDraft] = useState<string | null>(null);
-  const [memoryStatus, setMemoryStatus] = useState<{
-    enabled: boolean;
-    lastSyncOk: boolean | null;
-    lastSyncAt: string | null;
-    localCount: number;
-  } | null>(null);
-
   const memoryUrl = memoryUrlDraft ?? String(settings?.prefs.memoryGatewayUrl ?? '');
   const memoryEnabled = settings?.prefs.memoryEnabled !== false;
 
