@@ -30,6 +30,7 @@ import {
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
+import { enforceSingleInstance } from './single-instance';
 import {
   UpdateService,
   buildReleasesFeedUrl,
@@ -932,6 +933,15 @@ function registerIpc(): void {
     }
   });
 }
+
+// Issue #173: single-instance enforcement — a second exe launch must never
+// spawn a duplicate Jobly window. The losing instance quits before ANY init
+// (no stores, no windows, no agent); the primary brings its window to front.
+// Must run BEFORE app.whenReady() and before initStore() so the duplicate
+// never touches the databases. Chrome spawning is unaffected (separate
+// processes with their own user-data-dirs — the stop-path pkill targets
+// Chrome, not Jobly).
+enforceSingleInstance(app, () => BrowserWindow.getAllWindows());
 
 app.whenReady().then(async () => {
   // Fix 9: hide the default Electron menu (File/Edit/View/…). Dev-only manual
