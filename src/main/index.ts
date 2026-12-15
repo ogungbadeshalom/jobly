@@ -823,6 +823,20 @@ function registerIpc(): void {
     }
   });
 
+  // Issue #188: remove a failed/cancelled row from the queue entirely —
+  // dead rows used to clog the list forever. Terminal states only.
+  ipcMain.handle('apply:remove-row', (_e, jobId: string) => {
+    try {
+      applyStore!.removeRow(String(jobId ?? ''));
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
   // Issue #172: global stop — cancel the filling/awaiting-review rows and
   // drop everything queued. The state machine forbids queued → cancelled
   // (history must not be fabricated), so queued rows are excluded instead —

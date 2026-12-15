@@ -62,6 +62,8 @@ interface Props {
   /** "Don't apply": cancel without submitting (issue #32, ux-1). */
   onCancel?: (jobId: string) => void;
   onRetry: (jobId: string) => void;
+  /** Issue #188: remove a failed/cancelled row from the queue entirely. */
+  onRemove?: (jobId: string) => void;
   /** Approve-inverted queue: toggle the "don't apply" flag on a queue row.
    * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
@@ -98,6 +100,7 @@ export function ApplyPanel({
   onSubmit,
   onCancel,
   onRetry,
+  onRemove,
   onToggleExcluded,
   onLearn,
   onDismissReview
@@ -261,13 +264,30 @@ export function ApplyPanel({
               </>
             )}
             {row.state === 'failed' && (
-              <button
-                className="apply-retry"
-                onClick={() => onRetry(row.job_id)}
-                title="Retry this application"
-              >
-                Retry
-              </button>
+              <>
+                <button
+                  className="apply-retry"
+                  data-testid={`retry-${row.job_id}`}
+                  onClick={() => onRetry(row.job_id)}
+                  title="Retry this application"
+                >
+                  Retry
+                </button>
+                {/* Issue #188: dead failed rows used to clog the queue forever
+                    with Retry as the only action. Remove deletes the row
+                    entirely (terminal states only — queued/filling rows are
+                    live work and can't be removed). */}
+                {onRemove && (
+                  <button
+                    className="apply-remove"
+                    data-testid={`remove-${row.job_id}`}
+                    onClick={() => onRemove(row.job_id)}
+                    title="Remove this failed application from the queue"
+                  >
+                    Remove
+                  </button>
+                )}
+              </>
             )}
             {/* v12 D3: a hung fill (auth wall, dead page) must be stoppable
                 from the UI — cancel from `filling`, same IPC as review cancel. */}

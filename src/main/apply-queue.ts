@@ -511,6 +511,25 @@ export class ApplyStore {
   }
 
   /**
+   * Issue #188: remove a failed/cancelled row from the queue entirely —
+   * dead rows used to clog the list forever with Retry as the only action.
+   * Terminal states only: a queued/filling row is live work and must never
+   * be removable, and submitted rows are history (same rule as the sweep).
+   */
+  removeRow(jobId: string): void {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    if (row.state === 'queued' || row.state === 'filling') {
+      throw new Error(`cannot remove a ${row.state} row — cancel it first`);
+    }
+    if (row.state === 'submitted') {
+      throw new Error('submitted rows are history and cannot be removed');
+    }
+    this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
+    this.flush();
+  }
+
+  /**
    * Issue #154: flip a submitted row to 'interview' with a preview of the
    * matched email. Enforces the transition (only submitted → interview) so
    * the scan can never overreach into queued/filling rows.
