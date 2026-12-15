@@ -102,3 +102,19 @@ describe('B1 — apply agent attaches to a real browser over CDP', () => {
     expect(await waitForCdpEndpoint('http://127.0.0.1:1', 400)).toBe(false);
   });
 });
+
+describe('#149/#150 — visibility preference flows to launch args (issue #169 bug 3)', () => {
+  it('default (no dep) is VISIBLE — the agent never runs a silent invisible browser', () => {
+    // spawnAndConnect reads showBrowserPref() per launch; absent → true.
+    const args = buildCdpLaunchArgs(9223, 'C:\\ud', {});
+    expect(args).toContain('--start-maximized');
+  });
+
+  it('pref=false → no --start-maximized (the OFF toggle is honored per-run)', () => {
+    const args = buildCdpLaunchArgs(9223, 'C:\\ud', { showBrowser: false });
+    expect(args.some((a) => a.includes('start-maximized'))).toBe(false);
+    // CDP args still present either way — the automation contract is untouched.
+    expect(args).toContain('--remote-debugging-port=9223');
+    expect(args).toContain('--user-data-dir=C:\\ud');
+  });
+});

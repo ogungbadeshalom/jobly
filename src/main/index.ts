@@ -515,12 +515,18 @@ function registerIpc(): void {
       }));
       if ('error' in (r as { error?: string })) {
         lastJobs = null;
+        const searchErr = String((r as { error?: string }).error ?? 'search failed');
         emitActivity({
           executionId,
           type: 'failed',
           operation: 'searchJobFeeds',
-          detail: String((r as { error?: string }).error ?? 'search failed')
+          detail: searchErr
         });
+        // Issue #169/#160: a timeout must be distinguished from "no jobs
+        // found" — the spinner resets with a retryable message, not silence.
+        if (/timed out|took too long/i.test(searchErr)) {
+          onStatus("Couldn't reach the job service (it took too long) — try again in a moment.");
+        }
         if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
         return r as { error: string };
       }
