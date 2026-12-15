@@ -26,6 +26,24 @@ const REVIEW: ReviewPayloadView = {
 };
 
 describe('ApplyPanel', () => {
+  it('issue #157: shows memory-derived company context in the review panel when present', () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={{ ...REVIEW, companyContext: 'User applied to Acme (SWE) — rejected' }}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+      />
+    );
+    expect(screen.getByTestId('company-context').textContent).toContain('rejected');
+  });
+
+  it('issue #157: hides the company-context line when memory has nothing stored', () => {
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    expect(screen.queryByTestId('company-context')).toBeNull();
+  });
+
   it('renders queue rows with their states', () => {
     render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
     expect(screen.getByText('Senior Software Engineer')).toBeTruthy();
