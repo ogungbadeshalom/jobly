@@ -1757,4 +1757,23 @@ export class ApplyAgent {
     const next = this.deps.applyStore.queued()[0];
     if (next) void this.processJob(next.job_id).catch(() => {});
   }
+
+  /**
+   * Issue #172: global stop ("Stop entire run"). Cancels EVERY queued row
+   * first (so no chain step can pick one up mid-stop), then cancels the
+   * running row — the fill loop bails at its next safe point, same as a
+   * per-job cancel from filling. Never touches the page directly; never
+   * takes the single-flight guard (a submit in flight must not block a stop).
+   */
+  stopAll(): void {
+    const { applyStore } = this.deps;
+    for (const row of applyStore.queued()) {
+      applyStore.setState(row.job_id, 'cancelled');
+      this.deps.onStateChange(row.job_id, 'cancelled', applyStore.getByJobId(row.job_id));
+    }
+    const active = applyStore
+      .list()
+      .find((r) => r.state === 'filling' || r.state === 'awaiting-review');
+    if (active) this.cancel(active.job_id);
+  }
 }

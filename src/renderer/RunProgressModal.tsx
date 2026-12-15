@@ -7,6 +7,10 @@ import type { RunView, RunItemView } from '../main/apply-run';
  * narration lives here — NOT in chat. Follows the JobsModal design language
  * (jobs-overlay / jobs-modal tokens: near-black canvas, purple accent,
  * JetBrains Mono numbers).
+ *
+ * Issue #172: minimize (hide the modal, run continues, floating indicator
+ * re-opens it) + global stop ("Stop entire run" — confirm, then cancel the
+ * current and every queued job, modal flips to the "Run stopped" end state).
  */
 
 interface Props {
@@ -15,6 +19,10 @@ interface Props {
   onCancel?: (jobId: string) => void;
   /** Dismiss the modal (allowed only when the run is complete). */
   onDismiss?: () => void;
+  /** Global stop ("Stop entire run") — cancels current + all queued jobs. */
+  onStopAll?: () => void;
+  /** True once a global stop happened — the end state says "Run stopped". */
+  stopped?: boolean;
 }
 
 const ITEM_LABEL: Record<string, string> = {
@@ -34,31 +42,96 @@ const STAGE_LABEL: Record<string, string> = {
 
 const STAGE_STEP: Record<string, number> = { opening: 1, filling: 2, review: 3 };
 
-export function RunProgressModal({ run, onCancel, onDismiss }: Props): React.ReactElement | null {
+/** Issue #172: minimized-run floating indicator — click re-opens the modal. */
+function RunDock({ run, onRestore }: { run: RunView; onRestore: () => void }): React.ReactElement {
+  const cur = run.current;
+  const done = run.items.filter((i) => i.state !== 'queued' && i.state !== 'filling' && i.state !== 'awaiting-review').length;
+  return (
+    <button
+      className="run-dock"
+      data-testid="run-dock"
+      onClick={onRestore}
+      aria-label="Application run running — reopen progress"
+    >
+      <span className="run-dock-title">Applying to jobs</span>
+      {cur ? (
+        <span className="run-dock-detail">
+          <span className="run-progress-count">
+            {cur.position} of {cur.total}
+          </span>
+          <span className="run-dock-company">{cur.company}</span>
+        </span>
+      ) : (
+        <span className="run-dock-detail">
+          {done} of {run.items.length} done
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function RunProgressModal({
+  run,
+  onCancel,
+  onDismiss,
+  onStopAll,
+  stopped = false
+}: Props): React.ReactElement | null {
+  const [minimized, setMinimized] = React.useState(false);
+  const [confirmStop, setConfirmStop] = React.useState(false);
+
+  // A new run (idle -> live) resets the minimized UI, and landing on the end
+  // state drops the confirm step. #172: minimized state persists across
+  // queue broadcasts while the run stays live.
+  React.useEffect(() => {
+    if (!run || run.phase === 'idle') {
+      setMinimized(false);
+      setConfirmStop(false);
+    } else if (run.phase === 'complete') {
+      setConfirmStop(false);
+    }
+  }, [run?.phase]);
+
   const open = !!run && run.phase !== 'idle';
-  const dialogRef = useDialogA11y(open, run?.phase === 'complete' ? onDismiss : undefined);
+  const complete = run?.phase === 'complete';
+  const dialogRef = useDialogA11y(open && !minimized, complete ? onDismiss : undefined);
 
   if (!run || run.phase === 'idle') return null;
+  if (minimized && !complete) return <RunDock run={run} onRestore={() => setMinimized(false)} />;
 
-  const complete = run.phase === 'complete';
   const cur = run.current;
 
   return (
     <div
-      className={`jobs-overlay run-overlay ${open ? '' : 'run-overlay-hidden'}`}
+      className={`jobs-overlay run-overlay ${open && !minimized ? '' : 'run-overlay-hidden'}`}
       role="dialog"
       aria-modal="true"
-      aria-label={complete ? 'Application run complete' : 'Applying to jobs'}
+      aria-label={complete ? (stopped ? 'Run stopped' : 'Application run complete') : 'Applying to jobs'}
       ref={dialogRef}
     >
       <div className="jobs-modal run-modal">
         <header className="jobs-header">
-          <h2>{complete ? 'Applications complete' : 'Applying to jobs'}</h2>
-          {complete && (
-            <button className="jobs-close" onClick={onDismiss} aria-label="Close">
-              ✕
-            </button>
-          )}
+          <h2>{complete ? (stopped ? 'Run stopped' : 'Applications complete') : 'Applying to jobs'}</h2>
+          <span className="run-header-actions">
+            {!complete && (
+              <button
+                className="jobs-close"
+                onClick={() => {
+                  setConfirmStop(false);
+                  setMinimized(true);
+                }}
+                aria-label="Minimize"
+                title="Minimize — the run keeps going in the background"
+              >
+                —
+              </button>
+            )}
+            {complete && (
+              <button className="jobs-close" onClick={onDismiss} aria-label="Close">
+                ✕
+              </button>
+            )}
+          </span>
         </header>
         <div className="jobs-list run-body">
           {complete && run.summary && (
@@ -100,14 +173,33 @@ export function RunProgressModal({ run, onCancel, onDismiss }: Props): React.Rea
                 ))}
               </div>
               <div className="run-stage-detail">{STAGE_LABEL[cur.stage]}</div>
-              {cur.stage === 'review' ? null : (
+              <div className="run-current-actions">
+                {cur.stage === 'review' ? null : (
+                  <button
+                    className="run-cancel"
+                    onClick={() => onCancel?.(cur.jobId)}
+                  >
+                    Stop applying to this job
+                  </button>
+                )}
                 <button
-                  className="run-cancel"
-                  onClick={() => onCancel?.(cur.jobId)}
+                  className="run-stop-all"
+                  onClick={() => setConfirmStop(true)}
+                  disabled={confirmStop}
                 >
-                  Stop applying to this job
+                  {confirmStop ? `Stop all ${run.items.length} jobs?` : 'Stop entire run'}
                 </button>
-              )}
+                {confirmStop && (
+                  <span className="run-stop-confirm">
+                    <button className="run-stop-all" onClick={() => onStopAll?.()}>
+                      Confirm stop
+                    </button>
+                    <button className="run-cancel" onClick={() => setConfirmStop(false)}>
+                      Keep applying
+                    </button>
+                  </span>
+                )}
+              </div>
             </div>
           )}
           <ul className="run-items">

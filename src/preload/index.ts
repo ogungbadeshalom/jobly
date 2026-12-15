@@ -48,6 +48,8 @@ const api = {
   submitApplication: (jobId: string, answers?: Record<string, string>) =>
     ipcRenderer.invoke('apply:submit', jobId, answers ?? {}),
   cancelApplication: (jobId: string) => ipcRenderer.invoke('apply:cancel', jobId),
+  // Issue #172: global stop — cancel the running job and every queued job.
+  stopRun: () => ipcRenderer.invoke('apply:stop-all'),
   retryApplication: (jobId: string) => ipcRenderer.invoke('apply:retry', jobId),
   learnAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('apply:learn', question, answer),

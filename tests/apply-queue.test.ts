@@ -73,8 +73,9 @@ describe('apply queue state machine', () => {
     expect(canTransition('cancelled', 'filling')).toBe(false);
     expect(canTransition('cancelled', 'submitted')).toBe(false);
     expect(canTransition('cancelled', 'failed')).toBe(false);
-    // cancellation never bypasses the review pause from queued
-    expect(canTransition('queued', 'cancelled')).toBe(false);
+    // Issue #172: global stop ("Stop entire run") cancels queued rows too —
+    // the user says don't-apply for everything still waiting.
+    expect(canTransition('queued', 'cancelled')).toBe(true);
   });
 
   // v12 QA blocker D3: a job stuck in `filling` (e.g. hung on a LinkedIn auth

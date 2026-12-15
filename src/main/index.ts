@@ -718,6 +718,16 @@ function registerIpc(): void {
     }
   });
 
+  // Issue #172: global stop — cancel the running job AND all queued jobs.
+  ipcMain.handle('apply:stop-all', () => {
+    try {
+      agent!.stopAll();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
   // Retry a failed application: failed -> queued, then immediately process it.
   ipcMain.handle('apply:retry', async (_e, jobId: string) => {
     try {

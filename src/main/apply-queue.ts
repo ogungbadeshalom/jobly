@@ -35,7 +35,9 @@ export const QUEUE_STATES: QueueState[] = [
  * queued/filling rows) and `interview` is terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
-  queued: ['filling', 'failed'],
+  // Issue #172: `cancelled` from queued — global stop ("Stop entire run")
+  // takes everything still waiting out of the run in one action.
+  queued: ['filling', 'failed', 'cancelled'],
   // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.

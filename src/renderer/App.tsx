@@ -154,6 +154,9 @@ export default function App(): React.ReactElement {
   const applyWasFillingRef = useRef(false);
   // Issue #102: run progress modal — replaces per-step chat narration.
   const [runDismissed, setRunDismissed] = useState(false);
+  // Issue #172: minimize (modal hidden while the run continues; the floating
+  // indicator lives inside RunProgressModal) + global-stop end state flag.
+  const [runStopped, setRunStopped] = useState(false);
   const runView: RunView = React.useMemo(
     () => deriveRunView(applyQueue as unknown as ApplicationRow[]),
     [applyQueue]
@@ -478,6 +481,18 @@ export default function App(): React.ReactElement {
     }
   };
 
+  // Issue #172: "Stop entire run" — cancels the current job and every queued
+  // job; the modal's end state then says "Run stopped".
+  const stopEntireRun = async () => {
+    try {
+      await window.jobly.stopRun();
+      setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+      setRunStopped(true);
+    } catch (err) {
+      setSubmitError((err as Error).message || "Couldn't stop the run — try again");
+    }
+  };
+
   const retryApplication = async (jobId: string) => {
     await window.jobly.retryApplication(jobId);
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
@@ -557,6 +572,8 @@ export default function App(): React.ReactElement {
         // Issue #102: a new run re-opens the progress modal even if the
         // previous run's end state was dismissed.
         setRunDismissed(false);
+        // Issue #172: a new run clears the global-stop end state.
+        setRunStopped(false);
       }
       applyWasFillingRef.current = anyFilling;
     });
@@ -1110,6 +1127,8 @@ export default function App(): React.ReactElement {
         run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
         onCancel={cancelApplication}
         onDismiss={() => setRunDismissed(true)}
+        onStopAll={() => void stopEntireRun()}
+        stopped={runStopped}
       />
       <ApplyPanel
         open={applyOpen}        onCollapse={() => setApplyOpen(false)}

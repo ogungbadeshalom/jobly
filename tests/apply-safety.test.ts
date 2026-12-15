@@ -431,6 +431,46 @@ describe('v12 QA blockers', () => {
     expect(store.getByJobId(JOB.id)!.state).toBe('cancelled');
     store.close();
   });
+
+  // Issue #172: global stop — cancel the running job AND every queued job.
+  it('stopAll cancels the running job and all queued jobs (issue #172)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    store.setState(JOB.id, 'filling');
+    store.enqueue({ id: 'j2', title: 'Frontend Engineer', company: 'SAIC', url: 'https://ats.example/j2', source: 'icims' });
+    store.enqueue({ id: 'j3', title: 'Backend Engineer', company: 'Mochi', url: 'https://ats.example/j3', source: 'ashby' });
+    const { page } = fakePage();
+    const agent = makeAgent(store, fakeContext(page));
+
+    agent.stopAll();
+
+    expect(store.getByJobId(JOB.id)!.state).toBe('cancelled');
+    expect(store.getByJobId('j2')!.state).toBe('cancelled');
+    expect(store.getByJobId('j3')!.state).toBe('cancelled');
+    store.close();
+  });
+
+  it('stopAll sets the cancel flag so the in-flight fill bails before submit (issue #172)', async () => {
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    const { page, state } = fakePage();
+    const agent = makeAgent(store, fakeContext(page));
+    const origLocator = page.locator.bind(page);
+    (page as { locator: unknown }).locator = ((selector: string) => {
+      const stub = origLocator(selector) as { fill: (v: string) => Promise<void> };
+      const origFillFn = stub.fill.bind(stub);
+      stub.fill = async (v: string) => {
+        agent.stopAll(); // user hits "Stop entire run" mid-fill
+        await origFillFn(v);
+      };
+      return stub;
+    }) as unknown as Page['locator'];
+
+    await agent.processJob(JOB.id);
+    expect(store.getByJobId(JOB.id)!.state).toBe('cancelled');
+    expect(state.clicks).toBe(0);
+    store.close();
+  });
 });
 
 describe('v2 — Playwright real-Chrome migration', () => {
