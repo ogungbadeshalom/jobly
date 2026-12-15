@@ -17,6 +17,7 @@ import { classifyEmail } from './email-classify';
 import { scanInboxForInterviews } from './interview-scan';
 import { streamChat } from './llm';
 import { ApplyAgent, ProfileInUseError } from './apply-agent';
+import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
@@ -761,6 +762,9 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:answers', () => learned!.list());
+
+  // Issue #156: learned-answers export/import (own module — additive only).
+  registerLearnedPortabilityHandlers(learned!);
 
   // ── Round 3: agent activity ─────────────────────────────────────────────
   // Subscribe: the invoke reply IS the current snapshot (reconnect support);
