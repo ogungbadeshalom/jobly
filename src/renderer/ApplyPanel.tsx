@@ -53,9 +53,6 @@ interface Props {
    * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
-  /** v8 QA D3: bumped after every learned-answer save so the remembered
-   * answers panel re-fetches (chat-driven saves leave it stale otherwise). */
-  learnedRefreshKey?: number;
   /** Dismiss the review dialog (Escape) without submitting (issue #34). */
   onDismissReview?: () => void;
 }
@@ -87,7 +84,6 @@ export function ApplyPanel({
   onRetry,
   onToggleExcluded,
   onLearn,
-  learnedRefreshKey = 0,
   onDismissReview
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -101,12 +97,6 @@ export function ApplyPanel({
     if (!review) setAnswers({});
   }, [review]);
 
-  if (queue.length === 0 && !review) {
-    // Issue #33: remembered answers stay viewable/deletable even with no
-    // application in flight. Fragment: renders null until answers load.
-    return <RememberedAnswers refreshKey={learnedRefreshKey} />;
-  }
-
   if (!open) {
     // Collapsed: only a slim expand affordance stays visible. The panel also
     // re-opens automatically on the next filling transition (handled by App).
@@ -119,6 +109,12 @@ export function ApplyPanel({
         Applications
       </button>
     );
+  }
+
+  // Issue #148: the remembered-answers surface moved to Settings. With no
+  // queue and no review there is nothing to show in the chat area.
+  if (queue.length === 0 && !review) {
+    return null;
   }
 
   const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
@@ -345,75 +341,6 @@ export function ApplyPanel({
             </button>
           </div>
         </div>
-      )}
-
-      <RememberedAnswers refreshKey={learnedRefreshKey * 1000 + queue.length + reviewCount(review)} />
-    </div>
-  );
-}
-
-function reviewCount(review: ReviewPayloadView | null): number {
-  return review ? review.fields.length : 0;
-}
-
-interface LearnedRowView {
-  id: number;
-  question: string;
-  answer: string;
-  created_at: string;
-}
-
-/**
- * Remembered answers (issue #33 features-10): view + delete of the learning
- * loop's saved Q&A, so a mis-saved answer can be corrected without deleting
- * learned.db by hand. Compact, collapsed by default.
- */
-export function RememberedAnswers({ refreshKey }: { refreshKey: number }): React.ReactElement | null {
-  const [rows, setRows] = useState<LearnedRowView[]>([]);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    // Optional chain: tests render this component without the fake jobly API.
-    window.jobly?.listLearnedAnswers?.().then((r) => setRows(r as LearnedRowView[]));
-  }, [refreshKey]);
-
-  if (rows.length === 0) return null;
-
-  return (
-    <div className="remembered">
-      <button
-        className="remembered-toggle"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-      >
-        Remembered answers ({rows.length}) {open ? '▾' : '▸'}
-      </button>
-      {open && (
-        <ul className="remembered-list">
-          {rows.map((r) => (
-            <li key={r.id} className="remembered-row">
-              <span className="remembered-question" title={r.question}>
-                {r.question.length > 80 ? r.question.slice(0, 80) + '…' : r.question}
-              </span>
-              <span className="remembered-answer" title={r.answer}>
-                {r.answer.length > 60 ? r.answer.slice(0, 60) + '…' : r.answer}
-              </span>
-              <button
-                className="remembered-delete"
-                onClick={() =>
-                  window.jobly.deleteLearnedAnswer(r.id).then(() =>
-                    window.jobly.listLearnedAnswers().then((next) =>
-                      setRows(next as LearnedRowView[])
-                    )
-                  )
-                }
-                title="Delete this remembered answer"
-              >
-                Delete
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
     </div>
   );

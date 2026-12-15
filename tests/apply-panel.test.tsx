@@ -34,8 +34,11 @@ describe('ApplyPanel', () => {
   });
 
   it('renders nothing when queue is empty and nothing is in review', () => {
+    // Issue #148: the remembered-answers surface moved to Settings; with no
+    // queue and no review the ApplyPanel renders nothing at all.
     const { container } = render(<ApplyPanel queue={[]} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
     expect(container.firstChild).toBeNull();
+    expect(document.querySelector('.remembered')).toBeNull();
   });
 
   it('shows the review panel with filled fields and the unmapped question prompt', () => {

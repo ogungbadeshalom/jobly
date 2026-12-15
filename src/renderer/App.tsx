@@ -150,8 +150,10 @@ export default function App(): React.ReactElement {
     [applyQueue]
   );
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
-  // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
-  // so the remembered-answers panel re-fetches instead of going stale.
+  // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven).
+  // Issue #148: the remembered-answers tab in Settings listens to the
+  // apply:learned broadcast directly; this state remains as the wiring
+  // contract pinned by tests/b2-b6-f1.test.ts.
   const [learnedRefreshKey, setLearnedRefreshKey] = useState(0);
   // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
   // Submit button so a second click cannot race the first.
@@ -972,7 +974,6 @@ export default function App(): React.ReactElement {
         onRetry={retryApplication}
         onToggleExcluded={toggleExcluded}
         onLearn={learnAnswer}
-        learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}
       />
       {contextMenu && (

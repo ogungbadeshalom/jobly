@@ -8,6 +8,7 @@ import { default as Mail } from 'lucide-react/dist/esm/icons/mail';
 import { default as CreditCard } from 'lucide-react/dist/esm/icons/credit-card';
 import { default as Palette } from 'lucide-react/dist/esm/icons/palette';
 import { default as SlidersHorizontal } from 'lucide-react/dist/esm/icons/sliders-horizontal';
+import { default as Brain } from 'lucide-react/dist/esm/icons/brain';
 import { CQ_PRESETS } from './cq-presets';
 import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
 
@@ -34,6 +35,7 @@ const TABS = [
   'Answers library',
   'C.Q',
   'Email access',
+  'Remembered answers',
   'Appearance',
   'Billing',
   'Preferences'
@@ -47,6 +49,7 @@ const TAB_ICONS: Record<string, React.ComponentType<{ size: number; 'aria-hidden
   'Answers library': BookOpen,
   'C.Q': CircleHelp,
   'Email access': Mail,
+  'Remembered answers': Brain,
   Appearance: Palette,
   Billing: CreditCard,
   Preferences: SlidersHorizontal
@@ -346,6 +349,8 @@ export default function SettingsModal(props: {
                 </div>
               </div>
             )}
+
+            {settings && tab === 'Remembered answers' && <RememberedAnswersTab />}
 
             {settings && tab === 'Appearance' && (
               <AppearanceTab />
@@ -822,6 +827,70 @@ function CareerHistoryTab(): React.ReactElement {
       >
         Add role
       </button>
+    </div>
+  );
+}
+
+/** Issue #148: row shape returned by the apply:answers IPC (learned.db). */
+interface LearnedRowView {
+  id: number;
+  question: string;
+  answer: string;
+  created_at: string;
+}
+
+/**
+ * Remembered answers tab (issue #148): the learning loop's saved Q&A
+ * (issue #33 features-10) relocated out of the main chat area. View +
+ * delete, so a mis-saved answer can be corrected without deleting
+ * learned.db by hand. Re-fetches on the apply:learned broadcast.
+ */
+function RememberedAnswersTab(): React.ReactElement {
+  const [rows, setRows] = useState<LearnedRowView[]>([]);
+
+  const refresh = () => {
+    window.jobly?.listLearnedAnswers?.().then((r) => setRows(r as LearnedRowView[]));
+  };
+
+  useEffect(() => {
+    refresh();
+    // Broadcast fires after every save/delete (chat-driven ones included);
+    // keeps the tab live while it is open.
+    const unsub = window.jobly?.onLearnedSaved?.(() => refresh());
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="form-col" data-testid="remembered-answers-tab">
+      <p className="hint">
+        Answers Jobly learned while filling applications. They are reused automatically
+        whenever the same question comes up. Delete an entry to make Jobly ask you again.
+      </p>
+      {rows.length === 0 && <div className="empty">No remembered answers yet.</div>}
+      <ul className="remembered-list">
+        {rows.map((r) => (
+          <li key={r.id} className="remembered-row">
+            <span className="remembered-question" title={r.question}>
+              {r.question.length > 80 ? r.question.slice(0, 80) + '…' : r.question}
+            </span>
+            <span className="remembered-answer" title={r.answer}>
+              {r.answer.length > 60 ? r.answer.slice(0, 60) + '…' : r.answer}
+            </span>
+            <button
+              className="remembered-delete"
+              onClick={() =>
+                window.jobly.deleteLearnedAnswer(r.id).then(refresh)
+              }
+              title="Delete this remembered answer"
+            >
+              Delete
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
