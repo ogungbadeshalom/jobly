@@ -36,6 +36,8 @@ import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel'
 import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
+import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
+import { MemoizedMessageRow } from './message-row';
 import { deriveRunView, type RunView } from '../main/apply-run';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
@@ -589,15 +591,20 @@ export default function App(): React.ReactElement {
     const unsubLearned = window.jobly.onLearnedSaved?.(() => {
       setLearnedRefreshKey((k) => k + 1);
     });
-    const unsub = window.jobly.onDelta((convId, delta) => {
-      if (convId !== activeId) return;
+    // Issue #183: coalesce streaming deltas — flush at most once per
+    // animation frame, and always flush on stream end.
+    const deltaBuffer = new CoalescedDeltaBuffer((content) => {
       setMessages((prev) => {
         const last = prev[prev.length - 1];
         if (last?.role === 'assistant') {
-          return [...prev.slice(0, -1), { role: 'assistant', content: last.content + delta }];
+          return [...prev.slice(0, -1), { role: 'assistant', content }];
         }
-        return [...prev, { role: 'assistant', content: delta }];
+        return [...prev, { role: 'assistant', content }];
       });
+    });
+    const unsub = window.jobly.onDelta((convId, delta) => {
+      if (convId !== activeId) return;
+      deltaBuffer.push(delta);
     });
     const unsubStatus = window.jobly.onChatStatus((text) => {
       setStatusLines((prev) => [...prev, text]);
@@ -649,6 +656,7 @@ export default function App(): React.ReactElement {
       });
     });
     return () => {
+      deltaBuffer.dispose();
       unsub();
       unsubJobs();
       unsubQueue();
@@ -1063,14 +1071,14 @@ export default function App(): React.ReactElement {
           )}
           {messages.map((m, i) =>
             m.role === 'user' ? (
-              <div key={i} className="msg user">
-                <div className="bubble">{m.content}</div>
-              </div>
+              <MemoizedMessageRow key={i} role="user" content={m.content} />
             ) : (
-              <div key={i} className="msg assistant">
-                <div className="assistant-text">{plainAssistantText(m.content)}</div>
-                <AssistantActions text={m.content} />
-              </div>
+              <MemoizedMessageRow
+                key={i}
+                role="assistant"
+                content={plainAssistantText(m.content)}
+                actions={<AssistantActions text={m.content} />}
+              />
             )
           )}
           {statusLines.map((s, i) => (
