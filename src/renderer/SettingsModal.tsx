@@ -65,6 +65,12 @@ export default function SettingsModal(props: {
   const [newQuestion, setNewQuestion] = useState('');
   const [newAnswer, setNewAnswer] = useState('');
   const [emailDraft, setEmailDraft] = useState({ host: '', port: '993', user: '', password: '' });
+  // IMAP test-connection result: kept visible (not auto-cleared) so users can
+  // read the actual error against provider guides (issue #167).
+  const [imapTest, setImapTest] = useState<{ status: 'idle' | 'testing' | 'ok' | 'error'; message: string }>({
+    status: 'idle',
+    message: ''
+  });
   const [licenseKey, setLicenseKey] = useState('');
   const [credits] = useState(0);
   // UI round: app version shown next to the "Settings" title.
@@ -313,19 +319,37 @@ export default function SettingsModal(props: {
                 </button>
                 <button
                   className="primary-btn"
+                  disabled={imapTest.status === 'testing'}
                   onClick={async () => {
-                    flash('Testing connection…');
-                    const res = (await window.jobly.emailTestConnection({
-                      host: emailDraft.host,
-                      port: Number(emailDraft.port),
-                      user: emailDraft.user,
-                      password: emailDraft.password
-                    })) as { ok: boolean; error?: string };
-                    flash(res.ok ? 'Connection OK' : `Connection failed: ${res.error ?? 'unknown error'}`);
+                    setImapTest({ status: 'testing', message: 'Testing connection…' });
+                    try {
+                      const res = (await window.jobly.emailTestConnection({
+                        host: emailDraft.host,
+                        port: Number(emailDraft.port),
+                        user: emailDraft.user,
+                        password: emailDraft.password
+                      })) as { ok: boolean; error?: string };
+                      setImapTest(
+                        res.ok
+                          ? { status: 'ok', message: 'Connection OK' }
+                          : { status: 'error', message: `Connection failed: ${res.error ?? 'unknown error'}` }
+                      );
+                    } catch (err) {
+                      setImapTest({ status: 'error', message: `Connection failed: ${String((err as Error).message ?? err)}` });
+                    }
                   }}
                 >
-                  Test connection
+                  {imapTest.status === 'testing' ? 'Testing…' : 'Test connection'}
                 </button>
+                {imapTest.status !== 'idle' && (
+                  <p
+                    className={imapTest.status === 'error' ? 'warning-line' : 'success-line'}
+                    role="status"
+                    data-testid="imap-test-result"
+                  >
+                    {imapTest.message}
+                  </p>
+                )}
                 {settings.emailConfigured && (
                   <button className="danger-btn" onClick={clearEmail}>
                     Remove email access
