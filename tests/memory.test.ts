@@ -24,6 +24,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+/** Mock fetch returning a fixed JSON body. */
 function okFetch(body: unknown, status = 200): typeof fetch {
   return (async () =>
     new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
@@ -100,7 +101,7 @@ describe('MemoryClient local fallback (never fail a run)', () => {
 
   it('offline search is empty (never throws), offline addEpisode still returns true', async () => {
     const dir = tmpDir();
-    const fetchImpl = (async () => new Response('{}', { status: 503 })) as unknown as typeof fetch;
+    const fetchImpl = okFetch({}, 503);
     const client = new MemoryClient({ baseUrl: 'http://vps:8005', fetchImpl, localDir: dir });
     expect(await client.searchFacts('x', 'g')).toEqual([]);
     expect(await client.addEpisode('e', 'g')).toBe(true);
