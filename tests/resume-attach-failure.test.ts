@@ -49,6 +49,9 @@ function fakePage(opts: { fileInputCount?: number } = {}): Page {
         return {
           count: async () => n,
           nth: () => ({
+            // attachResume probes attributes via evaluate() before attaching —
+            // mimic a real Playwright Locator (id "resume" → not a cover field).
+            evaluate: async () => ({ id: 'resume', name: 'resume', aria: '', cls: '' }),
             setInputFiles: async () => {
               throw new Error('strict mode violation / hidden input');
             }
@@ -150,7 +153,10 @@ describe('issue #186 — resume attach failure is loud', () => {
       if (selector === 'input[type="file"]') {
         return {
           count: async () => 1,
-          nth: () => ({ setInputFiles: async () => {} })
+          nth: () => ({
+            evaluate: async () => ({ id: 'resume', name: 'resume', aria: '', cls: '' }),
+            setInputFiles: async () => {}
+          })
         } as never;
       }
       return (origLocator as (s: string) => unknown)(selector);
