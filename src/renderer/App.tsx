@@ -270,11 +270,32 @@ export default function App(): React.ReactElement {
     'Land the interview',
   ];
   const [typedPhrase, setTypedPhrase] = useState('');
-  useEffect(() => {
-    const reduced =
+  // Issue #147 follow-up: the motion preference must be tracked reactively.
+  // The effect originally read matchMedia once on mount (deps=[]) — if the
+  // user toggled Windows "Animation effects" (or the OS handed the renderer a
+  // reduced-motion setting) AFTER launch, the mounted effect kept its stale
+  // branch: on v0.3.6 that was "type phrase 0 once and hold forever", the
+  // reported permanent pause. A media-query listener re-runs the effect when
+  // the preference flips so neither branch can go stale.
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
       typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    // addEventListener is the modern API; addListener covers older Chromium.
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+  useEffect(() => {
+    if (reducedMotion) {
       // Issue #96: under reduced motion there is no type/delete animation.
       // Issue #147: do NOT type the first phrase once and hold it — users
       // with Windows "Animation effects" off (prefers-reduced-motion: reduce)
@@ -319,7 +340,7 @@ export default function App(): React.ReactElement {
     };
     timer = setTimeout(tick, 400);
     return () => clearTimeout(timer);
-  }, []);
+  }, [reducedMotion]);
 
   const refreshGate = async () => {
     const g = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
