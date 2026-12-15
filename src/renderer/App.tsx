@@ -35,7 +35,7 @@ import { JobsModal, Job } from './JobsModal';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
-import RunProgressModal from './RunProgressModal';
+import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { deriveRunView, type RunView } from '../main/apply-run';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
@@ -154,6 +154,10 @@ export default function App(): React.ReactElement {
   const applyWasFillingRef = useRef(false);
   // Issue #102: run progress modal — replaces per-step chat narration.
   const [runDismissed, setRunDismissed] = useState(false);
+  // Issue #172: minimized = hidden while the run continues; the floating
+  // RunIndicator re-opens it. Survives close/open — run state lives in the
+  // queue broadcast, not the modal.
+  const [runMinimized, setRunMinimized] = useState(false);
   const runView: RunView = React.useMemo(
     () => deriveRunView(applyQueue as unknown as ApplicationRow[]),
     [applyQueue]
@@ -481,6 +485,19 @@ export default function App(): React.ReactElement {
   const retryApplication = async (jobId: string) => {
     await window.jobly.retryApplication(jobId);
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
+  // Issue #172: global stop — cancel the current job AND every queued job.
+  // The modal's confirm step has already happened; the main handler does the
+  // cancel-all and broadcasts the queue, which drives the "run stopped" end
+  // state (every row terminal → phase 'complete').
+  const stopEntireRun = async () => {
+    try {
+      await window.jobly.cancelAllApplications();
+      setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+    } catch (err) {
+      setSubmitError((err as Error).message || "Couldn't stop the run — try again");
+    }
   };
 
   // Approve-inverted queue: toggle the "don't apply" exclusion flag on a
@@ -1105,12 +1122,20 @@ export default function App(): React.ReactElement {
           await window.jobly.retryJobSearch();
         }}
       />
-      {/* Issue #102: run progress modal — the run's live process, NOT chat. */}
-      <RunProgressModal
-        run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
-        onCancel={cancelApplication}
-        onDismiss={() => setRunDismissed(true)}
-      />
+      {/* Issue #102: run progress modal — the run's live process, NOT chat.
+          Issue #172: minimized hides it while the run continues (the floating
+          indicator re-opens); Stop entire run cancels everything. */}
+      {runMinimized ? (
+        <RunIndicator run={runView} onExpand={() => setRunMinimized(false)} />
+      ) : (
+        <RunProgressModal
+          run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
+          onCancel={cancelApplication}
+          onDismiss={() => setRunDismissed(true)}
+          onMinimize={() => setRunMinimized(true)}
+          onStopAll={stopEntireRun}
+        />
+      )}
       <ApplyPanel
         open={applyOpen}        onCollapse={() => setApplyOpen(false)}
         onExpand={() => setApplyOpen(true)}
