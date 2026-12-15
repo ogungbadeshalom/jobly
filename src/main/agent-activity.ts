@@ -60,6 +60,7 @@ export function humanizeOperation(operation: string): string {
     fillFields: 'Filling in your details',
     fillOne: 'Filling in a field',
     attachResume: 'Attaching your resume',
+    attachCoverLetter: 'Attaching your cover letter',
     launchOverCdp: 'Starting your browser',
     navigate: 'Opening the application page',
     searchJobFeeds: 'Searching job feeds',

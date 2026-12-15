@@ -17,7 +17,9 @@ import {
   FormField,
   ProfileData,
   mapForm,
-  greenhouseLabel
+  greenhouseLabel,
+  COVER_LETTER_RE,
+  COVER_LETTER_SKIPPED
 } from './field-mapping';
 import {
   ProfileRegistry,
@@ -1625,6 +1627,32 @@ export class ApplyAgent {
             type: 'tool_failed',
             operation: 'attachResume',
             detail: 'no file input accepted the resume'
+          });
+        }
+      }
+
+      // Issue #185: cover letter — attach to the cover-letter file field when
+      // the profile has content; otherwise narrate the explicit skip so the
+      // field is never silently empty. Only when the form HAS such a field.
+      const coverLetterFields = scrape.fields.filter(
+        (f) => f.type === 'file' && COVER_LETTER_RE.test(`${f.nameAttr}\n${f.label}\n${f.id}`)
+      );
+      if (coverLetterFields.length > 0) {
+        if (profile.coverLetter?.trim()) {
+          this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachCoverLetter' });
+          const attached = await attachResume(page, profile.coverLetter.trim()).catch(() => false);
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: attached ? 'tool_completed' : 'tool_failed',
+            operation: 'attachCoverLetter',
+            detail: attached ? undefined : 'no file input accepted the cover letter'
+          });
+        } else {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_failed',
+            operation: 'attachCoverLetter',
+            detail: 'cover letter skipped — no content in your profile (add one in Settings → Resume)'
           });
         }
       }

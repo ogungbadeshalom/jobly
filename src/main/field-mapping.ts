@@ -19,6 +19,8 @@ export interface ProfileData {
   website?: string;
   github?: string;
   resumePath?: string;
+  /** Issue #185: cover-letter source — a file path or pasted text. */
+  coverLetter?: string;
   title?: string;
   skills?: string[];
   summary?: string;
@@ -67,6 +69,20 @@ const PROFILE_MATCHERS: [keyof ProfileData, RegExp][] = [
   ['location', /location|city|country|address/i]
 ];
 
+/**
+ * Issue #185: a field whose text names the cover letter. Matched BEFORE the
+ * generic matchers so "cover letter" is never eaten by resume/website rules.
+ */
+export const COVER_LETTER_RE =
+  /cover[\s_-]*letter|covering[\s_-]*letter|motivation[\s_-]*letter/i;
+
+/**
+ * Issue #185: explicit marker value mapped onto a cover-letter field when the
+ * profile has no content. The fill layer narrates it ("cover letter skipped —
+ * no content") instead of silently dropping the field.
+ */
+export const COVER_LETTER_SKIPPED = '__COVER_LETTER_SKIPPED__';
+
 function matchesName(field: FormField, re: RegExp): boolean {
   return re.test(field.nameAttr) || re.test(field.label) || re.test(field.id);
 }
@@ -84,6 +100,15 @@ export function mapField(
   cqLookup?: (question: string) => string | null
 ): MappedField {
   if (field.type === 'file') {
+    // Issue #185: cover-letter file fields take profile.coverLetter — or an
+    // explicit skip marker so the skip is narrated, never silent.
+    if (COVER_LETTER_RE.test(matchesTarget(field))) {
+      return {
+        field,
+        value: profile.coverLetter?.trim() || COVER_LETTER_SKIPPED,
+        source: 'profile'
+      };
+    }
     return { field, value: profile.resumePath ?? null, source: profile.resumePath ? 'profile' : null };
   }
   // first_name/last_name get their own matcher: derived by splitting `name`
@@ -131,6 +156,12 @@ export function mapForm(
   const mapped: MappedField[] = [];
   const unmapped: FormField[] = [];
   for (const f of fields) {
+    // Issue #185: cover-letter fields always map (value or skip marker) so
+    // they are surfaced in review instead of silently skipped.
+    if (f.type === 'file' && COVER_LETTER_RE.test(matchesTarget(f))) {
+      mapped.push(mapField(f, profile, learnedLookup, cqLookup));
+      continue;
+    }
     if (f.type === 'file' && profile.resumePath) {
       mapped.push({ field: f, value: profile.resumePath, source: 'profile' });
       continue;
