@@ -35,6 +35,7 @@ describe('apply queue state machine', () => {
       'filling',
       'awaiting-review',
       'submitted',
+      'interview',
       'failed',
       'cancelled'
     ]);
@@ -175,7 +176,7 @@ describe('ApplyStore', () => {
     const store = await tmpStore();
     store.enqueue(JOB);
     // simulate a quit mid-fill (as the agent would have left it)
-    store.db.run(
+    (store as unknown as { db: { run: (sql: string) => void } }).db.run(
       "UPDATE applications SET state = 'filling' WHERE job_id = 'j1'"
     );
     const recovered = store.recoverInterrupted();

@@ -7,7 +7,9 @@ export interface ApplicationRowView {
   company: string;
   url: string;
   source: string;
-  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'failed' | 'cancelled';
+  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'interview' | 'failed' | 'cancelled';
+  /** Issue #154: preview of the matched interview email (state=interview). */
+  interview_preview?: string;
   error: string;
   /** Approve-inverted queue: 1 = user said "don't apply" (skipped by the agent). */
   excluded?: number;
@@ -62,6 +64,7 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   filling: 'Filling…',
   'awaiting-review': 'Awaiting your review',
   submitted: 'Submitted ✓',
+  interview: 'Interview 🎯',
   failed: 'Failed',
   cancelled: "Won't apply"
 };
@@ -197,6 +200,12 @@ export function ApplyPanel({
               {STATE_LABEL[row.state]}
               {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
             </span>
+            {/* Issue #154: matched interview email preview under the badge. */}
+            {row.state === 'interview' && row.interview_preview && (
+              <span className="apply-interview-preview" title={row.interview_preview}>
+                {row.interview_preview}
+              </span>
+            )}
             {/* Approve-inverted queue: every fetched job is queued by default;
                 the user's only action is to EXCLUDE jobs they don't want.
                 Re-include returns the row to the working queue. */}

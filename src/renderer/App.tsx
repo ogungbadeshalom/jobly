@@ -634,6 +634,7 @@ export default function App(): React.ReactElement {
     const failed = count('failed');
     const queued = count('queued');
     const awaitingReview = count('awaiting-review');
+    const interview = count('interview');
     const finished = submitted + failed;
     const successRate = finished === 0 ? null : Math.round((submitted / finished) * 100);
     // 14-day activity buckets (applications touched per day).
@@ -652,7 +653,7 @@ export default function App(): React.ReactElement {
     const sessions = [...applyQueue]
       .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
       .slice(0, 6);
-    return { submitted, failed, queued, awaitingReview, successRate, days, maxDay, sessions };
+    return { submitted, failed, queued, awaitingReview, interview, successRate, days, maxDay, sessions };
   })();
 
   const toggleSidebar = () => {
@@ -1052,6 +1053,11 @@ export default function App(): React.ReactElement {
                   <div className="analytics-num">{analytics.submitted}</div>
                   <div className="analytics-label">Submitted</div>
                 </div>
+                {/* Issue #154: the user's core brag metric — interview count. */}
+                <div className="analytics-tile" data-testid="analytics-card-interview">
+                  <div className="analytics-num">{analytics.interview}</div>
+                  <div className="analytics-label">Interviews</div>
+                </div>
                 <div className="analytics-tile" data-testid="analytics-card-queued">
                   <div className="analytics-num">{analytics.queued}</div>
                   <div className="analytics-label">Queued</div>
@@ -1074,7 +1080,7 @@ export default function App(): React.ReactElement {
 
               <div className="analytics-section" data-testid="analytics-breakdown">
                 <h3 className="analytics-section-title">Status breakdown</h3>
-                {(['submitted', 'queued', 'awaiting-review', 'failed'] as const).map((state) => {
+                {(['submitted', 'interview', 'queued', 'awaiting-review', 'failed'] as const).map((state) => {
                   const total = Math.max(1, applyQueue.length);
                   const n = applyQueue.filter((r) => r.state === state).length;
                   return (
