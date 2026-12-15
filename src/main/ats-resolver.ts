@@ -60,6 +60,12 @@ const RULES: Rule[] = [
   { key: 'links.linkedin', patterns: [/linkedin/i], guards: [/referr/i] },
   { key: 'links.github', patterns: [/github/i], guards: [/referr/i] },
   { key: 'links.portfolio', patterns: [/portfolio|personal[\s_-]*(site|url)|\bwebsite\b/i], guards: [/company|employer/i] },
+  // Issue #185: cover-letter fields — must win before anything generic.
+  {
+    key: 'cover_letter',
+    patterns: [/cover[\s_-]*letter/i, /covering[\s_-]*letter/i, /motivation[\s_-]*letter/i],
+    guards: [/resume|\bcv\b/i]
+  },
   // person.*
   {
     key: 'person.first_name',

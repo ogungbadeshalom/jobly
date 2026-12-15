@@ -1658,8 +1658,10 @@ export class ApplyAgent {
         }
       }
 
-      // Issue #185: surface a cover-letter field that was left empty so the
-      // user can fill it during review — silence was the bug.
+      // Issue #185: cover-letter fields are never silently empty. When the
+      // profile HAS a cover letter it already attached via attachResume();
+      // when not, the field is surfaced in the review payload and narrated —
+      // silence was the bug.
       const coverLetterFields = scrape.fields.filter(
         (f) =>
           (f.type === 'file' || f.type === 'textarea') &&
@@ -1683,7 +1685,7 @@ export class ApplyAgent {
         this.deps.onActivity?.({
           executionId: jobId,
           type: 'tool_failed',
-          operation: 'attachResume',
+          operation: 'attachCoverLetter',
           detail: note
         });
       }
