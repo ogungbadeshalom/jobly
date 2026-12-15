@@ -57,6 +57,7 @@ export function humanizeOperation(operation: string): string {
     submitApplication: 'Submitting the application',
     extractFormFields: 'Reading the application form',
     mapForm: 'Planning your answers',
+    unansweredRequired: 'Fields still unanswered',
     fillFields: 'Filling in your details',
     fillOne: 'Filling in a field',
     attachResume: 'Attaching your resume',

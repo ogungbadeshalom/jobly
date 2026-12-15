@@ -133,6 +133,11 @@ export interface ReviewPayload {
   unmapped: { id: string; label: string }[];
   screenshot: string | null;
   /**
+   * Issue #187: human labels of the REQUIRED fields the agent had no answer
+   * for — surfaced before review so the user sees exactly what stays empty.
+   */
+  unansweredRequired?: string[];
+  /**
    * Issue #157: memory-derived company context (prior application/rejection/
    * do-not-apply facts) shown in the review panel. Null when nothing stored.
    */

@@ -158,9 +158,10 @@ export default function App(): React.ReactElement {
   // RunIndicator re-opens it. Survives close/open — run state lives in the
   // queue broadcast, not the modal.
   const [runMinimized, setRunMinimized] = useState(false);
+  const [unansweredByJob, setUnansweredByJob] = useState<Map<string, string[]>>(new Map());
   const runView: RunView = React.useMemo(
-    () => deriveRunView(applyQueue as unknown as ApplicationRow[]),
-    [applyQueue]
+    () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob),
+    [applyQueue, unansweredByJob]
   );
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
@@ -578,7 +579,15 @@ export default function App(): React.ReactElement {
       applyWasFillingRef.current = anyFilling;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
-      setApplyReview(payload as ReviewPayloadView);
+      const p = payload as ReviewPayloadView;
+      setApplyReview(p);
+      // Issue #187: remember each job's unanswered required fields so the run
+      // modal can enumerate them at the review stage.
+      setUnansweredByJob((prev) => {
+        const next = new Map(prev);
+        next.set(p.jobId, p.unansweredRequired ?? []);
+        return next;
+      });
     });
     // Issue #123: human-in-the-loop blocker (CAPTCHA to solve / OTP not found).
     // A modal shows the message; Continue releases the paused run.

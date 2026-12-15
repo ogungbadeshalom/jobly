@@ -5,6 +5,7 @@
  * broadcast to decide whether the modal is open and what it shows.
  */
 import type { ApplicationRow, QueueState } from './apply-queue';
+import { formatUnansweredRequired } from './field-mapping';
 
 export type RunStage = 'opening' | 'filling' | 'review';
 
@@ -25,6 +26,12 @@ export interface RunCurrentView {
   position: number;
   /** Total applicable items in this run. */
   total: number;
+  /**
+   * Issue #187: "N required fields unanswered: A, B" — the review-stage
+   * detail line enumerating what the agent couldn't answer. Null when the
+   * last review for this job had none (or none was seen).
+   */
+  unansweredRequiredLine?: string | null;
 }
 
 export interface RunSummary {
@@ -63,7 +70,11 @@ const STAGE_FOR_STATE: Record<string, RunStage> = {
  * - "complete": every applicable row reached a terminal state — the summary
  *   carries the per-outcome counts for the modal's end state.
  */
-export function deriveRunView(rows: ApplicationRow[]): RunView {
+export function deriveRunView(
+  rows: ApplicationRow[],
+  /** Issue #187: jobId → the review payload's unanswered-required labels. */
+  unansweredByJob?: Map<string, string[]>
+): RunView {
   const items = rows
     .filter((r) => !r.excluded && r.state !== 'cancelled')
     .map((r) => ({
@@ -109,13 +120,18 @@ export function deriveRunView(rows: ApplicationRow[]): RunView {
   let current: RunCurrentView | null = null;
   if (phase === 'running' && currentRow) {
     const position = items.findIndex((i) => i.jobId === currentRow.job_id) + 1;
+    const labels = unansweredByJob?.get(currentRow.job_id);
     current = {
       jobId: currentRow.job_id,
       title: currentRow.title,
       company: currentRow.company,
       stage: STAGE_FOR_STATE[currentRow.state] ?? 'opening',
       position,
-      total: items.length
+      total: items.length,
+      unansweredRequiredLine:
+        currentRow.state === 'awaiting-review' && labels && labels.length > 0
+          ? formatUnansweredRequired(labels)
+          : null
     };
   }
 
