@@ -577,6 +577,12 @@ body {
 .apply-state.state-filling { color: var(--warning); }
 .apply-state.state-awaiting-review { color: var(--accent); }
 .apply-state.state-submitted { color: var(--success); }
+/* Issue #154: interview badge — indigo, distinct from submitted's green. */
+.apply-state.state-interview { color: #818cf8; }
+.apply-interview-preview {
+  font-size: 12px; color: var(--muted); word-break: break-word;
+  border-left: 2px solid #818cf8; padding-left: 8px; margin-top: 2px;
+}
 .apply-state.state-failed { color: var(--danger); }
 .apply-retry {
   align-self: flex-start; margin-top: 6px; background: transparent;
@@ -640,14 +646,9 @@ body {
 .apply-submit:hover { background: var(--accent-hover); }
 
 /* â”€â”€ Remembered answers (issue #33 features-10) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
-/* Layout fix (v0.3.5 scatter): the empty-queue ApplyPanel branch renders the
-   remembered panel as a sibling of .sidebar in .app's flex row â€” without a
-   fixed-position dock it became a flex child and squeezed the sidebar to
-   ~88px. Mirror .apply-panel's fixed dock so layout is never affected. */
-.apply-remembered-dock {
-  position: fixed; right: 20px; bottom: 20px; width: 340px; max-height: 70vh;
-  z-index: 50; overflow-y: auto;
-}
+/* Issue #148: the Remembered answers panel lives in the Settings tab now.
+   The v0.3.5 scatter dock (.apply-remembered-dock) is gone — nothing from
+   the remembered-answers surface renders in the chat area anymore. */
 .remembered { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
 .remembered-toggle {
   background: transparent; border: none; color: var(--muted); font-size: 12px;
@@ -859,6 +860,7 @@ body {
 .analytics-row-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .analytics-row-fill.state-failed { background: var(--danger); }
 .analytics-row-fill.state-submitted { background: var(--success); }
+.analytics-row-fill.state-interview { background: #818cf8; }
 .analytics-row-fill.state-awaiting-review { background: var(--warning); }
 .analytics-row-num { width: 28px; text-align: right; font-size: 12px; font-family: var(--font-mono); }
 .analytics-activity { display: flex; align-items: flex-end; gap: 4px; height: 64px; }
@@ -880,6 +882,7 @@ body {
   background: var(--surface); border: 1px solid var(--border); color: var(--muted);
 }
 .analytics-session-state.state-submitted { color: var(--success); border-color: var(--success); }
+.analytics-session-state.state-interview { color: #818cf8; border-color: #818cf8; }
 .analytics-session-state.state-failed { color: var(--danger); border-color: var(--danger); }
 .analytics-session-state.state-awaiting-review { color: var(--warning); border-color: var(--warning); }
 .analytics-session-state.state-queued { color: var(--accent); border-color: var(--accent); }

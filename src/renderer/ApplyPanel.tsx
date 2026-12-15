@@ -8,7 +8,9 @@ export interface ApplicationRowView {
   company: string;
   url: string;
   source: string;
-  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'failed' | 'cancelled';
+  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'interview' | 'failed' | 'cancelled';
+  /** Issue #154: preview of the matched interview email (state=interview). */
+  interview_preview?: string;
   error: string;
   /** Approve-inverted queue: 1 = user said "don't apply" (skipped by the agent). */
   excluded?: number;
@@ -58,9 +60,6 @@ interface Props {
    * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
-  /** v8 QA D3: bumped after every learned-answer save so the remembered
-   * answers panel re-fetches (chat-driven saves leave it stale otherwise). */
-  learnedRefreshKey?: number;
   /** Dismiss the review dialog (Escape) without submitting (issue #34). */
   onDismissReview?: () => void;
 }
@@ -70,6 +69,7 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   filling: 'Filling…',
   'awaiting-review': 'Awaiting your review',
   submitted: 'Submitted ✓',
+  interview: 'Interview 🎯',
   failed: 'Failed',
   cancelled: "Won't apply"
 };
@@ -94,7 +94,6 @@ export function ApplyPanel({
   onRetry,
   onToggleExcluded,
   onLearn,
-  learnedRefreshKey = 0,
   onDismissReview
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -108,21 +107,6 @@ export function ApplyPanel({
     if (!review) setAnswers({});
   }, [review]);
 
-  if (queue.length === 0 && !review) {
-    // Issue #33: remembered answers stay viewable/deletable even with no
-    // application in flight. Fragment: renders null until answers load.
-    // Layout fix (v0.3.5 scatter regression): this branch renders in place of
-    // the whole panel inside .app (display:flex row) — a static-positioned
-    // .remembered here became a flex child and flex-shrink squeezed the
-    // 240px sidebar to ~88px, clipping "Analytics"/"Settings". Dock it
-    // fixed-position like .apply-panel instead.
-    return (
-      <div className="apply-remembered-dock">
-        <RememberedAnswers refreshKey={learnedRefreshKey} />
-      </div>
-    );
-  }
-
   if (!open) {
     // Collapsed: only a slim expand affordance stays visible. The panel also
     // re-opens automatically on the next filling transition (handled by App).
@@ -135,6 +119,12 @@ export function ApplyPanel({
         Applications
       </button>
     );
+  }
+
+  // Issue #148: the remembered-answers surface moved to Settings. With no
+  // queue and no review there is nothing to show in the chat area.
+  if (queue.length === 0 && !review) {
+    return null;
   }
 
   const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
@@ -221,6 +211,12 @@ export function ApplyPanel({
               {STATE_LABEL[row.state]}
               {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
             </span>
+            {/* Issue #154: matched interview email preview under the badge. */}
+            {row.state === 'interview' && row.interview_preview && (
+              <span className="apply-interview-preview" title={row.interview_preview}>
+                {row.interview_preview}
+              </span>
+            )}
             {/* Approve-inverted queue: every fetched job is queued by default;
                 the user's only action is to EXCLUDE jobs they don't want.
                 Re-include returns the row to the working queue. */}
@@ -365,75 +361,6 @@ export function ApplyPanel({
             </button>
           </div>
         </div>
-      )}
-
-      <RememberedAnswers refreshKey={learnedRefreshKey * 1000 + queue.length + reviewCount(review)} />
-    </div>
-  );
-}
-
-function reviewCount(review: ReviewPayloadView | null): number {
-  return review ? review.fields.length : 0;
-}
-
-interface LearnedRowView {
-  id: number;
-  question: string;
-  answer: string;
-  created_at: string;
-}
-
-/**
- * Remembered answers (issue #33 features-10): view + delete of the learning
- * loop's saved Q&A, so a mis-saved answer can be corrected without deleting
- * learned.db by hand. Compact, collapsed by default.
- */
-export function RememberedAnswers({ refreshKey }: { refreshKey: number }): React.ReactElement | null {
-  const [rows, setRows] = useState<LearnedRowView[]>([]);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    // Optional chain: tests render this component without the fake jobly API.
-    window.jobly?.listLearnedAnswers?.().then((r) => setRows(r as LearnedRowView[]));
-  }, [refreshKey]);
-
-  if (rows.length === 0) return null;
-
-  return (
-    <div className="remembered">
-      <button
-        className="remembered-toggle"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-      >
-        Remembered answers ({rows.length}) {open ? '▾' : '▸'}
-      </button>
-      {open && (
-        <ul className="remembered-list">
-          {rows.map((r) => (
-            <li key={r.id} className="remembered-row">
-              <span className="remembered-question" title={r.question}>
-                {r.question.length > 80 ? r.question.slice(0, 80) + '…' : r.question}
-              </span>
-              <span className="remembered-answer" title={r.answer}>
-                {r.answer.length > 60 ? r.answer.slice(0, 60) + '…' : r.answer}
-              </span>
-              <button
-                className="remembered-delete"
-                onClick={() =>
-                  window.jobly.deleteLearnedAnswer(r.id).then(() =>
-                    window.jobly.listLearnedAnswers().then((next) =>
-                      setRows(next as LearnedRowView[])
-                    )
-                  )
-                }
-                title="Delete this remembered answer"
-              >
-                Delete
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
     </div>
   );

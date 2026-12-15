@@ -102,6 +102,8 @@ const api = {
   emailFeed: (accountId: string) => ipcRenderer.invoke('email:feed', accountId),
   emailMarkSeen: (id: number) => ipcRenderer.invoke('email:mark-seen', id),
   emailPollNow: () => ipcRenderer.invoke('email:poll-now'),
+  // Issue #154: interview scan (read-only IMAP → queue 'interview' flips).
+  interviewScan: () => ipcRenderer.invoke('interview:scan'),
   onEmailFeedUpdated: (cb: (accountId: string) => void) => {
     const listener = (_e: unknown, accountId: string) => cb(accountId);
     ipcRenderer.on('email:feed-updated', listener);

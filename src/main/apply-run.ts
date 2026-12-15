@@ -43,7 +43,10 @@ export interface RunView {
 }
 
 const ACTIVE_STATES: QueueState[] = ['filling', 'awaiting-review'];
-const TERMINAL_STATES: QueueState[] = ['submitted', 'failed', 'cancelled'];
+// Issue #154: 'interview' is a positive terminal outcome (post-submit), not
+// an active stage — the run is over for that row; the summary counts it
+// under submitted (it was submitted, then an interview landed).
+const TERMINAL_STATES: QueueState[] = ['submitted', 'interview', 'failed', 'cancelled'];
 
 const STAGE_FOR_STATE: Record<string, RunStage> = {
   queued: 'opening',

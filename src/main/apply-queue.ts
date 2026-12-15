@@ -6,6 +6,7 @@ export type QueueState =
   | 'filling'
   | 'awaiting-review'
   | 'submitted'
+  | 'interview'
   | 'failed'
   | 'cancelled';
 
@@ -14,6 +15,7 @@ export const QUEUE_STATES: QueueState[] = [
   'filling',
   'awaiting-review',
   'submitted',
+  'interview',
   'failed',
   'cancelled'
 ];
@@ -27,6 +29,10 @@ export const QUEUE_STATES: QueueState[] = [
  * never touches the page (only awaiting-review -> submitted does).
  * `failed -> queued` is the retry path (user hits Retry on a failed item);
  * `submitted` and `cancelled` are terminal.
+ * Issue #154: `submitted -> interview` — the IMAP interview scan flips a
+ * submitted row when a high-confidence interview email matches the job's
+ * domain. Only `submitted` can become `interview` (no overreach into
+ * queued/filling rows) and `interview` is terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   queued: ['filling', 'failed'],
@@ -35,7 +41,8 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
   // at its safe points and never reaches the form submit afterwards.
   filling: ['awaiting-review', 'failed', 'cancelled'],
   'awaiting-review': ['submitted', 'failed', 'cancelled'],
-  submitted: [],
+  submitted: ['interview'],
+  interview: [],
   failed: ['queued'],
   cancelled: []
 };
@@ -69,6 +76,11 @@ export interface ApplicationRow {
    * can be re-included at any time. The agent skips excluded rows.
    */
   excluded: number;
+  /**
+   * Issue #154: when state = 'interview', a short preview of the matched
+   * email (subject + snippet) shown in the queue badge's expandable list.
+   */
+  interview_preview: string;
   created_at: string;
   updated_at: string;
 }
@@ -131,9 +143,10 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
+        interview_preview TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -142,6 +155,48 @@ export class ApplyStore {
         value TEXT NOT NULL
       );
     `);
+    this.ensureInterviewMigration();
+  }
+
+  /**
+   * Issue #154: dbs created before the 'interview' state carry a CHECK
+   * constraint that rejects it, and pre-interview dbs have no
+   * interview_preview column. SQLite can't ALTER a CHECK, so rebuild the
+   * table when the constraint is stale; ADD COLUMN for the preview. No-ops
+   * for fresh dbs.
+   */
+  private ensureInterviewMigration(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (ddl && !ddl.sql.includes('interview')) {
+      this.db.run(`
+        CREATE TABLE applications_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          job_id TEXT NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          company TEXT NOT NULL,
+          url TEXT NOT NULL,
+          source TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'queued'
+            CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
+          error TEXT NOT NULL DEFAULT '',
+          excluded INTEGER NOT NULL DEFAULT 0,
+          interview_preview TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO applications_new (id, job_id, title, company, url, source, state, error, excluded, created_at, updated_at)
+          SELECT id, job_id, title, company, url, source, state, error, excluded, created_at, updated_at FROM applications;
+        DROP TABLE applications;
+        ALTER TABLE applications_new RENAME TO applications;
+      `);
+    }
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length > 0 && !cols.some((c) => c.name === 'interview_preview')) {
+      this.db.run("ALTER TABLE applications ADD COLUMN interview_preview TEXT NOT NULL DEFAULT ''");
+    }
+    this.flush();
   }
 
   /**
@@ -356,6 +411,25 @@ export class ApplyStore {
     }
     if (stale.length > 0) this.flush();
     return stale;
+  }
+
+  /**
+   * Issue #154: flip a submitted row to 'interview' with a preview of the
+   * matched email. Enforces the transition (only submitted → interview) so
+   * the scan can never overreach into queued/filling rows.
+   * Returns the updated row, or null when the row is unknown or not in a
+   * state that may become 'interview'.
+   */
+  markInterviewed(jobId: string, preview: string): ApplicationRow | null {
+    const row = this.getByJobId(jobId);
+    if (!row) return null;
+    if (!canTransition(row.state as QueueState, 'interview')) return null;
+    this.db.run(
+      "UPDATE applications SET state = 'interview', interview_preview = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [preview, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
   }
 
   setMeta(key: string, value: string): void {
