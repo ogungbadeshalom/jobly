@@ -259,7 +259,16 @@ function getProfileData(): ProfileData | null {
     phone: phone || undefined,
     // slice #3 stores the original upload next to the db so the agent can
     // attach it to file inputs
-    resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined
+    resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined,
+    // Issue #185: optional cover letter — a PDF/DOCX in userData named
+    // cover-letter.* is picked up automatically when present.
+    coverLetterPath: (() => {
+      for (const ext of ['.pdf', '.docx', '.doc', '.txt']) {
+        const p = path.join(app.getPath('userData'), `cover-letter${ext}`);
+        if (fs.existsSync(p)) return p;
+      }
+      return undefined;
+    })()
   };
 }
 
