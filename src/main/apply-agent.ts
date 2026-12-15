@@ -1639,12 +1639,20 @@ export class ApplyAgent {
 
           this.deps.onActivity?.({ executionId: jobId, type: 'tool_completed', operation: 'attachResume' });
         } else {
+          // Issue #186: a provided resume that never attached is a REAL
+          // failure — the form has (or had) a required resume field and the
+          // application would go out without it. Fail the job loudly instead
+          // of continuing silently to review.
+          const reason = 'Resume could not be attached to this form — attach it manually and retry';
           this.deps.onActivity?.({
             executionId: jobId,
             type: 'tool_failed',
             operation: 'attachResume',
-            detail: 'no file input accepted the resume'
+            detail: reason
           });
+          applyStore.setState(jobId, 'failed', 'Resume not attached — no file input accepted it. Retry, or attach it manually in the review browser.');
+          this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+          return;
         }
       }
 
