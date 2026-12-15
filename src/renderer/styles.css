@@ -552,6 +552,12 @@ body {
 .apply-state.state-filling { color: var(--warning); }
 .apply-state.state-awaiting-review { color: var(--accent); }
 .apply-state.state-submitted { color: var(--success); }
+/* Issue #154: interview badge — indigo, distinct from submitted's green. */
+.apply-state.state-interview { color: #818cf8; }
+.apply-interview-preview {
+  font-size: 12px; color: var(--muted); word-break: break-word;
+  border-left: 2px solid #818cf8; padding-left: 8px; margin-top: 2px;
+}
 .apply-state.state-failed { color: var(--danger); }
 .apply-retry {
   align-self: flex-start; margin-top: 6px; background: transparent;
@@ -834,6 +840,7 @@ body {
 .analytics-row-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .analytics-row-fill.state-failed { background: var(--danger); }
 .analytics-row-fill.state-submitted { background: var(--success); }
+.analytics-row-fill.state-interview { background: #818cf8; }
 .analytics-row-fill.state-awaiting-review { background: var(--warning); }
 .analytics-row-num { width: 28px; text-align: right; font-size: 12px; font-family: var(--font-mono); }
 .analytics-activity { display: flex; align-items: flex-end; gap: 4px; height: 64px; }
@@ -855,6 +862,7 @@ body {
   background: var(--surface); border: 1px solid var(--border); color: var(--muted);
 }
 .analytics-session-state.state-submitted { color: var(--success); border-color: var(--success); }
+.analytics-session-state.state-interview { color: #818cf8; border-color: #818cf8; }
 .analytics-session-state.state-failed { color: var(--danger); border-color: var(--danger); }
 .analytics-session-state.state-awaiting-review { color: var(--warning); border-color: var(--warning); }
 .analytics-session-state.state-queued { color: var(--accent); border-color: var(--accent); }

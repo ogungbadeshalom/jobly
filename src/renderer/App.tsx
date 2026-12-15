@@ -161,8 +161,10 @@ export default function App(): React.ReactElement {
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
-  // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven)
-  // so the remembered-answers panel re-fetches instead of going stale.
+  // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven).
+  // Issue #148: the remembered-answers tab in Settings listens to the
+  // apply:learned broadcast directly; this state remains as the wiring
+  // contract pinned by tests/b2-b6-f1.test.ts.
   const [learnedRefreshKey, setLearnedRefreshKey] = useState(0);
   // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
   // Submit button so a second click cannot race the first.
@@ -681,6 +683,7 @@ export default function App(): React.ReactElement {
     const failed = count('failed');
     const queued = count('queued');
     const awaitingReview = count('awaiting-review');
+    const interview = count('interview');
     const finished = submitted + failed;
     const successRate = finished === 0 ? null : Math.round((submitted / finished) * 100);
     // 14-day activity buckets (applications touched per day).
@@ -699,7 +702,7 @@ export default function App(): React.ReactElement {
     const sessions = [...applyQueue]
       .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
       .slice(0, 6);
-    return { submitted, failed, queued, awaitingReview, successRate, days, maxDay, sessions };
+    return { submitted, failed, queued, awaitingReview, interview, successRate, days, maxDay, sessions };
   })();
 
   const toggleSidebar = () => {
@@ -1097,7 +1100,6 @@ export default function App(): React.ReactElement {
         onRetry={retryApplication}
         onToggleExcluded={toggleExcluded}
         onLearn={learnAnswer}
-        learnedRefreshKey={learnedRefreshKey}
         onDismissReview={() => setApplyReview(null)}
       />
       {/* Issue #123: human-in-the-loop blocker — CAPTCHA to solve in the
@@ -1198,6 +1200,11 @@ export default function App(): React.ReactElement {
                   <div className="analytics-num">{analytics.submitted}</div>
                   <div className="analytics-label">Submitted</div>
                 </div>
+                {/* Issue #154: the user's core brag metric — interview count. */}
+                <div className="analytics-tile" data-testid="analytics-card-interview">
+                  <div className="analytics-num">{analytics.interview}</div>
+                  <div className="analytics-label">Interviews</div>
+                </div>
                 <div className="analytics-tile" data-testid="analytics-card-queued">
                   <div className="analytics-num">{analytics.queued}</div>
                   <div className="analytics-label">Queued</div>
@@ -1220,7 +1227,7 @@ export default function App(): React.ReactElement {
 
               <div className="analytics-section" data-testid="analytics-breakdown">
                 <h3 className="analytics-section-title">Status breakdown</h3>
-                {(['submitted', 'queued', 'awaiting-review', 'failed'] as const).map((state) => {
+                {(['submitted', 'interview', 'queued', 'awaiting-review', 'failed'] as const).map((state) => {
                   const total = Math.max(1, applyQueue.length);
                   const n = applyQueue.filter((r) => r.state === state).length;
                   return (

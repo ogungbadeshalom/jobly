@@ -38,6 +38,8 @@ const baseApi: Api = {
   retryApplication: () => Promise.resolve({ ok: true }),
   learnAnswer: () => Promise.resolve({ ok: true }),
   listLearnedAnswers: () => Promise.resolve([]),
+  // Issue #154: interview scan
+  interviewScan: () => Promise.resolve({ ok: true, classified: [], reviewList: [], flipped: [] }),
   deleteLearnedAnswer: () => Promise.resolve({ ok: true }),
   onLearnedSaved: () => () => {},
   getSettings: () =>

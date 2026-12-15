@@ -14,6 +14,7 @@ import { EmailCredentialStore } from './email-credentials';
 import { EmailStore } from './email-store';
 import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
+import { scanInboxForInterviews } from './interview-scan';
 import { streamChat } from './llm';
 import { ApplyAgent } from './apply-agent';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
@@ -848,6 +849,27 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('email:poll-now', async () => emailWatcher!.pollNow());
+
+  // Issue #154: interview scan — read-only INBOX sweep against the apply
+  // queue. Uses the settings_email config (same gate applications require),
+  // so there is zero new setup. Flips submitted rows to 'interview' only on
+  // a high-confidence signal + sender-domain match; borderline emails are
+  // returned for review, never auto-claimed.
+  ipcMain.handle('interview:scan', async () => {
+    const cfg = settings!.getEmailConfig();
+    if (!cfg) return { ok: false, error: 'email access not configured' };
+    const result = await scanInboxForInterviews({
+      config: { host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password },
+      store: applyStore!,
+      fetch: (config, limit) => fetchRecentMessages(config, limit)
+    });
+    if (result.flipped.length > 0) {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+    }
+    return { ok: !result.error, ...result };
+  });
 
   ipcMain.handle('settings:setOnboardingStatus', (_e, status: string) => {
     if (status !== 'completed' && status !== 'skipped') {

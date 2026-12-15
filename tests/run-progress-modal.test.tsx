@@ -26,6 +26,7 @@ function row(over: Partial<ApplicationRow>): ApplicationRow {
     state: 'queued',
     error: '',
     excluded: 0,
+    interview_preview: '',
     created_at: '',
     updated_at: '',
     ...over

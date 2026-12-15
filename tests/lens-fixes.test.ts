@@ -135,8 +135,8 @@ describe('lens fix e: failed/cancelled rows carry a visible error', () => {
     // run progress modal, which renders row.error per item. The store-level
     // contract this test checked (failed rows carry the error text) still holds.
     return import('../src/main/apply-run').then(({ deriveRunView }) => {
-      const rows = [
-        { id: 1, job_id: 'j1', title: 'Eng', company: 'Acme', url: 'https://x/1', source: 'greenhouse', state: 'failed', error: 'page crashed', excluded: 0, created_at: '', updated_at: '' }
+      const rows: import('../src/main/apply-queue').ApplicationRow[] = [
+        { id: 1, job_id: 'j1', title: 'Eng', company: 'Acme', url: 'https://x/1', source: 'greenhouse', state: 'failed', error: 'page crashed', excluded: 0, interview_preview: '', created_at: '', updated_at: '' }
       ];
       const v = deriveRunView(rows);
       expect(v.items[0].error).toBe('page crashed');
