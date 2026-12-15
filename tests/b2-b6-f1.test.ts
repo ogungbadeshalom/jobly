@@ -66,15 +66,16 @@ describe('B6 — resume UI lives in Settings, not the chat sidebar', () => {
   });
 });
 
-describe('F1 — chat status line when the JobPond fetch fails and mock fallback activates', () => {
-  it('the search pipeline narrates the fallback into chat:status', () => {
-    expect(mainSrc).toContain('⚠️ Job feed unreachable — showing sample data');
-    // it must be emitted through the onStatus channel (which the chat:send
-    // handler wires to chat:status) — i.e. inside the `pipeline` callback.
-    // Window widened from 2200 → 3200 by #169's timeout narration block
-    // (same pipeline, more lines between the two anchors).
+describe('F1 — search failure narration (REVOKED mock fallback, user directive v0.3.8)', () => {
+  it('the search pipeline surfaces feed failure via onStatus — NO mock jobs injected', () => {
+    // User directive (v0.3.8): the F1 mock fallback is GONE. A failed fetch
+    // must surface an error (never silently replace with loopback fixture
+    // jobs the agent would then target). The narration is the unreachable
+    // line inside the `pipeline` callback.
+    expect(mainSrc).not.toContain('buildMockJobs');
+    expect(mainSrc).toContain('Job feed unreachable');
     expect(mainSrc).toMatch(
-      /const pipeline = async[\s\S]{0,3200}Job feed unreachable/
+      /const pipeline = async[\s\S]{0,4200}Job feed unreachable/
     );
   });
 });

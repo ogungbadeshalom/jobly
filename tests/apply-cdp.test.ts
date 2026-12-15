@@ -55,6 +55,15 @@ describe('B1 — apply agent attaches to a real browser over CDP', () => {
     expect(args.some((a) => a.includes('window-size') || a.includes('viewport'))).toBe(false);
   });
 
+  it('issue (user directive v0.3.8): spawned Chrome opens DIRECTLY to the apply-profile window', () => {
+    // --profile-directory pins the snapshot's own Default profile inside the
+    // dedicated --user-data-dir, so the spawned process never activates or
+    // restores the user's default-profile window (their Chrome runs under a
+    // different user-data-dir — no process-singleton handoff).
+    const args = buildCdpLaunchArgs(9223, 'C:\\ud');
+    expect(args).toContain('--profile-directory=Default');
+  });
+
   it('issue #150: visible-mode launch adds --start-maximized and no background flags', () => {
     const args = buildCdpLaunchArgs(9223, 'C:\\ud', { showBrowser: true });
     expect(args).toContain('--start-maximized');

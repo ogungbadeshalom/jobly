@@ -150,24 +150,14 @@ async function searchJobPond(params: {
           )
         : await searchJobs(base, params);
   } catch (err) {
-    // F1: the real feed is unreachable — fall back to the built-in sample
-    // jobs instead of an empty modal, and TELL the user via chat:status so
-    // sample data is never mistaken for live listings (PR #38 pattern).
+    // F1 → REVOKED by user directive (2026-12-15, v0.3.8): the real feed
+    // being unreachable must NOT feed mock ATS URLs (127.0.0.1 loopback
+    // fixtures) into the apply flow — the Chrome apply agent must only ever
+    // target REAL job-posting links. Return an empty result; the caller
+    // narrates the failure (the #160 timeout path covers this).
     const reason = String((err as Error).message ?? err);
-    console.error(`[jobpond] search failed (${reason}) — falling back to sample jobs`);
-    const { buildMockJobs } = await import('./mock-jobpond');
-    // Sample-job URLs stay on the loopback (never pointed at the production
-    // VPS — sample ATS pages must not look like real endpoints).
-    jobs = buildMockJobs(8787).map((j) => ({
-      id: j.id,
-      title: j.title,
-      company: j.company,
-      location: j.location,
-      url: j.url,
-      source: j.source,
-      description: j.description
-    }));
-    return { jobs, fallback: true };
+    console.error(`[jobpond] search failed (${reason}) — no mock fallback (user directive)`);
+    return { jobs: [], fallback: false, error: `Job service unreachable (${reason})` };
   }
   if (!parsedResume) {
     return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
@@ -525,8 +515,12 @@ function registerIpc(): void {
         });
         // Issue #169/#160: a timeout must be distinguished from "no jobs
         // found" — the spinner resets with a retryable message, not silence.
+        // User directive: no mock fallback either — the failure is surfaced,
+        // never silently replaced by fixture jobs with loopback URLs.
         if (/timed out|took too long/i.test(searchErr)) {
           onStatus("Couldn't reach the job service (it took too long) — try again in a moment.");
+        } else if (/unreachable/i.test(searchErr)) {
+          onStatus(`Job feed unreachable — no jobs fetched. Fix your connection and try again.`);
         }
         if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
         return r as { error: string };
