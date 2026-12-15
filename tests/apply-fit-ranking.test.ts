@@ -3,7 +3,10 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { cleanup, render } from '@testing-library/react';
+import React from 'react';
 import { ApplyStore } from '../src/main/apply-queue';
+import { ApplyPanel } from '../src/renderer/ApplyPanel';
 import { rankJobs } from '../src/jobpond/fit-score.js';
 
 /**
@@ -109,10 +112,7 @@ describe('fit% chip on queue rows (#155 UI)', () => {
     error: ''
   };
 
-  it('scored rows render a fit% chip; unscored rows show none', async () => {
-    const { cleanup, render } = await import('@testing-library/react');
-    const React = (await import('react')).default;
-    const { ApplyPanel } = await import('../src/renderer/ApplyPanel');
+  it('scored rows render a fit% chip; unscored rows show none', () => {
     const scored = render(
       React.createElement(ApplyPanel, {
         queue: [{ ...baseRow, fitScore: 87 }],

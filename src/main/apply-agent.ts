@@ -137,6 +137,14 @@ export function buildCdpLaunchArgs(
   const args = [
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${userDataDir}`,
+    // Issue (user directive, v0.3.8): the spawned Chrome must open DIRECTLY
+    // to the designated apply-profile window — never activate/restore the
+    // user's default-profile window as a side effect. Pinning
+    // --profile-directory to the snapshot's own Default profile inside our
+    // dedicated --user-data-dir guarantees a separate browser process from
+    // the user's running Chrome (their session uses a different
+    // user-data-dir, so no process-singleton handoff happens).
+    '--profile-directory=Default',
     '--no-first-run',
     '--no-default-browser-check'
   ];
@@ -1224,6 +1232,25 @@ export class ApplyAgent {
         const raw = String((err as Error).message ?? err);
         console.error(`[apply-agent] job ${jobId}: ${raw}`);
         applyStore.setState(jobId, 'failed', friendlyFailure(raw));
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+
+      // User directive (2026-12-15): LinkedIn is excluded from apply runs —
+      // login-wall blocks the agent; skip those jobs with a clear reason.
+      // Loopback/mock ATS targets are equally rejected: the agent must only
+      // ever drive REAL job-posting links.
+      if (/linkedin\.com/i.test(row.url)) {
+        const reason = 'LinkedIn excluded from apply runs (login-wall) — apply on the company site instead';
+        console.error(`[apply-agent] job ${jobId}: ${reason}`);
+        applyStore.setState(jobId, 'failed', reason);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+      if (/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(row.url)) {
+        const reason = 'mock/loopback ATS target rejected — the apply agent only drives real job postings';
+        console.error(`[apply-agent] job ${jobId}: ${reason}`);
+        applyStore.setState(jobId, 'failed', reason);
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }

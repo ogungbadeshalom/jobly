@@ -189,10 +189,7 @@ export class ApplyStore {
           CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
-<<<<<<< HEAD
         interview_preview TEXT NOT NULL DEFAULT '',
-=======
->>>>>>> 84ca2a7 (feat(apply): deterministic ATS fill layer + Workday selector map (#158))
         fit_score INTEGER,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
