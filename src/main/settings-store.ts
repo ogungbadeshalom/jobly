@@ -1,4 +1,5 @@
 import initSqlJs, { Database } from 'sql.js';
+import { containsMaskedPhone } from './privacy-guard';
 import { normalizeQuestion } from './learned-answers';
 
 /**
@@ -164,6 +165,14 @@ export class SettingsStore {
     // pre-#128 build. The safeStorage-encrypted copy is already in
     // EmailCredentialStore, so the plaintext row is dropped, not re-encrypted.
     this.db.run('UPDATE settings_email SET password = ? WHERE password <> ? AND password IS NOT NULL', ['', '']);
+    // Issue #169/#159 (CRITICAL) migration: a pre-fix build could store a
+    // MASKED phone ('+155****4567') into settings_profile.phone — every
+    // application then carried a dead number. The mask is unrecoverable
+    // (middle digits gone), so the value is cleared for re-entry.
+    const stored = this.getProfile();
+    if (containsMaskedPhone(stored.phone ?? '')) {
+      this.db.run('UPDATE settings_profile SET phone = ? WHERE id = 1', ['']);
+    }
   }
 
   private flush(): void {
@@ -207,10 +216,16 @@ export class SettingsStore {
     return row ?? { name: '', email: '', phone: '', location: '' };
   }
 
-  /** Merge-set: only the provided fields change; others keep their value. */
+  /** Merge-set: only the provided fields change; others keep their value.
+   * Issue #169/#159: a MASKED phone value is never written — the display
+   * mask must be presentation-only. A masked incoming value is dropped
+   * (the previous stored value survives). */
   setProfile(fields: ProfileFields): ProfileFields {
     const current = this.getProfile();
     const next = { ...current, ...fields };
+    if (containsMaskedPhone(next.phone ?? '')) {
+      next.phone = current.phone && !containsMaskedPhone(current.phone) ? current.phone : '';
+    }
     this.db.run(
       `UPDATE settings_profile SET name = ?, email = ?, phone = ?, location = ? WHERE id = 1`,
       [next.name ?? '', next.email ?? '', next.phone ?? '', next.location ?? '']

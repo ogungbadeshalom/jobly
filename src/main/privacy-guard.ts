@@ -63,3 +63,30 @@ export function scrubPrivacyViolations(text: string): string {
   }
   return out;
 }
+
+/**
+ * Issue #169 / #159 — phone-corruption detection (CRITICAL bug batch).
+ *
+ * The v0.3.7 packaged binary stored a MASKED phone ('+155****4567') into
+ * settings_profile.phone — every application then carried a dead number.
+ * A display-only mask must never be written back to the store: these helpers
+ * detect masked phone shapes so the store can refuse/repair them, and the
+ * startup migration scrubs any masked value that already shipped.
+ *
+ * Mask shape: phone-looking string whose middle digits were replaced with
+ * literal asterisks (e.g. '+155****4567', '555-***-4567').
+ */
+const MASKED_PHONE_PATTERN = /\+?\d[\d\s().-]{0,20}\*{2,}[\d\s().-]{0,8}\d{2,4}\b/;
+
+export function containsMaskedPhone(value: string): boolean {
+  return typeof value === 'string' && MASKED_PHONE_PATTERN.test(value);
+}
+
+/**
+ * Repair a stored phone: a masked value is UNRECOVERABLE (the middle digits
+ * are gone) → return '' so the user re-enters it. A clean value passes
+ * through unchanged.
+ */
+export function repairMaskedPhone(value: string): string {
+  return containsMaskedPhone(value) ? '' : value;
+}

@@ -70,9 +70,11 @@ describe('F1 — chat status line when the JobPond fetch fails and mock fallback
   it('the search pipeline narrates the fallback into chat:status', () => {
     expect(mainSrc).toContain('⚠️ Job feed unreachable — showing sample data');
     // it must be emitted through the onStatus channel (which the chat:send
-    // handler wires to chat:status) — i.e. inside the `pipeline` callback
+    // handler wires to chat:status) — i.e. inside the `pipeline` callback.
+    // Window widened from 2200 → 3200 by #169's timeout narration block
+    // (same pipeline, more lines between the two anchors).
     expect(mainSrc).toMatch(
-      /const pipeline = async[\s\S]{0,2200}Job feed unreachable/
+      /const pipeline = async[\s\S]{0,3200}Job feed unreachable/
     );
   });
 });

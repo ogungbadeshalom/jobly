@@ -117,8 +117,18 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
 }
 
 /**
+ * Issue #169/#160: every JobPond request carries a deadline. Without it a
+ * fetch that never settles kept the search spinner alive indefinitely
+ * ("Searching job feeds…" forever). 25s matches the semantic-search ceiling.
+ * The error is distinct from "no jobs found" so the UI can tell the user the
+ * service took too long (retryable) vs an empty result.
+ */
+export const JOBPOND_FETCH_TIMEOUT_MS = 25_000;
+
+/**
  * Shared GET for /pool/search and /pool/fresh. Throws on invalid baseUrl,
- * network failure, non-OK HTTP status, non-JSON body, or a malformed payload.
+ * network failure, deadline exceeded, non-OK HTTP status, non-JSON body, or a
+ * malformed payload.
  * @param {string} baseUrl
  * @param {'/pool/search' | '/pool/fresh'} path
  * @param {URLSearchParams} query
@@ -132,9 +142,18 @@ async function jobPondRequest(baseUrl, path, query, fetchImpl) {
 
   let res;
   try {
-    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}${path}?${query.toString()}`);
+    res = await fetchImpl(
+      `${baseUrl.replace(/\/+$/, '')}${path}?${query.toString()}`,
+      { signal: AbortSignal.timeout(JOBPOND_FETCH_TIMEOUT_MS) }
+    );
   } catch (err) {
-    throw new Error(`JobPond request failed: ${err && err.message ? err.message : err}`);
+    const msg = err && err.message ? err.message : String(err);
+    if (/aborted|timeout|timed out/i.test(msg)) {
+      throw new Error(
+        `JobPond request timed out — the job service took too long to answer (retryable)`
+      );
+    }
+    throw new Error(`JobPond request failed: ${msg}`);
   }
 
   if (!res.ok) {
