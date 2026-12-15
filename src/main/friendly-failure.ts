@@ -28,6 +28,12 @@ const RULES: Rule[] = [
   {
     test: /no form found|did not load a form|didn't load a form/i,
     friendly: "This application page didn't load a form — try again or skip."
+  },
+  // Issue #153: a named Chrome profile held by another browser window is a
+  // user-actionable state — surface it verbatim (no silent profile swap).
+  {
+    test: /profile ".*" is in use/i,
+    friendly: 'That Chrome profile is in use — close the other window or pick another profile.'
   }
 ];
 

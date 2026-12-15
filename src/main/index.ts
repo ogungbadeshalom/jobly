@@ -15,8 +15,10 @@ import { EmailStore } from './email-store';
 import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
 import { streamChat } from './llm';
-import { ApplyAgent } from './apply-agent';
+import { ApplyAgent, ProfileInUseError } from './apply-agent';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
+import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
+import { readSession } from './profile-session';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
@@ -52,6 +54,19 @@ let lastSearchKeywords: string[] | null = null;
 let updateService: UpdateService | null = null;
 let updateState: UpdateState = { status: 'idle' };
 let emailWatcher: EmailWatcher | null = null;
+/** Issue #153: named Chrome profile registry + the profile the last apply
+ * run used (session.json readout for Settings). */
+let profileRegistry: ProfileRegistry | null = null;
+let lastRunProfile: string | null = null;
+/** Issue #153: chrome-profile root (session.json home) — set at agent init. */
+let chromeProfileRoot: string | null = null;
+
+/** Issue #153: safe session.json read for the Settings last-used readout. */
+function readSessionSafe(): { profileId: string; at: string } | null {
+  if (!chromeProfileRoot) return null;
+  const s = readSession(chromeProfileRoot);
+  return s ? { profileId: s.profileId, at: s.at } : null;
+}
 
 /**
  * Round 3: real-time agent activity. The tracker owns dedupe/pairing/
@@ -248,10 +263,21 @@ async function initStore(): Promise<void> {
    * State changes broadcast the queue (the modal's data source); no
    * chat:status narration for apply state changes. */
 
+  // Issue #153: named-profile registry lives beside the agent's chrome-profile
+  // root; snapshot source is the user's real Chrome profile (READ-only).
+  chromeProfileRoot = path.join(userData, 'chrome-profile');
+  profileRegistry = new ProfileRegistry(
+    chromeProfileRoot,
+    path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data')
+  );
+
   agent = new ApplyAgent({
     applyStore,
     // v2: persistent real-Chrome profile — site logins/cookies survive restarts.
-    profileDir: path.join(userData, 'chrome-profile'),
+    profileDir: chromeProfileRoot,
+    // Issue #153: named-profile launch path (registry + per-run profile id).
+    profileRegistry,
+    joblyProfile: () => lastRunProfile ?? DEFAULT_PROFILE_ID,
     // Issue #150: per-run read — toggling "Show apply browser window while
     // applying" takes effect on the NEXT launch without a restart. Default
     // ON (visible) when the preference was never set.
@@ -591,7 +617,7 @@ function registerIpc(): void {
   });
 
   // ── Slice #5: apply-er ────────────────────────────────────────────────
-  ipcMain.handle('apply:start', async () => {
+  ipcMain.handle('apply:start', async (_e, opts?: { profileId?: string }) => {
     // v2 user decision: applications are BLOCKED until required profile info
     // (name+email) and email access exist. Skipped-onboarding users can chat
     // freely but cannot apply — and the agent never guesses missing answers.
@@ -604,6 +630,15 @@ function registerIpc(): void {
     if (blocked.length > 0) {
       return { ok: false, blocked, error: 'fill in the required details first' };
     }
+    // Issue #153: the run's named Chrome profile (default = legacy behavior).
+    // 'default' never reaches launchForProfile; invalid ids fall back too.
+    const requested = opts?.profileId;
+    lastRunProfile =
+      typeof requested === 'string' &&
+      requested !== DEFAULT_PROFILE_ID &&
+      profileRegistry?.getProfile(requested)
+        ? requested
+        : DEFAULT_PROFILE_ID;
     // Move slice #4 approvals into the apply queue (one job at a time).
     for (const a of approvals!.list()) {
       applyStore!.enqueue({
@@ -616,7 +651,29 @@ function registerIpc(): void {
     }
     const next = applyStore!.queued()[0];
     if (next) void agent!.processJob(next.job_id).catch(() => {});
-    return { ok: true, started: !!next };
+    return { ok: true, started: !!next, profileId: lastRunProfile };
+  });
+
+  // ── Issue #153: named Chrome profile registry CRUD + last-used readout ──
+  ipcMain.handle('profiles:list', () => profileRegistry?.listProfiles() ?? []);
+  ipcMain.handle('profiles:create', (_e, name: string, seedFromUserProfile: boolean) => {
+    try {
+      return { ok: true, profile: profileRegistry!.createProfile(name, { seedFromUserProfile }) };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+  ipcMain.handle('profiles:delete', (_e, id: string) => {
+    try {
+      return { ok: profileRegistry!.deleteProfile(id) };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+  ipcMain.handle('profiles:last-used', () => {
+    // Session.json is written by the agent launch path; lastRunProfile covers
+    // the in-session case. Prefer whichever is fresher (session wins if fresh).
+    return { profileId: lastRunProfile, session: readSessionSafe() };
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());

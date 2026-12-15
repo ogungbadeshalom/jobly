@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useDialogA11y } from './dialog-a11y';
+import { ProfilePicker } from './ProfilePicker';
 
 export interface ApplicationRowView {
   job_id: string;
@@ -42,6 +43,10 @@ interface Props {
    * Also carries cancel errors (lens fix): a failed "don't apply" must be visible, not swallowed. */
   submitError?: string | null;
   onStart: () => void;
+  /** Issue #153: the selected named Chrome profile id ('default' = legacy).
+   * Unset → the picker renders nothing (tests/old callers unaffected). */
+  profileId?: string;
+  onProfileChange?: (id: string) => void;
   /** Submit the reviewed application. The second arg carries the answers the
    * user typed for this review's unmapped questions — they are filled into
    * the live form before clicking submit (issue #32, features-6). */
@@ -82,6 +87,8 @@ export function ApplyPanel({
   submitting,
   submitError,
   onStart,
+  profileId,
+  onProfileChange,
   onSubmit,
   onCancel,
   onRetry,
@@ -183,6 +190,10 @@ export function ApplyPanel({
           </span>
         </h3>
         <div className="apply-head-actions">
+          {/* Issue #153: named browser profile picker — only when wired. */}
+          {onProfileChange && (
+            <ProfilePicker value={profileId ?? 'default'} onChange={onProfileChange} />
+          )}
           {onCollapse && (
             <button
               className="apply-collapse"

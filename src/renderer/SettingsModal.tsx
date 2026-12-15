@@ -65,11 +65,19 @@ export default function SettingsModal(props: {
   const [newQuestion, setNewQuestion] = useState('');
   const [newAnswer, setNewAnswer] = useState('');
   const [emailDraft, setEmailDraft] = useState({ host: '', port: '993', user: '', password: '' });
+  // IMAP test-connection result: kept visible (not auto-cleared) so users can
+  // read the actual error against provider guides (issue #167).
+  const [imapTest, setImapTest] = useState<{ status: 'idle' | 'testing' | 'ok' | 'error'; message: string }>({
+    status: 'idle',
+    message: ''
+  });
   const [licenseKey, setLicenseKey] = useState('');
   const [credits] = useState(0);
   // Issue #156: learned-answers export/import state (Settings → Data).
   const [portabilityMsg, setPortabilityMsg] = useState<string | null>(null);
   const [portabilityBusy, setPortabilityBusy] = useState(false);
+  // Issue #153: which Chrome profile the last apply run used (session.json).
+  const [lastUsedProfile, setLastUsedProfile] = useState<string | null>(null);
   // UI round: app version shown next to the "Settings" title.
   const [appVersion, setAppVersion] = useState('');
 
@@ -86,6 +94,13 @@ export default function SettingsModal(props: {
         .getAppVersion?.()
         .then((v: string) => setAppVersion(v))
         .catch(() => setAppVersion(''));
+      // Issue #153: last apply run's Chrome profile (session.json readout).
+      window.jobly
+        .getLastUsedProfile?.()
+        .then((r: { profileId: string | null; session: { profileId: string } | null }) =>
+          setLastUsedProfile(r?.session?.profileId ?? r?.profileId ?? null)
+        )
+        .catch(() => setLastUsedProfile(null));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -350,19 +365,37 @@ export default function SettingsModal(props: {
                 </button>
                 <button
                   className="primary-btn"
+                  disabled={imapTest.status === 'testing'}
                   onClick={async () => {
-                    flash('Testing connection…');
-                    const res = (await window.jobly.emailTestConnection({
-                      host: emailDraft.host,
-                      port: Number(emailDraft.port),
-                      user: emailDraft.user,
-                      password: emailDraft.password
-                    })) as { ok: boolean; error?: string };
-                    flash(res.ok ? 'Connection OK' : `Connection failed: ${res.error ?? 'unknown error'}`);
+                    setImapTest({ status: 'testing', message: 'Testing connection…' });
+                    try {
+                      const res = (await window.jobly.emailTestConnection({
+                        host: emailDraft.host,
+                        port: Number(emailDraft.port),
+                        user: emailDraft.user,
+                        password: emailDraft.password
+                      })) as { ok: boolean; error?: string };
+                      setImapTest(
+                        res.ok
+                          ? { status: 'ok', message: 'Connection OK' }
+                          : { status: 'error', message: `Connection failed: ${res.error ?? 'unknown error'}` }
+                      );
+                    } catch (err) {
+                      setImapTest({ status: 'error', message: `Connection failed: ${String((err as Error).message ?? err)}` });
+                    }
                   }}
                 >
-                  Test connection
+                  {imapTest.status === 'testing' ? 'Testing…' : 'Test connection'}
                 </button>
+                {imapTest.status !== 'idle' && (
+                  <p
+                    className={imapTest.status === 'error' ? 'warning-line' : 'success-line'}
+                    role="status"
+                    data-testid="imap-test-result"
+                  >
+                    {imapTest.message}
+                  </p>
+                )}
                 {settings.emailConfigured && (
                   <button className="danger-btn" onClick={clearEmail}>
                     Remove email access
@@ -436,6 +469,9 @@ export default function SettingsModal(props: {
                 </p>
                 <p className="hint">
                   Detected: {String(settings.prefs.chromeProfile ?? 'not set yet')}
+                </p>
+                <p className="hint" data-testid="last-used-profile">
+                  Last apply run used profile: {lastUsedProfile ?? 'default'}
                 </p>
                 <h3>Data</h3>
                 {/* Issue #156: learned-answers portability — corrections survive
