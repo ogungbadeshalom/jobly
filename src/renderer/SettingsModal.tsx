@@ -67,6 +67,9 @@ export default function SettingsModal(props: {
   const [emailDraft, setEmailDraft] = useState({ host: '', port: '993', user: '', password: '' });
   const [licenseKey, setLicenseKey] = useState('');
   const [credits] = useState(0);
+  // Issue #156: learned-answers export/import state (Settings → Data).
+  const [portabilityMsg, setPortabilityMsg] = useState<string | null>(null);
+  const [portabilityBusy, setPortabilityBusy] = useState(false);
   // UI round: app version shown next to the "Settings" title.
   const [appVersion, setAppVersion] = useState('');
 
@@ -136,6 +139,40 @@ export default function SettingsModal(props: {
     await window.jobly.resetSettings();
     flash('All settings data reset');
     await reload();
+  };
+
+  const exportLearned = async () => {
+    setPortabilityBusy(true);
+    setPortabilityMsg(null);
+    try {
+      const res = (await window.jobly.exportLearnedAnswers()) as {
+        ok: boolean; canceled?: boolean; count?: number; error?: string;
+      };
+      if (res.canceled) return;
+      setPortabilityMsg(
+        res.ok ? `Exported ${res.count ?? 0} learned answers` : res.error || 'Export failed'
+      );
+    } finally {
+      setPortabilityBusy(false);
+    }
+  };
+
+  const importLearned = async () => {
+    setPortabilityBusy(true);
+    setPortabilityMsg(null);
+    try {
+      const res = (await window.jobly.importLearnedAnswers()) as {
+        ok: boolean; canceled?: boolean; imported?: number; error?: string;
+      };
+      if (res.canceled) return;
+      setPortabilityMsg(
+        res.ok
+          ? `Imported ${res.imported ?? 0} learned answers`
+          : res.error || 'Import failed — file rejected'
+      );
+    } finally {
+      setPortabilityBusy(false);
+    }
   };
 
   const toggleApplyBrowser = async () => {
@@ -401,6 +438,17 @@ export default function SettingsModal(props: {
                   Detected: {String(settings.prefs.chromeProfile ?? 'not set yet')}
                 </p>
                 <h3>Data</h3>
+                {/* Issue #156: learned-answers portability — corrections survive
+                    reinstall; a vetted answer bank can seed another profile. */}
+                <div className="learned-portability" data-testid="learned-portability">
+                  <button className="secondary-btn" onClick={exportLearned} disabled={portabilityBusy}>
+                    Export learned answers
+                  </button>
+                  <button className="secondary-btn" onClick={importLearned} disabled={portabilityBusy}>
+                    Import learned answers
+                  </button>
+                  {portabilityMsg && <span className="hint" role="status">{portabilityMsg}</span>}
+                </div>
                 <button className="danger-btn" onClick={resetAll}>
                   Reset all data
                 </button>

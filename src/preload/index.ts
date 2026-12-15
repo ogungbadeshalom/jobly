@@ -47,6 +47,9 @@ const api = {
     ipcRenderer.invoke('apply:learn', question, answer),
   listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),
   deleteLearnedAnswer: (id: number) => ipcRenderer.invoke('apply:learned-delete', id),
+  // Issue #156: learned-answers export/import (portability).
+  exportLearnedAnswers: () => ipcRenderer.invoke('learned:export'),
+  importLearnedAnswers: () => ipcRenderer.invoke('learned:import'),
   // v8 QA D3: fired after every successful learned-answer save/delete so the
   // remembered-answers panel can re-fetch (chat-driven saves leave it stale).
   onLearnedSaved: (cb: () => void) => {
