@@ -51,6 +51,8 @@ const api = {
   // Issue #172: global stop — cancel the current job and all queued jobs.
   cancelAllApplications: () => ipcRenderer.invoke('apply:cancel-all'),
   retryApplication: (jobId: string) => ipcRenderer.invoke('apply:retry', jobId),
+  // Issue #188: remove a failed/cancelled row from the queue entirely.
+  removeApplication: (jobId: string) => ipcRenderer.invoke('apply:remove-row', jobId),
   learnAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('apply:learn', question, answer),
   listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),

@@ -489,6 +489,12 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
+  // Issue #188: remove a failed/cancelled row from the queue entirely.
+  const removeApplication = async (jobId: string) => {
+    await window.jobly.removeApplication(jobId);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   // Issue #172: global stop — cancel the current job AND every queued job.
   // The modal's confirm step has already happened; the main handler does the
   // cancel-all and broadcasts the queue, which drives the "run stopped" end
@@ -1157,6 +1163,7 @@ export default function App(): React.ReactElement {
         submitError={submitError}
         onCancel={cancelApplication}
         onRetry={retryApplication}
+        onRemove={removeApplication}
         onToggleExcluded={toggleExcluded}
         onLearn={learnAnswer}
         onDismissReview={() => setApplyReview(null)}
