@@ -2,7 +2,7 @@
 
 **Status:** proposal for the next development cycle · 2026-12-16
 **Scope:** conversation UX, act-or-ask contract, autonomy settings, panel↔chat unification
-**Benchmark sources:** Jobly code (primary), Actify build artifacts (`Desktop/REA ACTIFY/actify-extracted`, obfuscated — IPC surface readable), best-in-class agent UX patterns (see `docs/research/agent-ux-benchmarks.md`, companion research file)
+**Benchmark sources:** Jobly code (primary), Actify build artifacts (`Desktop/REA ACTIFY/actify-extracted`, obfuscated — IPC surface readable), general agent-UX best practice (OpenAI Operator / ChatGPT tasks, Claude plan mode & permission UX — from knowledge, uncited; treat those patterns as design references, not sourced requirements)
 
 ---
 
@@ -91,9 +91,9 @@ Read from the obfuscated build (preload IPC surface is legible):
 - **Per-job controls exist at the IPC layer** (`skipJob`, `retryJob`, `removeJob`, `stop`) — same shape as Jobly's `apply:toggle-excluded/retry/remove-row/cancel-all`. Feature parity is fine; the gap is that **Actify exposes these from the chat surface too** (chat is the primary shell there). That is this brief's §4.
 - **Run outcomes are first-class records** (`run_outcomes.jsonl` with per-session per-job outcomes + reversal records). Jobly's analytics derives from live queue rows; an appendable outcome log is the better source for "what happened in that run" chat answers.
 
-### 1.5 Comparison: best-in-class agent patterns
+### 1.5 Comparison: best-in-class agent patterns (general best practice)
 
-Detail + citations live in `docs/research/agent-ux-benchmarks.md` (companion file, primary sources). The mechanics that map directly:
+The mechanics below are the widely-adopted patterns across operator-style agents (OpenAI Operator / ChatGPT tasks, Claude plan mode and permission prompts); no per-claim citations — they are design references, not sourced requirements. The ones that map directly onto Jobly:
 
 - **Plan-preview-then-execute** (Claude Code plan mode, Operator's step preview): the agent shows what it will do and waits for approval. Jobly's plan card is exactly this, scoped to job applications.
 - **Takeover moments are explicit handoffs** (Operator pauses for login/password entry; Actify's password/OTP prompt taxonomy): the agent never types credentials itself; it announces "I need you" and waits. Jobly already does this for CAPTCHA/OTP (`pauseForBlocker`) — extend the same treatment to login walls: **pause, don't fail.** Today a login wall at navigation = `failed` with reason (`apply-agent.ts:1297-1307`); the user then must know to Retry. It should become a blocker state: "Acme needs a login — sign in in the Chrome window, then Continue" with the same modal pattern already used for CAPTCHA.
