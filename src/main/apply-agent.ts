@@ -537,10 +537,20 @@ export async function fillOne(
 }
 
 /** Attach a resume to the first empty file input on the page (if any). */
-async function attachResume(page: Page, resumePath: string, coverLetterPath?: string): Promise<boolean> {
+async function attachResume(
+  page: Page,
+  resumePath: string,
+  coverLetterPath?: string
+): Promise<{ attached: boolean; resumeInputPresent: boolean }> {
   const inputs = page.locator('input[type="file"]');
   const n = await inputs.count();
-  let attachedResume = false;
+  let resumeAttached = false;
+  let coverAttached = false;
+  // True when the form actually has a non-cover-letter file input the resume
+  // could have gone to — the caller may only fail with "resume not attached"
+  // when the form asked for a resume at all (a cover-letter-only form never
+  // does).
+  let resumeInputPresent = false;
   for (let i = 0; i < n; i++) {
     const input = inputs.nth(i);
     // Identify the input: label text via the accessible name / id / name
@@ -555,20 +565,28 @@ async function attachResume(page: Page, resumePath: string, coverLetterPath?: st
       .catch(() => ({ id: '', name: '', aria: '', cls: '' }));
     const text = `${attrs.id} ${attrs.name} ${attrs.aria} ${attrs.cls}`;
     const isCover = /cover[\s_-]*ing?[\s_-]*letter|cover[\s_-]*letter/i.test(text);
-    const isResume = /\bresume\b|\bcv\b/i.test(text);
-    try {
-      if (isCover && coverLetterPath) {
-        await input.setInputFiles(coverLetterPath);
-        attachedResume = true; // something attached — caller cares only that it worked
-      } else if (!attachedResume && !isCover) {
-        await input.setInputFiles(resumePath);
-        attachedResume = true;
+    if (isCover) {
+      if (coverLetterPath) {
+        try {
+          await input.setInputFiles(coverLetterPath);
+          coverAttached = true;
+        } catch {
+          // hidden/disabled input — try the next one
+        }
       }
-    } catch {
-      // hidden/disabled input — try the next one
+      continue; // a cover-letter input is never a resume target
+    }
+    resumeInputPresent = true;
+    if (!resumeAttached) {
+      try {
+        await input.setInputFiles(resumePath);
+        resumeAttached = true;
+      } catch {
+        // hidden/disabled input — try the next one
+      }
     }
   }
-  return attachedResume;
+  return { attached: resumeAttached || coverAttached, resumeInputPresent };
 }
 
 /** Click the form's submit button through Playwright. */
@@ -1636,11 +1654,13 @@ export class ApplyAgent {
 
       if (profile.resumePath) {
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachResume' });
-        const attached = await attachResume(page, profile.resumePath, profile.coverLetterPath).catch(() => false);
-        if (attached) {
+        const attach = await attachResume(page, profile.resumePath, profile.coverLetterPath).catch(
+          () => ({ attached: false, resumeInputPresent: false })
+        );
+        if (attach.attached) {
 
           this.deps.onActivity?.({ executionId: jobId, type: 'tool_completed', operation: 'attachResume' });
-        } else {
+        } else if (attach.resumeInputPresent) {
           // Issue #186: a provided resume that never attached is a REAL
           // failure — the form has (or had) a required resume field and the
           // application would go out without it. Fail the job loudly instead
@@ -1655,6 +1675,17 @@ export class ApplyAgent {
           applyStore.setState(jobId, 'failed', 'Resume not attached — no file input accepted it. Retry, or attach it manually in the review browser.');
           this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
           return;
+        } else {
+          // No resume-typed file input exists on the page (e.g. a
+          // cover-letter-only form, issue #185): nothing to attach to, and
+          // #186's loud failure must not fire for a form that never asked
+          // for a resume. Cover-letter fields (if any) are surfaced below.
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_completed',
+            operation: 'attachResume',
+            detail: 'no resume file input on this form — nothing to attach'
+          });
         }
       }
 
