@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-12-16T13:12:00Z",
+  "verdicts": [
+    {
+      "bugId": "BH-1",
+      "verdict": "REAL_BUG",
+      "reasoning": "End-to-end repro failed before fix (row.state === 'failed'), passed after. Pre-#186 test (resume-attach-failure.test.ts 'no resume → run reaches review') and #185's own contract both require cover-only forms to reach review. The fix narrows #186's loud failure to forms that actually present a resume-target input (resumeInputPresent flag); existing #186 tests still pass.",
+      "repro": "tests/cover-only-resume-skip.test.ts"
+    },
+    {
+      "bugId": "BH-2",
+      "verdict": "REAL_BUG",
+      "reasoning": "Repro shows FILLS containing only the email fill before the fix; full_name claim present in recipeMappings (probe) but never resolved to a value. All lower tiers were filtered by recipeClaimed sets. Fix resolves claims through buildValueAllowlist (same value discipline as Tier 0.5/Tier 2 — no new free-text path) and joins the fill set in deterministic-first order. All existing apply suites pass.",
+      "repro": "tests/tier0-recipe-fill.test.ts"
+    },
+    {
+      "bugId": "BH-3",
+      "verdict": "REAL_BUG",
+      "reasoning": "Store contract (removeRow accepts cancelled) diverged from UI surface (Remove only on failed). Repro failed before fix. Fix extends the button condition to cancelled; queued/filling/submitted still show no Remove (asserted in the test). failed-row-remove.test.ts passes unchanged.",
+      "repro": "tests/cancelled-row-remove.test.tsx"
+    },
+    {
+      "bugId": "BH-4",
+      "verdict": "REAL_BUG",
+      "reasoning": "Notification-noise companion to BH-1; no separate repro needed (same code path, same commit).",
+      "repro": "tests/cover-only-resume-skip.test.ts"
+    }
+  ],
+  "dismissed": [
+    {
+      "claim": "unansweredRequiredFields reports an attached resume as unanswered",
+      "reason": "DISPROVED end-to-end: mapForm maps file fields when profile.resumePath exists, so an attached required resume lands in allMapped and is excluded. Probe returned []. Probes deleted."
+    },
+    {
+      "claim": "SettingsModal armed confirm state persists across tab switches (issue #189)",
+      "reason": "Documented, not a misfire risk: armedAction is keyed per action ('email' vs 'reset'), so an armed email button cannot arm or fire the reset button. Persistence across a tab round-trip is cosmetic; cross-tab misfire impossible. Comment-only cleanup is out of scope per brief."
+    },
+    {
+      "claim": "deriveRunView summary ternary `phase === 'complete' ? summary : summary` is dead",
+      "reason": "True (both branches identical) but behavior-neutral; a comment-only refactor is out of scope per the brief's hard rules."
+    },
+    {
+      "claim": "apply-queue.ts duplicate ensureFitScoreColumn (TS2393) — pre-existing",
+      "reason": "Present on main (tsc baseline check in a clean worktree of 3212fbd showed the pre-existing error set; repo has no typecheck script and the electron-vite build passes). tsc is not a repo gate; flagging in report, not fixing (no runtime effect — second declaration wins at runtime in esbuild output; both bodies identical)."
+    },
+    {
+      "claim": "EmailWatcher PollState backoff never wired (prior review L1)",
+      "reason": "Confirmed still true but pre-existing, outside v0.3.9's changed areas, and wiring it changes polling behavior (product-visible). Logged as unverified suspect, not fixed."
+    }
+  ]
+}

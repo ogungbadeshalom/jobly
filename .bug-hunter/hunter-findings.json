@@ -1,0 +1,47 @@
+{
+  "generatedAt": "2026-12-16T13:10:00Z",
+  "mode": "local-sequential (manual — bug-hunter-state.cjs unusable on Windows: fs.fsyncSync on a directory handle raises EPERM, not in its swallow list)",
+  "scope": "src/main (50 files, HIGH) + src/renderer (29) + src/preload + src/jobpond; docs/tests as context",
+  "findings": [
+    {
+      "bugId": "BH-1",
+      "file": "src/main/apply-agent.ts",
+      "line": 540,
+      "severity": "high",
+      "category": "logic",
+      "claim": "Issue #186's loud resume-attach failure fires on forms whose only file input is a cover-letter field — attachResume() skips cover inputs when no coverLetterPath exists, nothing attaches, and the job is failed as 'Resume not attached' even though the form never asked for a resume. Regression vs pre-#186 behavior (silent continue); #185 explicitly requires cover-only forms to reach review with the field surfaced.",
+      "evidence": "tests/cover-only-resume-skip.test.ts — red before fix (state 'failed'), green after ('awaiting-review')",
+      "disposition": "FIXED (commit 4bc1fb3)"
+    },
+    {
+      "bugId": "BH-2",
+      "file": "src/main/apply-agent.ts",
+      "line": 1458,
+      "severity": "high",
+      "category": "logic/dead-claim",
+      "claim": "Tier 0 ATS recipe claims (applyRecipe → field-id → profile-key) were never converted into fills. The keys were used ONLY to exclude fields from Tier 0.5 (semantic resolver) and Tier 2 (LLM mapper). A Greenhouse job_application[full_name] missed by Tier 1 was claimed by the recipe and then silently dropped from every tier: no fill, absent from review's unmapped list. Deterministic-first pipeline suppresses the very tiers that would have filled the field.",
+      "evidence": "tests/tier0-recipe-fill.test.ts — red before fix (FILLS contained only email; full_name never filled), green after",
+      "disposition": "FIXED (commit 12c8db7)"
+    },
+    {
+      "bugId": "BH-3",
+      "file": "src/renderer/ApplyPanel.tsx",
+      "line": 268,
+      "severity": "medium",
+      "category": "ui-contract",
+      "claim": "Issue #188 gap: ApplyStore.removeRow() accepts failed AND cancelled rows (both terminal), but the Remove button rendered only on state === 'failed'. A cancelled 'Won't apply' row had no action at all and clogged the panel forever — exactly what #188 set out to fix.",
+      "evidence": "tests/cancelled-row-remove.test.tsx — red before fix (getByTestId('remove-jc') null), green after",
+      "disposition": "FIXED (commit 2d65902)"
+    },
+    {
+      "bugId": "BH-4",
+      "file": "src/main/apply-agent.ts",
+      "line": 1665,
+      "severity": "low",
+      "category": "notification-noise",
+      "claim": "After the BH-1 fix path (no resume input on form), attachResume emitted tool_completed with detail 'no resume file input on this form — nothing to attach' so the activity feed explains why nothing attached.",
+      "evidence": "code change in commit 4bc1fb3; covered implicitly by cover-only-resume-skip.test.ts",
+      "disposition": "FIXED (part of 4bc1fb3)"
+    }
+  ]
+}

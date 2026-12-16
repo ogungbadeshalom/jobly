@@ -1,0 +1,9 @@
+fix(apply): cancelled rows expose Remove like failed rows (#188 gap)
+
+ApplyStore.removeRow() accepts failed AND cancelled rows (both terminal),
+but ApplyPanel rendered the Remove action only on failed rows. A cancelled
+"Won't apply" row had no action at all and clogged the panel forever -
+exactly what #188 set out to fix. Cancelled rows now show Remove too;
+queued/filling/submitted stay protected.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
