@@ -18,11 +18,20 @@ const SEARCH_PATTERNS: RegExp[] = [
   /\bjobs?\s+match(ing)?\b/i
 ];
 
-// "apply to jobs for me" / "apply for me" — the apply pipeline.
+// "apply to jobs for me" / "apply for me" — the apply pipeline. Also matches
+// the gerund ("start applying to…"), which previously fell through to null.
 const APPLY_PATTERNS: RegExp[] = [
-  /\bapply\b[^.?!]*\b(jobs?|positions?|roles?|for me)\b/i,
-  /\b(jobs?|applications?)\b[^.?!]*\bapply\b/i,
+  /\bapply(ing)?\b[^.?!]*\b(jobs?|positions?|roles?|for me)\b/i,
+  /\b(jobs?|applications?)\b[^.?!]*\bapply(ing)?\b/i,
   /\bfill\b[^.?!]*\bapplication/i
+];
+
+// Negated apply intent ("don't apply to these jobs", "stop applying") must
+// NEVER reach the apply pipeline — with the autonomy fix that would START a
+// run the user explicitly declined. Checked before APPLY_PATTERNS.
+const APPLY_NEGATION_PATTERNS: RegExp[] = [
+  /\b(do\s*not|don'?t|stop|no)\b[^.?!]*\bapply(ing)?\b/i,
+  /\bapply(ing)?\b[^.?!]*\b(not|never|no more|stop)\b/i
 ];
 
 // "jobs matching my resume" / "roles that match my resume" / "based on my
@@ -37,12 +46,17 @@ const MATCH_PATTERNS: RegExp[] = [
 /**
  * Pure intent detector. Returns the routed pipeline ('search' | 'apply' |
  * 'match') or null for normal chat. Order matters: apply/match are more
- * specific than search.
+ * specific than search, and a NEGATED apply ("don't apply to these jobs")
+ * must never route to the apply pipeline — it would start a run the user
+ * explicitly declined.
  */
 export function detectJobIntent(message: string): JobIntent {
   if (typeof message !== 'string' || message.trim() === '') return null;
-  if (MATCH_PATTERNS.some((p) => p.test(message))) return 'match';
-  if (APPLY_PATTERNS.some((p) => p.test(message))) return 'apply';
+  const negatedApply = APPLY_NEGATION_PATTERNS.some((p) => p.test(message));
+  if (!negatedApply) {
+    if (MATCH_PATTERNS.some((p) => p.test(message))) return 'match';
+    if (APPLY_PATTERNS.some((p) => p.test(message))) return 'apply';
+  }
   if (SEARCH_PATTERNS.some((p) => p.test(message))) return 'search';
   return null;
 }

@@ -1,12 +1,22 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
-import { detectJobIntent } from './intent-router';
+import { detectJobIntent, JobIntent } from './intent-router';
 import { scrubPrivacyViolations } from './privacy-guard';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
 export interface JobSearchOutcome {
   jobs?: unknown[];
+  error?: string;
+}
+
+/** Result of the apply-run starter (mirrors apply:start's reply shape). */
+export interface ApplyStartOutcome {
+  ok: boolean;
+  started?: boolean;
+  /** Number of jobs the run will work through (0 when the queue is empty). */
+  queued?: number;
+  blocked?: string[];
   error?: string;
 }
 
@@ -20,6 +30,13 @@ export interface ChatStreamHandlers {
    * pipeline with an "I can't pull live job listings" refusal.
    */
   jobSearch?: (text: string, onStatus: (s: string) => void) => Promise<JobSearchOutcome>;
+  /**
+   * Autonomy fix: when set, apply-intent messages ("apply to the best-fit
+   * jobs in my queue") START the apply run through this handler instead of
+   * running a redundant job search. When unset, apply intent falls back to a
+   * clarifying reply — never silence after an announcement.
+   */
+  applyIntent?: (text: string) => Promise<ApplyStartOutcome> | ApplyStartOutcome;
   /** Intent predicate override (index.ts adds its legacy isJobIntent patterns). */
   detectIntent?: (text: string) => boolean;
   /** Optional Settings-derived context (career history roles) for the system prompt. */
@@ -56,6 +73,33 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
   const best = jobs.find((j) => j?.fit && typeof j.fit.score === 'number');
   const top = best ? ` The strongest match so far is ${best.title ?? 'untitled role'} at ${best.fit!.score}%.` : '';
   return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel. I'll work through these in order — use 'Don't apply' on any you want me to skip.`;
+}
+
+/**
+ * Narration for an apply-intent turn after the run starter ran. States what
+ * actually happened (started / queue empty / blocked) — never a promise the
+ * pipeline doesn't back (the announce-then-drop bug).
+ */
+export function applyStartNarration(outcome: ApplyStartOutcome): string {
+  if (!outcome.ok) {
+    if (outcome.blocked && outcome.blocked.length > 0) {
+      const missing = outcome.blocked.includes('profile')
+        ? 'your profile (name + email)'
+        : 'email access';
+      return `I can't start applying yet — ${missing} is missing. Open Settings and fill it in, then ask me again.`;
+    }
+    return `I couldn't start the apply run${outcome.error ? `: ${outcome.error}` : ''}. Try again, or use "Start applying" in the Applications panel.`;
+  }
+  if (!outcome.started || (outcome.queued ?? 0) === 0) {
+    return 'Your apply queue is empty — nothing to apply to right now. Search for jobs first, then ask me to apply.';
+  }
+  const n = outcome.queued ?? 0;
+  return `Started applying — working through ${n} job${n === 1 ? '' : 's'} best-fit first. I'll pause at each one for your review before anything is submitted; the run progress shows every step.`;
+}
+
+/** Clarifying reply when apply intent fires with no runner wired. */
+export function applyClarifyingReply(): string {
+  return 'I found your queued jobs — start the run with the "Start applying" button in the Applications panel (it pauses for your review before any submission), or tell me which ones to skip first.';
 }
 
 /**
@@ -109,6 +153,22 @@ export async function handleChatSend(
     ? handlers.detectIntent(userText)
     : detectJobIntent(userText) !== null;
   if (handlers.jobSearch && isJobIntent) {
+    // Autonomy fix: an APPLY-intent message ("apply to the best-fit jobs in
+    // my queue") starts the run — it never re-searched the feeds and went
+    // silent. The detected intent decides the route.
+    const intent: JobIntent = detectJobIntent(userText);
+    if (intent === 'apply') {
+      if (handlers.applyIntent) {
+        const outcome = await handlers.applyIntent(userText);
+        const narration = applyStartNarration(outcome);
+        const assistant = store.appendMessage(conversationId, 'assistant', narration);
+        return { assistant, user, jobSearch: null };
+      }
+      // No runner wired: ask/guide instead of a false "I'll work through
+      // these" announcement with nothing behind it.
+      const assistant = store.appendMessage(conversationId, 'assistant', applyClarifyingReply());
+      return { assistant, user, jobSearch: null };
+    }
     const statuses: string[] = [];
     const outcome = await handlers.jobSearch(userText, (s) => {
       statuses.push(s);
