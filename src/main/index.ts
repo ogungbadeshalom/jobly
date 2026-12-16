@@ -659,6 +659,10 @@ function registerIpc(): void {
       },
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
+      // Autonomy fix: apply-intent chat messages ("apply to the best-fit jobs
+      // in my queue") start the real run — same gate/queue path as the
+      // "Start applying" button — instead of re-searching and going silent.
+      applyIntent: () => startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID }),
       detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
       // Fix 1: every chat turn (even "hi") emits activity through the tracker.
       onActivity: (event) =>
@@ -716,7 +720,16 @@ function registerIpc(): void {
   });
 
   // ── Slice #5: apply-er ────────────────────────────────────────────────
-  ipcMain.handle('apply:start', async (_e, opts?: { profileId?: string }) => {
+  /**
+   * Start (or continue) the apply run. Shared by the renderer's "Start
+   * applying" button (apply:start) and the chat's apply-intent route — both
+   * must honor the same gate, profile selection, fit-ranked queueing and
+   * memory refresh. Returns the run's outcome so the chat can narrate what
+   * actually happened (never a silent announce-then-drop).
+   */
+  const startApplyRun = async (opts?: { profileId?: string }): Promise<{
+    ok: boolean; started?: boolean; queued?: number; blocked?: string[]; error?: string;
+  }> => {
     // v2 user decision: applications are BLOCKED until required profile info
     // (name+email) and email access exist. Skipped-onboarding users can chat
     // freely but cannot apply — and the agent never guesses missing answers.
@@ -751,14 +764,18 @@ function registerIpc(): void {
         fitScore: a.fitScore
       });
     }
-    const next = applyStore!.queued()[0];
+    const queue = applyStore!.queued();
+    const next = queue[0];
     // Issue #157: refresh the per-company memory cache before the run so the
     // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).
-    const companies = [...new Set(applyStore!.queued().map((r) => r.company))];
+    const companies = [...new Set(queue.map((r) => r.company))];
     void refreshMemoryCompanyCache(companies);
     if (next) void agent!.processJob(next.job_id).catch(() => {});
-    return { ok: true, started: !!next, profileId: lastRunProfile };
-  });
+    return { ok: true, started: !!next, queued: queue.length, profileId: lastRunProfile };
+  };
+
+  ipcMain.handle('apply:start', async (_e, opts?: { profileId?: string }) =>
+    startApplyRun(opts));
 
   // ── Issue #153: named Chrome profile registry CRUD + last-used readout ──
   ipcMain.handle('profiles:list', () => profileRegistry?.listProfiles() ?? []);
