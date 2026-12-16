@@ -1,0 +1,12 @@
+fix(apply): cover-letter-only form no longer fails with "Resume not attached"
+
+Issue #186 made "resume provided but nothing attached" a hard failure.
+attachResume() skips cover-letter inputs when no cover letter exists, so
+on a form whose only file input is a cover-letter field nothing could
+attach and the job was wrongly failed - the form never asked for a resume.
+
+attachResume now reports whether a resume-target file input was actually
+present; the loud failure fires only then. Cover-only forms reach review
+with the cover letter surfaced as unanswered (issue #185 path).
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>

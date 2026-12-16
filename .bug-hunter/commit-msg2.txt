@@ -1,0 +1,13 @@
+fix(apply): Tier 0 recipe claims now fill the form instead of suppressing lower tiers
+
+applyRecipe() returned field-id -> profile-key claims, but the agent only
+used the keys to EXCLUDE fields from the Tier 0.5 semantic resolver and
+Tier 2 LLM mapper - no value was ever resolved or filled. A Greenhouse
+field like job_application[full_name] missed by Tier 1 was claimed by the
+recipe and then silently dropped from every tier: no fill, absent from
+the review's unmapped list.
+
+Recipe claims now resolve through the same value allowlist as the other
+deterministic tiers and join the fill set (deterministic-first order).
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
