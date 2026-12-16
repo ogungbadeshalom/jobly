@@ -1457,9 +1457,26 @@ export class ApplyAgent {
 
       // ── TIER 0: ATS recipe ──
       // Deterministic, per-ATS field naming. Claims what it can out of the
-      // still-unmapped fields before any matching/LLM work.
+      // still-unmapped fields before any matching/LLM work — and the claims
+      // become REAL fills: each claimed field's profile key is resolved
+      // through the value allowlist here. (A bare claim used to only EXCLUDE
+      // the field from the tiers below without filling anything, silently
+      // leaving e.g. Greenhouse job_application[full_name] empty.)
       const ats = fingerprintAts(row.url);
       const recipeMappings = applyRecipe(scrape.fields, ats);
+      const allowlistForRecipe = buildValueAllowlist(profile, {});
+      const recipeValues: Record<string, string> = {};
+      for (const [fieldId, profileKey] of Object.entries(recipeMappings)) {
+        const value = (profile as unknown as Record<string, unknown>)[profileKey];
+        if (typeof value === 'string' && value.trim() !== '') {
+          recipeValues[fieldId] = value.trim();
+        } else {
+          const allowValue = allowlistForRecipe[profileKey];
+          if (typeof allowValue === 'string' && allowValue.trim() !== '') {
+            recipeValues[fieldId] = allowValue.trim();
+          }
+        }
+      }
 
       // ── TIER 0.5 (issue #158): deterministic semantic resolver ──
       // Weighted keyword scoring with guard-words + 0.7 confidence gate over
@@ -1576,13 +1593,18 @@ export class ApplyAgent {
       const finalUnmapped = stillUnmapped.filter((f) => !tier2Ids.has(f.id));
 
       let fillOk = false;
-      // Issue #158: deterministic semantic-resolver fills join the fill set
-      // before any LLM-derived ones (deterministic-first).
+      // Tier 0 + Issue #158: deterministic fills (recipe-resolved and
+      // semantic-resolver) join the fill set before any LLM-derived ones
+      // (deterministic-first).
+      const recipeMapped = Object.entries(recipeValues).map(([fieldId, value]) => {
+        const field = scrape.fields.find((f) => f.id === fieldId)!;
+        return { field, value, source: 'profile' as const };
+      });
       const semanticMapped = Object.entries(semanticMappings).map(([fieldId, value]) => {
         const field = scrape.fields.find((f) => f.id === fieldId)!;
         return { field, value, source: 'profile' as const };
       });
-      const allMapped = [...mapped, ...semanticMapped, ...tier2Mapped];
+      const allMapped = [...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped];
       const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
       if (textFills.length > 0) {
 
