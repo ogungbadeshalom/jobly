@@ -1,0 +1,28 @@
+fix(chat): apply-intent messages start the run instead of going silent
+
+Production bug (v0.3.9): "Apply to the 3 best-fit jobs in my queue..."
+showed "jobs found for you" then NOTHING - no run, no error, no question.
+
+Root cause: chat.ts routed EVERY job intent (search/match/apply) through
+the search pipeline. detectJobIntent classified 'apply' but the
+classification was discarded; apply:start was reachable only from the
+renderer's Start applying button. The search narration promised "I'll
+work through these in order" with nothing behind it.
+
+Fix (contract: always start the action or ask - never silence after an
+announcement):
+- chat.ts routes apply-intent turns to a new applyIntent handler; with
+  no handler wired it replies with a clarifying question instead of a
+  false promise.
+- index.ts extracts startApplyRun (the exact gate/queue/profile path the
+  Start applying button uses) and wires it as the chat applyIntent
+  handler. "best-fit" is already honored: the queue orders by fit score.
+- intent-router: "applying" (gerund) now matches apply intent; negated
+  phrasings ("don't apply to these jobs") can never route to apply -
+  previously they harmlessly searched, now they would have STARTED a run.
+
+Verified in the built app via electron-driver: the same production
+prompt now opens the run modal with live progress ("Filling in your
+details") instead of a dead end. Failures surface explicitly.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
