@@ -186,9 +186,14 @@ function stripFence(raw: string): string {
 /**
  * Real LLM call: non-streaming chat completion, temperature 0, JSON output —
  * same endpoint/client family as llm.ts but a single blocking request.
+ * Locate-model split (PR #204): `opts.model` overrides the request's model —
+ * callers pass resolveLocateModel() so a flash-class grounding model can
+ * serve locate calls while the heavy model stays for planning. Unset → the
+ * current single-model behavior, byte-for-byte.
  */
-export function makeLlmCall(opts: { fetchImpl?: typeof fetch } = {}): LlmCallFn {
+export function makeLlmCall(opts: { fetchImpl?: typeof fetch; model?: string } = {}): LlmCallFn {
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const model = opts.model ?? LLM_MODEL;
   return async (prompt: string) => {
     // v0.3.1 gateway model: engraved gateway injects the key server-side; a
     // key is only sent in direct-dev mode (see llm.ts).
@@ -201,7 +206,7 @@ export function makeLlmCall(opts: { fetchImpl?: typeof fetch } = {}): LlmCallFn 
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify({
-        model: LLM_MODEL,
+        model,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0,
         stream: false,

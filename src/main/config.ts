@@ -106,3 +106,21 @@ export function visibleApplyBrowser(env: NodeJS.ProcessEnv = process.env): boole
   if (env.JOBLY_VISIBLE_APPLY_BROWSER === undefined) return VISIBLE_APPLY_BROWSER_DEFAULT;
   return env.JOBLY_VISIBLE_APPLY_BROWSER !== '0';
 }
+
+/**
+ * Locate-model split (Midscene MIDSCENE_LOCATE_MODEL_* pattern, PR #204): the
+ * model used for locate/grounding calls is configurable — settings
+ * preference `locateModel` first, then the JOBLY_LOCATE_MODEL env var — and
+ * falls back GRACEFULLY to the current single-model behavior (LLM_MODEL)
+ * when neither is set. Blank/whitespace values never take.
+ */
+export function resolveLocateModel(
+  prefs: { locateModel?: string | null } = {},
+  env: { JOBLY_LOCATE_MODEL?: string } = process.env
+): string {
+  const fromSettings = typeof prefs.locateModel === 'string' ? prefs.locateModel.trim() : '';
+  if (fromSettings) return fromSettings;
+  const fromEnv = typeof env.JOBLY_LOCATE_MODEL === 'string' ? env.JOBLY_LOCATE_MODEL.trim() : '';
+  if (fromEnv) return fromEnv;
+  return LLM_MODEL;
+}

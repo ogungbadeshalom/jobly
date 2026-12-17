@@ -617,6 +617,8 @@ function cssEscape(value: string): string {
 // ─── TIER 2 + CACHE + TIER 3 (final architecture) ──────────────────────────
 
 import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
+import { resolveLocateModel } from './config';
+import { LocateCache } from './locate-cache';
 import { MappingCache, cacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { resolveField, isCoverLetterField } from './ats-resolver';
@@ -661,12 +663,25 @@ export function planTier3Retry(results: FillResult[], retryDepth: number): Tier3
 /** Per-session mapping cache (skips Tier 2 on a label-set hit). */
 export const mappingCache = new MappingCache();
 
+/**
+ * Per-session locator cache (Midscene-pattern quick win, PR #204): resolved
+ * locators keyed on page fingerprint (URL + DOM structure) + field
+ * description. A hit skips the model call; bounded LRU (100).
+ */
+export const locateCache = new LocateCache();
+
 export interface AgentDeps {
   /**
    * TIER 2 test seam: the LLM call used for unmatched-field mapping. Defaults
    * to the real temperature-0 chat-completions client.
    */
   llmCall?: import('./llm-mapper').LlmCallFn;
+  /**
+   * Locate-model split (PR #204): settings read for `locateModel`, passed to
+   * resolveLocateModel for model-backed calls. Unset → single-model behavior.
+   * A function so a Settings change takes effect on the next call.
+   */
+  locateModelPrefs?: () => { locateModel?: string | null };
   applyStore: ApplyStore;
   getProfile: () => ProfileData | null;
   learnedLookup: (question: string) => string | null;
@@ -1303,6 +1318,10 @@ export class ApplyAgent {
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_started', operation: 'launchOverCdp' });
       const page = await this.pageForJob();
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
+      // Locator cache (PR #204): a fresh navigation invalidates the previous
+      // page's entries — the new page has a different fingerprint anyway,
+      // this just keeps the LRU clean of dead keys.
+      locateCache.clear();
       // v12 D1: bound the navigation — an auth wall must never hang the agent
       // forever. On timeout the row fails with a clear reason and the worker
       // is released (the sweep cannot resurrect a failed row).
@@ -1560,7 +1579,13 @@ export class ApplyAgent {
         } else {
           const allowlist = buildValueAllowlist(profile, answers);
           const budget = new LlmCallBudget();
-          const callLLM = this.deps.llmCall ?? makeLlmCall();
+          // Locate-model split (PR #204 quick win): the Tier 2 mapping call is
+          // a grounding-class call — it goes to the configured locate model
+          // (settings `locateModel` / JOBLY_LOCATE_MODEL) when set, else the
+          // current single model, byte-for-byte.
+          const callLLM =
+            this.deps.llmCall ??
+            makeLlmCall({ model: resolveLocateModel(this.deps.locateModelPrefs?.() ?? {}) });
           const tier2 = await mapUnmatched(
             stillUnmapped.map((f) => ({ id: f.id, label: greenhouseLabel(f) || f.label, type: f.type })),
             allowlist,
