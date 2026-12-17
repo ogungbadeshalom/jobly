@@ -154,7 +154,12 @@ describe('Part B: full lifecycle stages documented and wired (issue #172)', () =
       onApplyQueue: (fn: (rows: unknown) => void) => {
         queueListeners.push(fn);
         return () => {};
-      }
+      },
+      // The confirm-click's stopEntireRun refresh reads getApplyQueue; without
+      // this stub it resolves [] and empties the queue after the broadcast
+      // below (race exposed by the run-report card). Mirror A2: the cancel-all
+      // refresh returns the cancelled/excluded rows.
+      getApplyQueue: () => Promise.resolve(CANCELLED)
     });
     render(helpers.renderApp());
     // Settle the mount effect's getApplyQueue() before firing (race, as #102).

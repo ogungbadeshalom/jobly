@@ -97,7 +97,7 @@ export function formatDuration(ms: number): string {
   const totalSec = Math.max(0, Math.round(ms / 1000));
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
-  return `${min}m ${sec}s`;
+  return min > 0 ? `${min}m ${sec}s` : `${sec}s`;
 }
 
 /**

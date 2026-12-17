@@ -91,10 +91,8 @@ describe('buildRunReport', () => {
     const report = buildRunReport(rows, { startedAt: 0, endedAt: 50_000 });
     expect(report.finalReason).toBe('error');
     expect(report.subState).toBe('crashed');
-    expect(report.failureReasons).toEqual([
-      { kind: 'crashed', count: 1 },
-      { kind: 'unknown', count: 1 }
-    ]);
+    // Both failures classify as crashed (window closed ≈ browser death).
+    expect(report.failureReasons).toEqual([{ kind: 'crashed', count: 2 }]);
   });
 
   it('reports hung sub-state when the run timed out with rows stuck active', () => {
@@ -117,7 +115,9 @@ describe('buildRunReport', () => {
       row({ job_id: 'j5', state: 'failed', error: "This application page didn't load a form — try again or skip." })
     ];
     const report = buildRunReport(rows, { startedAt: 0, endedAt: 50_000 });
-    expect(report.finalReason).toBe('completed');
+    // All-failed, nothing submitted, nothing user-skipped → an error run
+    // (nothing came of it — Actify's clean-exit rule), not a completion.
+    expect(report.finalReason).toBe('error');
     expect(report.failureReasons).toEqual([
       { kind: 'form_not_loaded', count: 3 },
       { kind: 'already_applied', count: 2 }
@@ -147,5 +147,7 @@ describe('formatDuration', () => {
     expect(formatDuration(45_000)).toBe('45s');
     expect(formatDuration(65_000)).toBe('1m 5s');
     expect(formatDuration(120_000)).toBe('2m 0s');
+    expect(formatDuration(1_000)).toBe('1s');
+    expect(formatDuration(0)).toBe('0s');
   });
 });
