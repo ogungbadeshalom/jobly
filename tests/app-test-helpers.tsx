@@ -77,6 +77,9 @@ const baseApi: Api = {
   // Issue #123: blocker modal (CAPTCHA / OTP timeout)
   onApplyBlocker: () => () => {},
   continueAfterBlocker: () => Promise.resolve({ ok: true }),
+  // Actify replication §1.4-1: durable run-outcomes ledger — App recovers
+  // the last run's counts from the ledger on launch.
+  getRunOutcomes: () => Promise.resolve(null),
   setOnboardingStatus: () => Promise.resolve({ ok: true }),
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),
