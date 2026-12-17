@@ -43,6 +43,7 @@ import { MemoizedMessageRow } from './message-row';
 import PlanCard from './PlanCard';
 import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-plan';
 import { deriveRunView, type RunView } from '../main/apply-run';
+import { buildRunReport, type RunReport } from '../main/run-report';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
@@ -169,6 +170,20 @@ export default function App(): React.ReactElement {
     () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob),
     [applyQueue, unansweredByJob]
   );
+  // Actify replication #3: terminal run-report card. The run's started-at is
+  // the updated_at of the oldest row that left 'queued' — pure derivation
+  // from the same queue snapshot the modal already consumes.
+  const runReport: RunReport | null = React.useMemo(() => {
+    if (runView.phase !== 'complete') return null;
+    const rows = applyQueue as unknown as ApplicationRow[];
+    const started = Math.min(
+      ...rows.map((r) => Date.parse(r.updated_at)).filter((t) => !Number.isNaN(t))
+    );
+    return buildRunReport(rows, {
+      startedAt: Number.isFinite(started) ? started : Date.now(),
+      endedAt: Date.now()
+    });
+  }, [runView.phase, applyQueue]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
@@ -1255,6 +1270,7 @@ export default function App(): React.ReactElement {
       ) : (
         <RunProgressModal
           run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
+          report={runReport}
           onCancel={cancelApplication}
           onDismiss={() => setRunDismissed(true)}
           onMinimize={() => setRunMinimized(true)}
