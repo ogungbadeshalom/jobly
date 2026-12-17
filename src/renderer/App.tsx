@@ -448,7 +448,21 @@ export default function App(): React.ReactElement {
     }
     setGateBlocked(null);
     // Issue #153: pass the selected named Chrome profile through the run API.
-    await window.jobly.startApply({ profileId: applyProfile });
+    // Actify replication #4: a profile-in-use pre-flight block surfaces as a
+    // dialog instead of a silent no-op (the run never started).
+    const outcome = (await window.jobly.startApply({ profileId: applyProfile })) as {
+      ok: boolean;
+      blocked?: string[];
+      error?: string;
+    };
+    if (!outcome?.ok && outcome?.blocked?.includes('profile-in-use')) {
+      setApplyBlocker({
+        jobId: '',
+        kind: 'profile-in-use',
+        message: 'Chrome profile in use — close other Jobly-launched Chrome windows or retry.'
+      });
+      return;
+    }
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
@@ -1267,18 +1281,29 @@ export default function App(): React.ReactElement {
         <div className="modal-overlay" role="dialog" aria-modal="true" data-testid="apply-blocker-modal">
           <div className="modal" style={{ width: 420, maxWidth: '90vw', padding: 22 }}>
             <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 10 }}>
-              {applyBlocker.kind === 'captcha' ? 'CAPTCHA detected' : 'Verification code needed'}
+              {applyBlocker.kind === 'captcha'
+                ? 'CAPTCHA detected'
+                : applyBlocker.kind === 'profile-in-use'
+                  ? 'Chrome profile in use'
+                  : 'Verification code needed'}
             </h2>
             <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 18 }}>{applyBlocker.message}</p>
             <button
               className="apply-submit"
               data-testid="blocker-continue"
               onClick={() => {
+                // profile-in-use is a pre-flight blocker — nothing to release;
+                // Retry re-runs the pre-flight (the run never started).
+                if (applyBlocker.kind === 'profile-in-use') {
+                  setApplyBlocker(null);
+                  void startApply();
+                  return;
+                }
                 window.jobly.continueAfterBlocker(applyBlocker.jobId);
                 setApplyBlocker(null);
               }}
             >
-              Continue
+              {applyBlocker.kind === 'profile-in-use' ? 'Retry' : 'Continue'}
             </button>
           </div>
         </div>

@@ -20,6 +20,7 @@ import { ApplyAgent, ProfileInUseError } from './apply-agent';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
+import { anyProfileDirLocked, PROFILE_IN_USE_BLOCK, profileInUseMessage } from './profile-lock';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
@@ -862,6 +863,28 @@ function registerIpc(): void {
       profileRegistry?.getProfile(requested)
         ? requested
         : DEFAULT_PROFILE_ID;
+    // Actify replication #4: profile-in-use pre-flight. If the designated
+    // profile's user-data-dir is locked by a live browser (Singleton* lock
+    // artifacts), block BEFORE the run starts instead of discovering it as a
+    // mid-run failure on job 1. Blocks — never kills or swaps the profile.
+    {
+      const dirs: string[] = [];
+      if (profileRegistry) {
+        dirs.push(profileRegistry.profileDir(lastRunProfile));
+        if (lastRunProfile !== DEFAULT_PROFILE_ID) {
+          const resolved = profileRegistry.resolveProfile(lastRunProfile);
+          if (resolved) dirs.push(resolved.userDataDir);
+        }
+      }
+      if (chromeProfileRoot) dirs.push(chromeProfileRoot);
+      if (dirs.length > 0 && anyProfileDirLocked(dirs)) {
+        return {
+          ok: false,
+          blocked: [PROFILE_IN_USE_BLOCK],
+          error: profileInUseMessage()
+        };
+      }
+    }
     // Move slice #4 approvals into the apply queue (one job at a time).
     // Issue #155: carry the approval payload's fitScore (from the
     // deterministic ranker) so the queue processes best-fit first.
