@@ -7,6 +7,36 @@
 
 export type JobIntent = 'search' | 'apply' | 'match' | null;
 
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5,
+  six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12
+};
+
+const JOB_NOUN = String.raw`\b(?:best|top|jobs?|roles?|positions?|openings?|matches?|ones?|listings?)\b`;
+
+/**
+ * Explicit count in an apply request: "apply to the 3 best-fit jobs",
+ * "apply to my top 5 roles", "apply to the three best ones". Only a number
+ * adjacent to a job/best/top noun counts — "apply to jobs posted in the
+ * last 3 days" must not limit the plan. Returns null when no explicit
+ * count is present (= plan the whole queue).
+ */
+export function parseJobCount(message: string): number | null {
+  if (typeof message !== 'string') return null;
+  const numeral =
+    message.match(new RegExp(String.raw`\b(\d{1,3})\b[^.?!]{0,30}?` + JOB_NOUN, 'i')) ??
+    message.match(/\btop\s+(\d{1,3})\b/i);
+  if (numeral) {
+    const n = Number(numeral[1]);
+    return n >= 1 ? n : null;
+  }
+  const word = message.match(
+    new RegExp(String.raw`\b(` + Object.keys(NUMBER_WORDS).join('|') + String.raw`)\b[^.?!]{0,30}?` + JOB_NOUN, 'i')
+  );
+  return word ? NUMBER_WORDS[word[1].toLowerCase()] : null;
+}
+
 // Strong verb+object patterns — a match here is high confidence.
 const SEARCH_PATTERNS: RegExp[] = [
   /\bfind\b[^.?!]*\b(jobs?|roles?|positions?|openings?|vacanc(y|ies)|gigs?|work)\b/i,

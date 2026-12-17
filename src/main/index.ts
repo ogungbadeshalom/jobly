@@ -23,9 +23,9 @@ import { readSession } from './profile-session';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
-import { detectJobIntent } from './intent-router';
+import { detectJobIntent, parseJobCount } from './intent-router';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
-import { shouldAutoSubmit } from './autonomy';
+import { shouldAutoSubmit, waitsForProceed } from './autonomy';
 import { progressNarration } from './search-progress';
 import { installMainWindowNavGuards } from './window-guards';
 import {
@@ -79,6 +79,12 @@ let emailWatcher: EmailWatcher | null = null;
  * run used (session.json readout for Settings). */
 let profileRegistry: ProfileRegistry | null = null;
 let lastRunProfile: string | null = null;
+/**
+ * Explicit-count plans ("apply to the 3 best-fit jobs"): the job ids the
+ * current plan is scoped to. startApplyRun and the agent's auto-advance only
+ * pick up these rows while set; null = whole queue (no explicit count).
+ */
+let plannedJobIds: Set<string> | null = null;
 /** Issue #153: chrome-profile root (session.json home) — set at agent init. */
 let chromeProfileRoot: string | null = null;
 
@@ -408,6 +414,19 @@ async function initStore(): Promise<void> {
       // reaches a stop state (awaiting-review / failed / submitted) — a batch
       // of approvals no longer stalls after the first job.
       agent!.processNextQueued();
+      // Explicit-count plan scope ends when the plan drains: once no planned
+      // row is queued, filling or awaiting review, later state changes must
+      // not auto-start unplanned rows (a bare processNextQueued would).
+      if (plannedJobIds) {
+        const stillActive = applyStore!
+          .list()
+          .some(
+            (r) =>
+              plannedJobIds!.has(r.job_id) &&
+              (r.state === 'queued' || r.state === 'filling' || r.state === 'awaiting-review')
+          );
+        if (!stillActive) plannedJobIds = null;
+      }
     },
     onStatus: (text) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -445,7 +464,10 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
       }
-    }
+    },
+    // Explicit-count plans scope the run to the planned rows (auto-advance
+    // included); null = whole queue.
+    queueScope: () => plannedJobIds
   });
   // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
   // no env vars at all the fresh-install default is the production VPS via
@@ -602,7 +624,10 @@ function registerIpc(): void {
     }
   };
 
-  const buildCurrentPlan = (mode: ReturnType<SettingsStore['getAutonomyMode']>): PlanCard => {
+  const buildCurrentPlan = (
+    mode: ReturnType<SettingsStore['getAutonomyMode']>,
+    count?: number | null
+  ): PlanCard => {
     enqueueApprovalsIntoQueue();
     const rows = applyStore!.queued().map((r) => ({
       job_id: r.job_id,
@@ -612,7 +637,7 @@ function registerIpc(): void {
       state: r.state,
       excluded: r.excluded
     }));
-    return buildPlanCard(rows, mode);
+    return buildPlanCard(rows, mode, { count });
   };
 
   ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
@@ -705,14 +730,19 @@ function registerIpc(): void {
       },
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
-      // v0.4.0: apply intent always produces a plan card. Ask-first waits for
-      // Proceed; guided/full-auto proceed through the same gate/queue path as
-      // the "Start applying" button. Full-auto auto-submits at review.
-      applyIntent: async () => {
+      // v0.4.0: apply intent always produces a plan card. Defect-2 gating:
+      // ask-first AND guided (the default) render the card and wait for
+      // Proceed; only full-auto starts immediately (per-job submit review and
+      // the hard safety gates still apply on its own terms). An explicit
+      // count ("the 3 best-fit jobs") scopes the plan — and the run — to the
+      // top-N fit-ranked rows.
+      applyIntent: async (text: string) => {
         const mode = settings!.getAutonomyMode();
-        const plan = buildCurrentPlan(mode);
+        const count = parseJobCount(text);
+        const plan = buildCurrentPlan(mode, count);
+        plannedJobIds = count ? new Set(plan.jobs.map((j) => j.jobId)) : null;
         plans.set(plan.id, plan);
-        if (mode === 'ask-first') {
+        if (waitsForProceed(mode)) {
           return {
             ok: true,
             started: false,
@@ -756,6 +786,9 @@ function registerIpc(): void {
     ) => {
       const action = req?.action === 'cancel' ? 'cancel' : 'proceed';
       const existing = req?.planId ? plans.get(req.planId) : undefined;
+      // A cancelled count-scoped plan releases its run scope — a later
+      // "Start applying" must work the whole queue again.
+      if (action === 'cancel') plannedJobIds = null;
       if (!existing) {
         if (action === 'cancel') {
           return {
@@ -866,7 +899,12 @@ function registerIpc(): void {
     // Issue #155: carry the approval payload's fitScore (from the
     // deterministic ranker) so the queue processes best-fit first.
     enqueueApprovalsIntoQueue();
-    const queue = applyStore!.queued();
+    const allQueued = applyStore!.queued();
+    // Explicit-count plan scope: the run works only the planned rows (in the
+    // same fit-ranked order); queued rows outside the plan stay queued.
+    const queue = plannedJobIds
+      ? allQueued.filter((r) => plannedJobIds!.has(r.job_id))
+      : allQueued;
     const next = queue[0];
     // Issue #157: refresh the per-company memory cache before the run so the
     // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).
