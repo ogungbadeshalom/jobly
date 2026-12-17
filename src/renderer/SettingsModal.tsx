@@ -10,6 +10,7 @@ import { default as Palette } from 'lucide-react/dist/esm/icons/palette';
 import { default as SlidersHorizontal } from 'lucide-react/dist/esm/icons/sliders-horizontal';
 import { default as Brain } from 'lucide-react/dist/esm/icons/brain';
 import { CQ_PRESETS } from './cq-presets';
+import { normalizeAutonomyMode, type AutonomyMode } from '../main/autonomy';
 import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
 
 /**
@@ -30,6 +31,7 @@ export interface SettingsView {
     chromeProfile: unknown;
     memoryGatewayUrl?: unknown;
     memoryEnabled?: unknown;
+    autonomyMode?: unknown;
   };
 }
 
@@ -225,6 +227,12 @@ export default function SettingsModal(props: {
     // flips from the effective value, not from a null-coerced false.
     const current = settings?.prefs.showApplyBrowser !== false;
     await window.jobly.setPreference('showApplyBrowser', !current);
+    await reload();
+  };
+
+  const autonomyMode = normalizeAutonomyMode(settings?.prefs.autonomyMode);
+  const setAutonomyMode = async (mode: AutonomyMode) => {
+    await window.jobly.setPreference('autonomyMode', mode);
     await reload();
   };
 
@@ -527,6 +535,33 @@ export default function SettingsModal(props: {
                   />
                   Show apply browser window while applying
                 </label>
+                <h3>Autonomy</h3>
+                <p className="hint">
+                  How much Jobly does on its own. Captcha stops and daily safety limits apply in
+                  every mode.
+                </p>
+                {(
+                  [
+                    ['ask-first', 'Ask-first', 'Show the plan and wait for Proceed before each run.'],
+                    ['guided', 'Guided', 'Start the run, but pause for your review before every submit.'],
+                    ['full-auto', 'Full-auto', 'Run and submit without per-job review (captcha and limits still apply).']
+                  ] as Array<[AutonomyMode, string, string]>
+                ).map(([mode, label, hint]) => (
+                  <div key={mode}>
+                    <label className="toggle-row" htmlFor={`autonomy-${mode}`}>
+                      <input
+                        id={`autonomy-${mode}`}
+                        type="radio"
+                        name="autonomy-mode"
+                        value={mode}
+                        checked={autonomyMode === mode}
+                        onChange={() => void setAutonomyMode(mode)}
+                      />
+                      {label}
+                    </label>
+                    <p className="hint">{hint}</p>
+                  </div>
+                ))}
                 <h3>Memory</h3>
                 {/* Issue #157: persistent user understanding via the graphiti
                     gateway. Off until a URL is set; runs never fail on it. */}

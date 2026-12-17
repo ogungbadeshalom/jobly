@@ -1,6 +1,7 @@
 import initSqlJs, { Database } from 'sql.js';
 import { containsMaskedPhone } from './privacy-guard';
 import { normalizeQuestion } from './learned-answers';
+import { normalizeAutonomyMode, type AutonomyMode } from './autonomy';
 
 /**
  * Settings store (v2 item 1): profile, answers library, email access config,
@@ -376,6 +377,14 @@ export class SettingsStore {
     } catch {
       return null;
     }
+  }
+
+  getAutonomyMode(): AutonomyMode {
+    return normalizeAutonomyMode(this.getPreference('autonomyMode'));
+  }
+
+  setAutonomyMode(mode: AutonomyMode): void {
+    this.setPreference('autonomyMode', mode);
   }
 
   /** Preferences tab "data reset": wipe everything this store owns. */

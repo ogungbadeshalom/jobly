@@ -38,6 +38,8 @@ import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
 import { MemoizedMessageRow } from './message-row';
+import PlanCard from './PlanCard';
+import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-plan';
 import { deriveRunView, type RunView } from '../main/apply-run';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
@@ -63,6 +65,7 @@ declare global {
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+  plan?: PlanCardModel;
 }
 
 // Chat layout redesign: small muted action row under each assistant reply
@@ -720,14 +723,21 @@ export default function App(): React.ReactElement {
         setActiveId(convId);
         await refreshConversations();
       }
-      const { assistant } = await window.jobly.sendMessage(convId as number, text);
+      const { assistant, plan } = (await window.jobly.sendMessage(convId as number, text)) as {
+        assistant: { content: string };
+        plan?: PlanCardModel | null;
+      };
       // replace streamed text with the persisted final message
       setMessages((prev) => {
+        const withPlan = plan ? { role: 'assistant' as const, content: assistant.content, plan } : null;
         const last = prev[prev.length - 1];
         if (last?.role === 'assistant') {
-          return [...prev.slice(0, -1), { role: 'assistant', content: assistant.content }];
+          return [...prev.slice(0, -1), withPlan ?? { role: 'assistant', content: assistant.content }];
         }
-        return [...prev, { role: 'assistant', content: assistant.content }];
+        return [
+          ...prev,
+          withPlan ?? { role: 'assistant' as const, content: assistant.content }
+        ];
       });
       await refreshConversations();
     } catch (err) {
@@ -738,6 +748,30 @@ export default function App(): React.ReactElement {
     } finally {
       setStreaming(false);
     }
+  };
+
+  const handlePlanAction = async (
+    action: 'proceed' | 'cancel',
+    plan: PlanCardModel
+  ): Promise<PlanActionResult | void> => {
+    const res = (await (action === 'proceed'
+      ? window.jobly.proceedPlan(plan.id, { conversationId: activeId ?? undefined })
+      : window.jobly.cancelPlan(plan.id, { conversationId: activeId ?? undefined }))) as
+      | (PlanActionResult & { assistant?: { content: string } })
+      | undefined;
+    if (res?.assistant?.content) {
+      setMessages((prev) => [...prev, { role: 'assistant', content: res.assistant!.content }]);
+    }
+    return (
+      res ?? {
+        ok: true,
+        message:
+          action === 'cancel'
+            ? 'Cancelled — nothing was started.'
+            : 'Started — watch the run progress for each step.',
+        plan
+      }
+    );
   };
 
   // Fix 1: real analytics dashboard — derived from the live apply queue.
@@ -1088,12 +1122,21 @@ export default function App(): React.ReactElement {
             m.role === 'user' ? (
               <MemoizedMessageRow key={i} role="user" content={m.content} />
             ) : (
-              <MemoizedMessageRow
-                key={i}
-                role="assistant"
-                content={plainAssistantText(m.content)}
-                actions={<AssistantActions text={m.content} />}
-              />
+              <React.Fragment key={i}>
+                <MemoizedMessageRow
+                  role="assistant"
+                  content={plainAssistantText(m.content)}
+                  actions={<AssistantActions text={m.content} />}
+                />
+                {m.plan && (
+                  <PlanCard
+                    plan={m.plan}
+                    queue={applyQueue}
+                    onProceed={(p) => handlePlanAction('proceed', p)}
+                    onCancel={(p) => handlePlanAction('cancel', p)}
+                  />
+                )}
+              </React.Fragment>
             )
           )}
           {statusLines.map((s, i) => (

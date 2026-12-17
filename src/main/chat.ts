@@ -3,6 +3,7 @@ import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent, JobIntent } from './intent-router';
 import { scrubPrivacyViolations } from './privacy-guard';
+import type { PlanCard } from './apply-plan';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
 export interface JobSearchOutcome {
@@ -18,6 +19,10 @@ export interface ApplyStartOutcome {
   queued?: number;
   blocked?: string[];
   error?: string;
+  /** Ask-first: plan rendered, run waits for Proceed. */
+  pendingConfirmation?: boolean;
+  /** Structured plan card returned to the renderer for in-chat rendering. */
+  plan?: PlanCard;
 }
 
 export interface ChatStreamHandlers {
@@ -90,11 +95,56 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
     }
     return `I couldn't start the apply run${outcome.error ? `: ${outcome.error}` : ''}. Try again, or use "Start applying" in the Applications panel.`;
   }
+  if (outcome.pendingConfirmation) {
+    const n = outcome.queued ?? outcome.plan?.jobs.length ?? 0;
+    return `Here's the plan — ${n} job${n === 1 ? '' : 's'} queued, best-fit first. Click "Proceed" to start; nothing runs until you do.`;
+  }
   if (!outcome.started || (outcome.queued ?? 0) === 0) {
     return 'Your apply queue is empty — nothing to apply to right now. Search for jobs first, then ask me to apply.';
   }
   const n = outcome.queued ?? 0;
   return `Started applying — working through ${n} job${n === 1 ? '' : 's'} best-fit first. I'll pause at each one for your review before anything is submitted; the run progress shows every step.`;
+}
+
+// Act-or-ask contract (v0.4.0): every deterministic handler reply must either
+// report an action in progress or end with a question / explicit next step.
+const FOLLOW_UP_PATTERNS: RegExp[] = [
+  /\?/,
+  /\b(started applying|working through|i'll work through|i'll pause)\b/i,
+  /\b(try again|try naming|try the|please try|retry now)\b/i,
+  /\b(use|click|press|tap)\s+["']?[^.!?]*(try again|start applying|don't apply|proceed)/i,
+  /\b(open settings|fill it in|ask me|tell me|let me know|choose|search for jobs|start the run)\b/i
+];
+
+export function isActOrAskCompliant(text: string, result?: { plan?: PlanCard | null }): boolean {
+  if (result?.plan) return true;
+  const t = String(text ?? '').trim();
+  if (!t) return false;
+  return FOLLOW_UP_PATTERNS.some((p) => p.test(t));
+}
+
+/** Append an explicit question when a handler reply would stop on an announcement. */
+export function ensureActOrAsk(text: string): string {
+  if (isActOrAskCompliant(text)) return text;
+  return `${text.trim()} What would you like me to do next?`;
+}
+
+/** Narration corpus used by the lint-style act-or-ask CI test. */
+export function handlerNarrationCorpus(): Array<{ name: string; text: string; result?: { plan?: PlanCard | null } }> {
+  return [
+    { name: 'search success', text: jobSearchNarration({ jobs: [{ title: 'Dev', fit: { score: 90 } }] }) },
+    { name: 'search empty', text: jobSearchNarration({ jobs: [] }) },
+    { name: 'search error', text: jobSearchNarration({ error: 'feed down' }) },
+    { name: 'apply started', text: applyStartNarration({ ok: true, started: true, queued: 2 }) },
+    {
+      name: 'apply pending plan',
+      text: applyStartNarration({ ok: true, started: false, queued: 2, pendingConfirmation: true }),
+      result: { plan: { id: 'p', title: 'Plan', jobs: [], autonomyMode: 'ask-first' } as unknown as PlanCard }
+    },
+    { name: 'apply blocked', text: applyStartNarration({ ok: false, blocked: ['profile'] }) },
+    { name: 'apply empty', text: applyStartNarration({ ok: true, started: false, queued: 0 }) },
+    { name: 'apply clarifying', text: applyClarifyingReply() }
+  ];
 }
 
 /** Clarifying reply when apply intent fires with no runner wired. */
@@ -113,6 +163,8 @@ export interface ChatSendResult {
   user: MessageRow;
   /** Set when the message was routed to the job pipeline (no LLM call). */
   jobSearch: { outcome: JobSearchOutcome; statuses: string[] } | null;
+  /** Structured plan card for this apply turn, if one was built. */
+  plan?: PlanCard | null;
 }
 
 /**
@@ -160,23 +212,28 @@ export async function handleChatSend(
     if (intent === 'apply') {
       if (handlers.applyIntent) {
         const outcome = await handlers.applyIntent(userText);
-        const narration = applyStartNarration(outcome);
+        const plan = outcome.plan ?? null;
+        const narration = ensureActOrAsk(applyStartNarration(outcome));
         const assistant = store.appendMessage(conversationId, 'assistant', narration);
-        return { assistant, user, jobSearch: null };
+        return { assistant, user, jobSearch: null, plan };
       }
       // No runner wired: ask/guide instead of a false "I'll work through
       // these" announcement with nothing behind it.
-      const assistant = store.appendMessage(conversationId, 'assistant', applyClarifyingReply());
-      return { assistant, user, jobSearch: null };
+      const assistant = store.appendMessage(
+        conversationId,
+        'assistant',
+        ensureActOrAsk(applyClarifyingReply())
+      );
+      return { assistant, user, jobSearch: null, plan: null };
     }
     const statuses: string[] = [];
     const outcome = await handlers.jobSearch(userText, (s) => {
       statuses.push(s);
       handlers.onStatus?.(conversationId, s);
     });
-    const narration = jobSearchNarration(outcome);
+    const narration = ensureActOrAsk(jobSearchNarration(outcome));
     const assistant = store.appendMessage(conversationId, 'assistant', narration);
-    return { assistant, user, jobSearch: { outcome, statuses } };
+    return { assistant, user, jobSearch: { outcome, statuses }, plan: null };
   }
 
   const history = store.loadMessages(conversationId);
@@ -219,9 +276,10 @@ export async function handleChatSend(
       const narration = busy
         ? 'AI is busy right now (the gateway is rate-limiting requests) — try again in a moment.'
         : '⚠️ AI gateway unreachable — I can\'t reply right now. Your message is saved; please try again shortly.';
-      const partial = assistantText.length > 0 ? scrubPrivacyViolations(assistantText) : narration;
+      const partial =
+        assistantText.length > 0 ? scrubPrivacyViolations(assistantText) : ensureActOrAsk(narration);
       const assistant = store.appendMessage(conversationId, 'assistant', partial);
-      return { assistant, user, jobSearch: null };
+      return { assistant, user, jobSearch: null, plan: null };
     }
     // Mid-stream failure: whatever was already streamed to the user must be
     // persisted, otherwise a reload shows the question with no reply at all.
@@ -241,13 +299,13 @@ export async function handleChatSend(
   if (assistantText.trim() === '') {
     const fallback =
       "⚠️ The AI returned an empty reply this time (the model spent its whole turn reasoning without producing an answer). Please try again — it usually succeeds on retry.";
-    const assistant = store.appendMessage(conversationId, 'assistant', fallback);
-    return { assistant, user, jobSearch: null };
+    const assistant = store.appendMessage(conversationId, 'assistant', ensureActOrAsk(fallback));
+    return { assistant, user, jobSearch: null, plan: null };
   }
   const assistant = store.appendMessage(
     conversationId,
     'assistant',
     scrubPrivacyViolations(assistantText)
   );
-  return { assistant, user, jobSearch: null };
+  return { assistant, user, jobSearch: null, plan: null };
 }
