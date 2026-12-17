@@ -705,6 +705,12 @@ body {
 .job-queue-status .apply-state { margin-top: 0; }
 .apply-review { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
 .apply-review h4 { font-size: 14px; font-weight: 600; color: var(--text); margin: 0 0 8px; }
+/* Feature 5: per-job log dialog (read-only evidence of the agent's work). */
+.apply-view-log { align-self: center; }
+.job-log-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.job-log-entry { display: flex; gap: 10px; }
+.job-log-ts { color: var(--muted); font-family: var(--font-mono); white-space: nowrap; }
+.job-log-message { color: var(--text); word-break: break-word; }
 .apply-fields { width: 100%; border-collapse: collapse; font-size: 12px; }
 .apply-fields td { padding: 4px 6px; vertical-align: top; }
 .apply-field-label { color: var(--muted); font-weight: 600; width: 40%; }

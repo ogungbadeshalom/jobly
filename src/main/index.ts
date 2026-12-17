@@ -31,8 +31,10 @@ import { installMainWindowNavGuards } from './window-guards';
 import {
   AgentActivityTracker,
   humanizeOperation,
+  sanitizeDetail,
   type ActivityEvent
 } from './agent-activity';
+import { ApplyJobLogBuffer } from './apply-job-logs';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import {
   MemoryClient,
@@ -96,6 +98,13 @@ function readSessionSafe(): { profileId: string; at: string } | null {
  */
 const activityTracker = new AgentActivityTracker();
 activityTracker.onEmit = broadcastActivity;
+
+/**
+ * Actify replication feature 5: per-job log ring buffer (200 entries/job).
+ * Fed ONLY from the apply agent's real onActivity stream (executionId=jobId);
+ * read-only over IPC for the "View job log" dialog.
+ */
+const jobLogs = new ApplyJobLogBuffer();
 
 /** Route one sanitized activity event to every live window. */
 function broadcastActivity(e: ActivityEvent): void {
@@ -415,12 +424,26 @@ async function initStore(): Promise<void> {
       }
     },
     onActivity: (event) => {
-      activityTracker.emit({
+      const stamped = {
         ...event,
         timestamp: Date.now(),
         humanReadable: humanizeOperation(event.operation),
-        status: 'running'
-      });
+        status: 'running' as const
+      };
+      activityTracker.emit(stamped);
+      // Feature 5: apply executions key by jobId — capture the per-job log.
+      if (event.executionId && !/^(chat|search)-/.test(event.executionId)) {
+        const message = sanitizeDetail(event.detail || humanizeOperation(event.operation));
+        jobLogs.append(event.executionId, event.type, message);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) {
+            win.webContents.send('apply:job-log', {
+              jobId: event.executionId,
+              entry: { ts: stamped.timestamp, kind: event.type, message }
+            });
+          }
+        }
+      }
     },
     // Issue #123: OTP via the user's connected IMAP account(s) — fetched
     // read-only via the #114 stack, code extracted locally. Only the code
@@ -902,6 +925,11 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
+
+  // Feature 5 (Actify replication): per-job log — read-only evidence.
+  // 'apply:get-job-log' backfills the dialog; 'apply:job-log' streams live
+  // entries while the job is active. No actions are offered from the dialog.
+  ipcMain.handle('apply:get-job-log', (_e, jobId: string) => jobLogs.tail(String(jobId ?? '')));
 
   // Approve-inverted queue: toggle the "don't apply" flag on a queue row.
   // Excluded rows keep their state; the agent's queued() skips them, and

@@ -2,6 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { useDialogA11y } from './dialog-a11y';
 import { ProfilePicker } from './ProfilePicker';
 
+/** Feature 5 (Actify replication): one per-job log entry (read-only). */
+export interface JobLogEntryView {
+  ts: number;
+  kind: string;
+  message: string;
+}
+
 export interface ApplicationRowView {
   job_id: string;
   title: string;
@@ -75,6 +82,10 @@ interface Props {
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
   /** Dismiss the review dialog (Escape) without submitting (issue #34). */
   onDismissReview?: () => void;
+  /** Feature 5: backfill the per-job log when the dialog opens. */
+  onGetJobLog?: (jobId: string) => Promise<JobLogEntryView[]>;
+  /** Feature 5: live per-job log entry while the job is active. */
+  onJobLogEntry?: (cb: (payload: { jobId: string; entry: JobLogEntryView }) => void) => () => void;
 }
 
 const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
@@ -109,7 +120,9 @@ export function ApplyPanel({
   onRemove,
   onToggleExcluded,
   onLearn,
-  onDismissReview
+  onDismissReview,
+  onGetJobLog,
+  onJobLogEntry
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
@@ -117,6 +130,35 @@ export function ApplyPanel({
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [learnError, setLearnError] = useState<Record<string, string>>({});
   const reviewDialogRef = useDialogA11y(!!review, onDismissReview);
+  // Feature 5: per-job log dialog — backfilled on open, streamed live.
+  const [logJobId, setLogJobId] = useState<string | null>(null);
+  const [jobLog, setJobLog] = useState<JobLogEntryView[]>([]);
+  const logDialogRef = useDialogA11y(!!logJobId, () => setLogJobId(null));
+
+  useEffect(() => {
+    if (!logJobId || !onGetJobLog) return;
+    let stale = false;
+    void onGetJobLog(logJobId).then((entries) => {
+      if (!stale) setJobLog(entries ?? []);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [logJobId, onGetJobLog]);
+
+  useEffect(() => {
+    if (!logJobId || !onJobLogEntry) return undefined;
+    return onJobLogEntry((payload) => {
+      if (payload?.jobId === logJobId && payload.entry) {
+        setJobLog((prev) => [...prev, payload.entry]);
+      }
+    });
+  }, [logJobId, onJobLogEntry]);
+
+  const openJobLog = (jobId: string) => {
+    setJobLog([]);
+    setLogJobId(jobId);
+  };
 
   useEffect(() => {
     if (!review) setAnswers({});
@@ -240,6 +282,18 @@ export function ApplyPanel({
               {STATE_LABEL[row.state]}
               {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
             </span>
+            {/* Feature 5 (Actify replication): read-only evidence of what the
+                agent did on this job. */}
+            {onGetJobLog && (
+              <button
+                className="apply-view-log"
+                data-testid={`view-log-${row.job_id}`}
+                onClick={() => openJobLog(row.job_id)}
+                title="Show what the agent did on this application"
+              >
+                View log
+              </button>
+            )}
             {/* Issue #154: matched interview email preview under the badge. */}
             {row.state === 'interview' && row.interview_preview && (
               <span className="apply-interview-preview" title={row.interview_preview}>
@@ -309,6 +363,43 @@ export function ApplyPanel({
         ))}
       </ul>
       </div>
+
+      {logJobId && (
+        <div
+          className="jobs-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Job log"
+          ref={logDialogRef}
+        >
+          <div className="jobs-modal job-log-dialog" data-testid="job-log-dialog">
+            <header className="jobs-header">
+              <h2>
+                Job log{' '}
+                <span className="apply-company">
+                  {queue.find((r) => r.job_id === logJobId)?.title ?? logJobId}
+                </span>
+              </h2>
+              <button className="jobs-close" onClick={() => setLogJobId(null)} aria-label="Close job log">
+                ✕
+              </button>
+            </header>
+            <div className="jobs-list job-log-list">
+              {jobLog.length === 0 && (
+                <div className="jobs-empty">No activity recorded for this job yet.</div>
+              )}
+              {jobLog.map((entry, i) => (
+                <div key={`${entry.ts}-${i}`} className="job-log-entry">
+                  <span className="job-log-ts">
+                    {new Date(entry.ts).toLocaleTimeString()}
+                  </span>
+                  <span className="job-log-message">{entry.message}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {review && (
         <div

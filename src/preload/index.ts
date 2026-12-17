@@ -90,6 +90,13 @@ const api = {
   },
   continueAfterBlocker: (jobId: string) =>
     ipcRenderer.invoke('apply:blocker-continue', jobId),
+  // Feature 5 (Actify replication): per-job log — backfill + live stream.
+  getJobLog: (jobId: string) => ipcRenderer.invoke('apply:get-job-log', jobId),
+  onJobLog: (cb: (payload: unknown) => void) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload);
+    ipcRenderer.on('apply:job-log', listener);
+    return () => ipcRenderer.removeListener('apply:job-log', listener);
+  },
   // ── v2: Settings page + onboarding ───────────────────────────────────
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setProfile: (fields: Record<string, string>) =>
