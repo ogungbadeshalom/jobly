@@ -172,6 +172,11 @@ export default function App(): React.ReactElement {
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
+  // Actify replication §1.4-2: remaining recovered blockers, surfaced one at
+  // a time as the user continues through them.
+  const [applyBlockerQueue, setApplyBlockerQueue] = useState<
+    Array<{ jobId: string; kind?: string; message: string }>
+  >([]);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven).
   // Issue #148: the remembered-answers tab in Settings listens to the
   // apply:learned broadcast directly; this state remains as the wiring
@@ -527,6 +532,16 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Actify replication §1.4-2: re-show any unresolved blocker modal from
+    // main's persisted registry — a reload must not hide a waiting blocker.
+    // The modal shows one at a time; remaining ones queue in this state.
+    window.jobly
+      .getOutstandingBlockers?.()
+      .then((list) => {
+        const blockers = (list ?? []) as Array<{ jobId: string; kind?: string; message: string }>;
+        if (blockers.length > 0) setApplyBlockerQueue(blockers);
+      })
+      .catch(() => {});
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
     void refreshGate();
     // UI round 2 #6: apply the persisted theme on launch (default dark).
@@ -1276,6 +1291,12 @@ export default function App(): React.ReactElement {
               onClick={() => {
                 window.jobly.continueAfterBlocker(applyBlocker.jobId);
                 setApplyBlocker(null);
+                // Actify replication §1.4-2: show the next recovered blocker,
+                // if any (one at a time — the modal is single-blocker).
+                setApplyBlockerQueue((q) => {
+                  if (q.length > 0) setApplyBlocker(q[0]);
+                  return q.slice(1);
+                });
               }}
             >
               Continue

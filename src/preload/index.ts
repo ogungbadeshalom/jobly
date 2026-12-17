@@ -90,6 +90,9 @@ const api = {
   },
   continueAfterBlocker: (jobId: string) =>
     ipcRenderer.invoke('apply:blocker-continue', jobId),
+  // Actify replication §1.4-2: re-show unresolved blocker modals after a
+  // reload — the registry lives in main and persists to userData.
+  getOutstandingBlockers: () => ipcRenderer.invoke('apply:get-outstanding-blockers'),
   // ── v2: Settings page + onboarding ───────────────────────────────────
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setProfile: (fields: Record<string, string>) =>
