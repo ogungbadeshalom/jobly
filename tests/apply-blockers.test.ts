@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OutstandingBlockerRegistry } from '../src/main/apply-blockers';
@@ -71,6 +71,7 @@ describe('OutstandingBlockerRegistry', () => {
 
   it('a corrupt file loads as empty and is overwritten on next write', () => {
     const stateDir = join(dir, 'apply-state');
+    mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(stateDir, 'outstanding_blockers.json'), '{oops', 'utf8');
     const r = new OutstandingBlockerRegistry(dir);
     expect(r.outstanding()).toEqual([]);

@@ -77,6 +77,9 @@ const baseApi: Api = {
   // Issue #123: blocker modal (CAPTCHA / OTP timeout)
   onApplyBlocker: () => () => {},
   continueAfterBlocker: () => Promise.resolve({ ok: true }),
+  // Actify replication §1.4-2: persisted outstanding-blocker registry —
+  // App re-shows unresolved blockers on launch.
+  getOutstandingBlockers: () => Promise.resolve([]),
   setOnboardingStatus: () => Promise.resolve({ ok: true }),
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),
