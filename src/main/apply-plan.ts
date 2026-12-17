@@ -1,0 +1,177 @@
+import { normalizeAutonomyMode, type AutonomyMode } from './autonomy';
+export interface PlanQueueRow {
+  job_id: string;
+  state: string;
+  excluded?: number | boolean;
+}
+
+/** Source row shape for a plan: queue rows or approval/queue snapshots. */
+export interface PlanSourceRow {
+  job_id: string;
+  title: string;
+  company: string;
+  fit_score?: number | null;
+  state?: string;
+  excluded?: number;
+}
+
+export interface PlanJob {
+  jobId: string;
+  title: string;
+  company: string;
+  fitScore: number | null;
+  action: string;
+  state: string;
+  excluded: boolean;
+}
+
+export type PlanStatus = 'pending' | 'started' | 'cancelled';
+
+export interface PlanCard {
+  id: string;
+  title: string;
+  jobs: PlanJob[];
+  autonomyMode: AutonomyMode;
+  autonomyLine: string;
+  submissionLine: string;
+  status: PlanStatus;
+  buttons: { proceed: string; cancel: string };
+}
+
+export interface PlanStartOutcome {
+  ok: boolean;
+  started?: boolean;
+  queued?: number;
+  blocked?: string[];
+  error?: string;
+  profileId?: string;
+}
+
+let planSeq = 0;
+
+const AUTONOMY_LINES: Record<AutonomyMode, string> = {
+  'ask-first': 'Ask-first — nothing runs until you click Proceed.',
+  guided: "Guided — I'll pause for your review before each submission.",
+  'full-auto': "Full-auto — I'll run and submit without pausing for review."
+};
+
+const SUBMISSION_LINES: Record<AutonomyMode, string> = {
+  'ask-first': 'Submission: nothing runs until you click Proceed.',
+  guided: 'Submission: held for your review on each job.',
+  'full-auto':
+    'Submission: submits without per-job review; captcha stops and daily safety limits still apply.'
+};
+
+function actionFor(state: string, excluded: boolean): string {
+  if (excluded) return 'skipping (excluded)';
+  switch (state) {
+    case 'filling':
+      return 'filling…';
+    case 'awaiting-review':
+      return 'awaiting your review';
+    case 'submitted':
+      return 'submitted';
+    case 'interview':
+      return 'interview';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'skipped';
+    default:
+      return 'will fill';
+  }
+}
+
+export function buildPlanCard(
+  rows: PlanSourceRow[],
+  modeInput: unknown,
+  opts: { id?: string } = {}
+): PlanCard {
+  const mode = normalizeAutonomyMode(modeInput);
+  const jobs: PlanJob[] = rows.map((r) => {
+    const excluded = (r.excluded ?? 0) === 1 || (r.excluded as unknown) === true;
+    const state = r.state ?? 'queued';
+    return {
+      jobId: r.job_id,
+      title: r.title,
+      company: r.company,
+      fitScore: typeof r.fit_score === 'number' ? r.fit_score : null,
+      action: actionFor(state, excluded),
+      state,
+      excluded
+    };
+  });
+  const n = jobs.length;
+  return {
+    id: opts.id ?? `plan-${Date.now()}-${++planSeq}`,
+    title:
+      n === 0
+        ? 'Plan — No jobs queued yet'
+        : `Plan — Apply to ${n} best-fit job${n === 1 ? '' : 's'}`,
+    jobs,
+    autonomyMode: mode,
+    autonomyLine: AUTONOMY_LINES[mode],
+    submissionLine: SUBMISSION_LINES[mode],
+    status: 'pending',
+    buttons: { proceed: 'Proceed', cancel: 'Cancel' }
+  };
+}
+
+/** Recompute row actions from the live apply:queue broadcast (same state machine). */
+export function mergePlanRows(plan: PlanCard, queue: PlanQueueRow[]): PlanCard {
+  const byId = new Map(queue.map((r) => [r.job_id, r]));
+  return {
+    ...plan,
+    jobs: plan.jobs.map((j) => {
+      const live = byId.get(j.jobId);
+      if (!live) return j;
+      const state = live.state;
+      const excluded = !!live.excluded;
+      return { ...j, state, excluded, action: actionFor(state, excluded) };
+    })
+  };
+}
+
+export interface PlanActionResult {
+  ok: boolean;
+  started?: boolean;
+  queued?: number;
+  blocked?: string[];
+  error?: string;
+  profileId?: string;
+  message: string;
+  plan: PlanCard;
+}
+
+export async function applyPlanAction(
+  action: 'proceed' | 'cancel',
+  plan: PlanCard,
+  deps: { start: () => Promise<PlanStartOutcome> | PlanStartOutcome }
+): Promise<PlanActionResult> {
+  if (action === 'cancel') {
+    const message =
+      plan.status === 'cancelled'
+        ? 'Already cancelled — nothing was started.'
+        : "Cancelled — nothing was started. Tell me when you'd like to run the plan.";
+    return { ok: true, message, plan: { ...plan, status: 'cancelled' } };
+  }
+  const outcome = await deps.start();
+  if (!outcome.ok) {
+    return {
+      ...outcome,
+      message:
+        outcome.blocked && outcome.blocked.length > 0
+          ? `I can't start yet — ${outcome.blocked.includes('profile') ? 'your profile (name + email)' : 'email access'} is missing. Open Settings and fill it in, then try again.`
+          : `I couldn't start the run${outcome.error ? `: ${outcome.error}` : ''}. Try again.`,
+      plan
+    };
+  }
+  const started = !!outcome.started && (outcome.queued ?? 0) > 0;
+  return {
+    ...outcome,
+    message: started
+      ? `Started — working through ${outcome.queued ?? plan.jobs.length} job${(outcome.queued ?? plan.jobs.length) === 1 ? '' : 's'} now.`
+      : 'Your apply queue is empty — search for jobs first?',
+    plan: started ? { ...plan, status: 'started' } : plan
+  };
+}

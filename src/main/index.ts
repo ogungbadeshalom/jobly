@@ -24,6 +24,8 @@ import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { detectJobIntent } from './intent-router';
+import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
+import { shouldAutoSubmit } from './autonomy';
 import { progressNarration } from './search-progress';
 import { installMainWindowNavGuards } from './window-guards';
 import {
@@ -66,6 +68,7 @@ let agent: ApplyAgent | null = null;
 let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
+const plans = new Map<string, PlanCard>();
 let lastSearchKeywords: string[] | null = null;
 let updateService: UpdateService | null = null;
 /** Issue #157: graphiti gateway memory client (null = memory disabled). */
@@ -373,6 +376,16 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
       }
+      // Full-auto: auto-approve through the normal submit path once the fill
+      // operation releases. Captcha/OTP blockers never reach onReview,
+      // unanswered required questions still pause for a human, and submitted
+      // remains reachable only from awaiting-review.
+      if (shouldAutoSubmit(settings!.getAutonomyMode(), payload)) {
+        const jobId = payload.jobId;
+        setImmediate(() => {
+          void agent!.submit(jobId, {}).catch(() => {});
+        });
+      }
     },
     onStateChange: (jobId, state, row) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -573,6 +586,35 @@ function registerIpc(): void {
     if (!sender.isDestroyed()) sender.send('chat:status', text);
   };
 
+  // Move slice #4 approvals into the apply queue (idempotent per job). Shared
+  // by the plan-card preview (ask-first shows the rows before any run) and
+  // startApplyRun.
+  const enqueueApprovalsIntoQueue = (): void => {
+    for (const a of approvals!.list()) {
+      applyStore!.enqueue({
+        id: a.job_id,
+        title: a.title,
+        company: a.company,
+        url: a.url,
+        source: a.source,
+        fitScore: a.fitScore
+      });
+    }
+  };
+
+  const buildCurrentPlan = (mode: ReturnType<SettingsStore['getAutonomyMode']>): PlanCard => {
+    enqueueApprovalsIntoQueue();
+    const rows = applyStore!.queued().map((r) => ({
+      job_id: r.job_id,
+      title: r.title,
+      company: r.company,
+      fit_score: r.fitScore,
+      state: r.state,
+      excluded: r.excluded
+    }));
+    return buildPlanCard(rows, mode);
+  };
+
   ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
     // Slice #4 + v2 item 1 + v2 QA defects 1&2: when the user asks for jobs,
     // handleChatSend runs the search pipeline INSTEAD of the LLM (the LLM
@@ -663,10 +705,27 @@ function registerIpc(): void {
       },
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
-      // Autonomy fix: apply-intent chat messages ("apply to the best-fit jobs
-      // in my queue") start the real run — same gate/queue path as the
-      // "Start applying" button — instead of re-searching and going silent.
-      applyIntent: () => startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID }),
+      // v0.4.0: apply intent always produces a plan card. Ask-first waits for
+      // Proceed; guided/full-auto proceed through the same gate/queue path as
+      // the "Start applying" button. Full-auto auto-submits at review.
+      applyIntent: async () => {
+        const mode = settings!.getAutonomyMode();
+        const plan = buildCurrentPlan(mode);
+        plans.set(plan.id, plan);
+        if (mode === 'ask-first') {
+          return {
+            ok: true,
+            started: false,
+            queued: plan.jobs.length,
+            pendingConfirmation: true,
+            plan
+          };
+        }
+        const outcome = await startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID });
+        if (outcome.ok && outcome.started) plan.status = 'started';
+        plans.set(plan.id, plan);
+        return { ...outcome, plan };
+      },
       detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
       // Fix 1: every chat turn (even "hi") emits activity through the tracker.
       onActivity: (event) =>
@@ -681,6 +740,54 @@ function registerIpc(): void {
       context: { careerRoles: settings!.getPreference('careerRoles') ?? [] }
     });
   });
+
+  // v0.4.0 plan card: Proceed starts the run through startApplyRun; Cancel is
+  // a no-op that records a confirmation message. Both update the plan state.
+  ipcMain.handle(
+    'chat:plan',
+    async (
+      _e,
+      req?: {
+        action?: 'proceed' | 'cancel';
+        planId?: string;
+        profileId?: string;
+        conversationId?: number;
+      }
+    ) => {
+      const action = req?.action === 'cancel' ? 'cancel' : 'proceed';
+      const existing = req?.planId ? plans.get(req.planId) : undefined;
+      if (!existing) {
+        if (action === 'cancel') {
+          return {
+            ok: true,
+            message: 'Cancelled — nothing was started.',
+            plan: null
+          };
+        }
+        const outcome = await startApplyRun({
+          profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID
+        });
+        const message = outcome.ok
+          ? outcome.started
+            ? `Started — working through ${outcome.queued ?? 0} job${outcome.queued === 1 ? '' : 's'} now.`
+            : 'Your apply queue is empty — search for jobs first?'
+          : `I couldn't start the run${outcome.error ? `: ${outcome.error}` : ''}. Try again.`;
+        return { ...outcome, message, plan: null };
+      }
+      const res = await applyPlanAction(action, existing, {
+        start: () =>
+          startApplyRun({
+            profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID
+          })
+      });
+      plans.set(res.plan.id, res.plan);
+      if (typeof req?.conversationId === 'number' && store) {
+        const assistant = store.appendMessage(req.conversationId, 'assistant', res.message);
+        return { ...res, assistant };
+      }
+      return res;
+    }
+  );
 
   ipcMain.handle('jobs:latest', () => lastJobs);
 
@@ -756,18 +863,9 @@ function registerIpc(): void {
         ? requested
         : DEFAULT_PROFILE_ID;
     // Move slice #4 approvals into the apply queue (one job at a time).
-    for (const a of approvals!.list()) {
-      applyStore!.enqueue({
-        id: a.job_id,
-        title: a.title,
-        company: a.company,
-        url: a.url,
-        source: a.source,
-        // Issue #155: carry the approval payload's fitScore (from the
-        // deterministic ranker) so the queue processes best-fit first.
-        fitScore: a.fitScore
-      });
-    }
+    // Issue #155: carry the approval payload's fitScore (from the
+    // deterministic ranker) so the queue processes best-fit first.
+    enqueueApprovalsIntoQueue();
     const queue = applyStore!.queued();
     const next = queue[0];
     // Issue #157: refresh the per-company memory cache before the run so the
@@ -973,6 +1071,7 @@ function registerIpc(): void {
       chromeProfile: settings!.getPreference('chromeProfile'),
       memoryGatewayUrl: settings!.getPreference('memoryGatewayUrl'),
       memoryEnabled: settings!.getPreference('memoryEnabled'),
+      autonomyMode: settings!.getAutonomyMode(),
       // PR #204: configurable locate/grounding model (locate-model split).
       locateModel: settings!.getPreference('locateModel')
     }

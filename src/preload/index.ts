@@ -10,6 +10,11 @@ const api = {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   sendMessage: (conversationId: number, text: string) =>
     ipcRenderer.invoke('chat:send', conversationId, text),
+  // v0.4.0 plan card: Proceed starts the run; Cancel is a no-op with a message.
+  proceedPlan: (planId?: string, opts?: { profileId?: string; conversationId?: number }) =>
+    ipcRenderer.invoke('chat:plan', { action: 'proceed', planId, ...(opts ?? {}) }),
+  cancelPlan: (planId?: string, opts?: { profileId?: string; conversationId?: number }) =>
+    ipcRenderer.invoke('chat:plan', { action: 'cancel', planId, ...(opts ?? {}) }),
   onDelta: (cb: (conversationId: number, delta: string) => void) => {
     const listener = (_e: unknown, convId: number, delta: string) => cb(convId, delta);
     ipcRenderer.on('chat:delta', listener);

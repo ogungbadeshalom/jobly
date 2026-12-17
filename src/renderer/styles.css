@@ -349,6 +349,56 @@ body {
    no background, no border, no bubble. Comfortable spacing under the bubble. */
 /* Editorial round: replies read like text on a page â€” larger type, refined
    line-height, no chrome. Still transparent (plain-text contract). */
+.plan-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 12px 14px;
+  margin: 8px 0 12px;
+  max-width: 720px;
+}
+.plan-card-title {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.plan-card-jobs {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-card-job {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.plan-card-job-action {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.plan-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.plan-card-empty {
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.plan-card-message {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.plan-card-actions {
+  display: flex;
+  gap: 8px;
+}
 .assistant-text {
   max-width: 85%; padding: 2px 4px; margin-top: 2px;
   white-space: pre-wrap; word-wrap: break-word; font-size: 15px; line-height: 1.65;
