@@ -47,18 +47,21 @@ test('light theme gets a visible thumb color (not only dark-tuned literal)', () 
   assert.match(block[0], /var\(--(?:border|muted|faint|thumb)/);
 });
 
-test('Analytics link sits under search in the sidebar head, not the bottom stack', () => {
+test('Analytics tab sits in the sidebar tab strip, not the bottom stack', () => {
   const tsx = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'renderer', 'App.tsx'),
     'utf8'
   );
-  const headStart = tsx.indexOf('sidebar-head-left');
+  // v0.4.0: Analytics moved from a link under the search field into the
+  // sidebar tab strip (commit 1e269ed). It must live in the sidebar-tabs
+  // nav between the header and the conv list.
+  const tabsStart = tsx.indexOf('className="sidebar-tabs"');
   const convListStart = tsx.indexOf('className="conv-list"');
-  const analytics = tsx.indexOf('sidebar-analytics-link');
+  const analytics = tsx.indexOf('data-testid="sidebar-analytics"');
   const bottomStack = tsx.indexOf('sidebar-bottom');
-  assert.ok(headStart > -1 && convListStart > -1 && analytics > -1 && bottomStack > -1);
-  // Analytics must be inside sidebar-head-left and before the conv list…
-  assert.ok(analytics > headStart && analytics < convListStart, 'inside head, above list');
+  assert.ok(tabsStart > -1 && convListStart > -1 && analytics > -1 && bottomStack > -1);
+  // Analytics must be inside the tab strip, before the conv list…
+  assert.ok(analytics > tabsStart && analytics < convListStart, 'inside tab strip, above list');
   // …and must NOT appear inside the bottom stack.
   const bottomBlock = tsx.slice(bottomStack, tsx.indexOf('</aside>'));
   assert.ok(!bottomBlock.includes('Analytics'), 'removed from bottom stack');
@@ -66,7 +69,7 @@ test('Analytics link sits under search in the sidebar head, not the bottom stack
   assert.match(bottomBlock, /openSettings/);
 });
 
-test('header row: logo+search left, New chat+collapse right, Analytics below the row', () => {
+test('header row: logo+search left, New chat+collapse right, tab strip below the row', () => {
   const tsx = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'renderer', 'App.tsx'),
     'utf8'
@@ -78,12 +81,12 @@ test('header row: logo+search left, New chat+collapse right, Analytics below the
   assert.ok(head.includes('sidebar-head-left'), 'left cluster exists');
   assert.ok(head.includes('sidebar-collapse-toggle'), 'collapse toggle in header');
   assert.ok(head.includes('new-chat'), 'New chat in header');
-  // …Analytics renders between the head and the conv list (sibling, not
+  // …the tab strip renders between the head and the conv list (sibling, not
   // inside the header row), directly under the search field visually.
-  const analytics = tsx.indexOf('sidebar-analytics-link');
+  const tabs = tsx.indexOf('className="sidebar-tabs"');
   const headEnd = tsx.lastIndexOf('</div>', headClose);
-  assert.ok(analytics > headEnd, 'Analytics after the header row');
-  assert.ok(analytics < headClose, 'Analytics before the conv list');
+  assert.ok(tabs > headEnd, 'Tab strip after the header row');
+  assert.ok(tabs < headClose, 'Tab strip before the conv list');
 });
 
 test('header row order: New chat first, then collapse toggle (live-review swap)', () => {
@@ -126,18 +129,19 @@ test('hover kebab on chat rows shares the right-click context menu actions', () 
   assert.match(css2, /opacity:\s*0/, 'kebab hidden by default');
 });
 
-test('Analytics link is a first-class nav item (sized, bordered, visible label)', () => {
-  const block = css.match(/\.sidebar-analytics-link\s*\{[^}]*\}/);
-  assert.ok(block, 'analytics link rule exists');
-  assert.match(block[0], /width:\s*100%/, 'full-width under search');
+test('Analytics tab is a first-class nav item (sized, visible label, focus outline)', () => {
+  // v0.4.0: Analytics is now a sidebar-tab; assert the tab rule is styled
+  // and the Analytics tab has a visible label and a focus-visible outline.
+  const block = css.match(/\.sidebar-tab\s*\{[^}]*\}/);
+  assert.ok(block, 'sidebar tab rule exists');
   const pad = block[0].match(/padding:\s*(\d+)px/);
-  assert.ok(pad && Number(pad[1]) >= 8, `generous padding (${pad && pad[1]}px)`);
-  assert.match(block[0], /border:\s*1px solid/, 'bordered for prominence');
+  assert.ok(pad && Number(pad[1]) >= 6, `generous padding (${pad && pad[1]}px)`);
+  assert.match(css, /\.sidebar-tab:focus-visible/, 'focus-visible outline for keyboard nav');
   const tsx = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'renderer', 'App.tsx'),
     'utf8'
   );
-  const link = tsx.slice(tsx.indexOf('sidebar-analytics-link'), tsx.indexOf('sidebar-analytics-link') + 500);
+  const link = tsx.slice(tsx.indexOf('data-testid="sidebar-analytics"'), tsx.indexOf('data-testid="sidebar-analytics"') + 500);
   assert.match(link, /Analytics/, 'visible label');
 });
 
