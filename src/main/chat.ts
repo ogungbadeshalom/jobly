@@ -91,7 +91,7 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
       // Actify replication #4: profile-in-use pre-flight — user-actionable,
       // distinct from the settings gate.
       if (outcome.blocked.includes('profile-in-use')) {
-        return 'I can\'t start applying — the Chrome profile is in use (locked by another Jobly-launched browser). Close other Jobly-launched Chrome windows and try again — shall I hold the plan?';
+        return 'Chrome profile in use — close other Jobly-launched Chrome windows and try again. Shall I hold the plan?';
       }
       const missing = outcome.blocked.includes('profile')
         ? 'your profile (name + email)'
