@@ -1,15 +1,14 @@
 ﻿// @vitest-environment jsdom
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import React from 'react';
 import { renderApp, __setApiOverride, resetApiOverrides } from './app-test-helpers';
-import type { ApplicationRowView } from '../src/renderer/ApplyPanel';
+import type { ApplicationRowView, ReviewPayloadView } from '../src/renderer/ApplyPanel';
 
 /**
- * Applications panel collapsed by default (user request): the side panel must
- * NOT be open on app start. It auto-opens only when the apply agent starts
- * filling a job (a row transitions into `filling`), and stays collapsed
- * otherwise â€” collapsing it must persist until the next filling transition.
+ * v0.4.0: Applications is a sidebar tab in the same strip as Analytics and
+ * Inbox watch. It is hidden on app start (Chat is active), auto-selects on a
+ * filling transition, and switching to Chat minimizes it without losing state.
  */
 
 afterEach(() => {
@@ -27,83 +26,95 @@ const row = (id: string, state: ApplicationRowView['state']): ApplicationRowView
   error: ''
 });
 
-function captureQueueListener(): (rows: unknown) => void {
-  let listener: (rows: unknown) => void = () => {};
+const REVIEW: ReviewPayloadView = {
+  jobId: 'j1',
+  fields: [],
+  unmapped: [],
+  screenshot: null,
+  unansweredRequired: []
+};
+
+function captureListeners() {
+  let queueFn: (rows: unknown) => void = () => {};
+  let reviewFn: (payload: unknown) => void = () => {};
   __setApiOverride({
     onApplyQueue: (cb: (rows: unknown) => void) => {
-      listener = cb;
+      queueFn = cb;
+      return () => {};
+    },
+    onApplyReview: (cb: (payload: unknown) => void) => {
+      reviewFn = cb;
       return () => {};
     },
     getApplyQueue: () => Promise.resolve([])
   });
-  return (rows: unknown) => act(() => listener(rows));
+  return {
+    push: (rows: unknown) => act(() => queueFn(rows)),
+    review: (p: unknown) => act(() => reviewFn(p))
+  };
 }
 
-describe('Applications panel collapsed by default', () => {
-  it('is collapsed on app start â€” no Applications heading visible', async () => {
+describe('Applications tab visibility', () => {
+  it('is hidden on app start — Chat is the active view', async () => {
     render(renderApp());
     await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
-    expect(screen.queryByText('Start applying')).toBeNull();
+    expect(screen.getByTestId('chat-view').hidden).toBe(false);
+    expect(screen.getByTestId('applications-view').hidden).toBe(true);
   });
 
-  it('queued-only queue updates do NOT open the panel', async () => {
-    const push = captureQueueListener();
+  it('queued-only queue updates do NOT switch away from Chat', async () => {
+    const { push } = captureListeners();
     render(renderApp());
     await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
     push([row('j1', 'queued')]);
-    expect(screen.queryByText('Start applying')).toBeNull();
+    expect(screen.getByTestId('chat-view').hidden).toBe(false);
+    expect(screen.getByTestId('applications-view').hidden).toBe(true);
   });
 
-  it('opens when a row transitions into filling', async () => {
-    const push = captureQueueListener();
+  it('selects Applications when a row transitions into filling', async () => {
+    const { push } = captureListeners();
     render(renderApp());
     await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
     push([row('j1', 'queued')]);
-    expect(screen.queryByText('Start applying')).toBeNull();
+    expect(screen.getByTestId('applications-view').hidden).toBe(true);
     push([row('j1', 'filling')]);
-    expect(screen.getByText('Applications')).toBeTruthy();
-    // Issue #102: the run progress modal also shows the row title — the
-    // panel and the modal each render one instance.
+    expect(screen.getByTestId('applications-view').hidden).toBe(false);
+    expect(screen.getByTestId('chat-view').hidden).toBe(true);
     expect(screen.getAllByText('Job j1').length).toBeGreaterThan(0);
   });
 
-  it('stays collapsed after the user collapses it â€” no re-open on further updates', async () => {
-    const push = captureQueueListener();
+  it('stays on Chat after the user switches back during a filling run', async () => {
+    const { push } = captureListeners();
     render(renderApp());
     await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
     push([row('j1', 'filling')]);
-    expect(screen.getByText('Applications')).toBeTruthy();
-    // user collapses the panel
-    fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
-    expect(screen.queryByText('Start applying')).toBeNull();
-    // subsequent queue updates for the same filling run must not reopen it
+    expect(screen.getByTestId('applications-view').hidden).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /^chat$/i }));
+    expect(screen.getByTestId('chat-view').hidden).toBe(false);
     push([row('j1', 'filling'), row('j2', 'queued')]);
-    expect(screen.queryByText('Start applying')).toBeNull();
+    expect(screen.getByTestId('chat-view').hidden).toBe(false);
   });
 
-  it('expand button re-opens the panel after the user collapses it (v15-1)', async () => {
-    const push = captureQueueListener();
+  it('switches back to Applications on the NEXT filling transition after switching away', async () => {
+    const { push } = captureListeners();
     render(renderApp());
     await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
     push([row('j1', 'filling')]);
-    expect(screen.getByText('Applications')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
-    expect(screen.queryByText('Start applying')).toBeNull();
-    // the collapsed affordance itself must reopen the panel when clicked
-    fireEvent.click(screen.getByRole('button', { name: /expand applications panel/i }));
-    expect(screen.getByText('Applications')).toBeTruthy();
-    expect(screen.getAllByText('Job j1').length).toBeGreaterThan(0);
-  });
-
-  it('re-opens on the NEXT filling transition after being collapsed', async () => {
-    const push = captureQueueListener();
-    render(renderApp());
-    await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
-    push([row('j1', 'filling')]);
-    fireEvent.click(screen.getByRole('button', { name: "Collapse applications panel" }));
-    expect(screen.queryByText('Start applying')).toBeNull();
-    // next agent run: a second job starts filling
+    fireEvent.click(screen.getByRole('button', { name: /^chat$/i }));
+    expect(screen.getByTestId('chat-view').hidden).toBe(false);
     push([row('j1', 'submitted'), row('j2', 'filling')]);
-    expect(screen.getByText('Applications')).toBeTruthy();
+    expect(screen.getByTestId('applications-view').hidden).toBe(false);
+  });
+
+  it('review arriving while on Chat shows in Applications when selected', async () => {
+    const { push, review } = captureListeners();
+    render(renderApp());
+    await waitFor(() => expect(screen.queryByTestId('empty-state')).toBeTruthy());
+    push([row('j1', 'filling')]);
+    fireEvent.click(screen.getByRole('button', { name: /^chat$/i }));
+    review(REVIEW);
+    expect(screen.getByTestId('chat-view').hidden).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /^applications$/i }));
+    expect(screen.getByText('Review before submit')).toBeTruthy();
   });
 });

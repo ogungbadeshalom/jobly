@@ -205,7 +205,11 @@ Remove the blanket `modalOpen` composer disable (`App.tsx:1110`). Rules instead:
 - Composer stays live during JobsModal/RunProgressModal/blocker — chat messages route through intent handlers, so "skip Acme" works mid-run.
 - When a modal *must* be modal (review payload with unsaved edits), the chat returns a one-line reply: "Close the review dialog first, then I can submit" — an *answer*, not a dead composer.
 
-### 4.4 Reaching state without magic buttons
+### 4.4 Applications is a sidebar tab (v0.4.0 design decision)
+
+The Applications queue and review UI is a **tab in the sidebar tab strip** alongside Chat, Analytics and Inbox watch — not a floating panel over the chat. Selecting Chat gives the chat column its full width back; switching tabs is the minimize, so no collapse/expand affordance is needed. The run state lives in the `apply:queue` broadcast in App state, so filling continues while another tab is selected and a pending review appears the moment the Applications tab is opened (unsaved review answers also survive tab switches). A filling transition auto-selects Applications; queued-only updates never steal focus from Chat. Analytics and Inbox watch keep their existing dialog surfaces, launched from the same strip.
+
+### 4.5 Reaching state without magic buttons
 
 The reported failure's second half — the user had to discover ApplyPanel's "Start applying". After §1: the plan card **is** the start button, offered at the moment of intent. ApplyPanel remains for queue review (its real job), and its "Start applying" becomes redundant-but-consistent (same handler as the plan card's confirm). No action exists in only one surface.
 

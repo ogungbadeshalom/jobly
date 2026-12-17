@@ -46,6 +46,9 @@ interface Props {
   onCollapse?: () => void;
   /** User re-opens the panel from the collapsed affordance. */
   onExpand?: () => void;
+  /** v0.4.0: 'tab' renders as a full main-pane view (sidebar Applications tab),
+   * with no collapse affordance and no fixed overlay. */
+  variant?: 'floating' | 'tab';
   review: ReviewPayloadView | null;
   /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
   submitting?: boolean;
@@ -93,6 +96,7 @@ export function ApplyPanel({
   open = true,
   onCollapse,
   onExpand,
+  variant = 'floating',
   review,
   submitting,
   submitError,
@@ -118,7 +122,8 @@ export function ApplyPanel({
     if (!review) setAnswers({});
   }, [review]);
 
-  if (!open) {
+  const isTab = variant === 'tab';
+  if (!open && !isTab) {
     // Collapsed: only a slim expand affordance stays visible. The panel also
     // re-opens automatically on the next filling transition (handled by App).
     return (
@@ -134,7 +139,7 @@ export function ApplyPanel({
 
   // Issue #148: the remembered-answers surface moved to Settings. With no
   // queue and no review there is nothing to show in the chat area.
-  if (queue.length === 0 && !review) {
+  if (queue.length === 0 && !review && !isTab) {
     return null;
   }
 
@@ -172,7 +177,7 @@ export function ApplyPanel({
   const statusAnnouncement = parts.join(', ');
 
   return (
-    <div className="apply-panel">
+    <div className={`apply-panel${isTab ? ' apply-panel-tab' : ''}`}>
       {/* Issue #34: queue progress + review requests must reach screen
           readers even though this panel sits away from the chat focus. */}
       <div className="sr-only" aria-live="polite" role="status">
@@ -195,7 +200,7 @@ export function ApplyPanel({
           {onProfileChange && (
             <ProfilePicker value={profileId ?? 'default'} onChange={onProfileChange} />
           )}
-          {onCollapse && (
+          {onCollapse && !isTab && (
             <button
               className="apply-collapse"
               onClick={onCollapse}
