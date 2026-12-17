@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useDialogA11y } from './dialog-a11y';
 import type { RunView, RunItemView } from '../main/apply-run';
+import { classifyFailure, FAILURE_LABELS, type RunReport } from '../main/run-report';
 
 /**
  * Issue #102: run progress modal. During an application run the per-step
@@ -15,6 +16,8 @@ import type { RunView, RunItemView } from '../main/apply-run';
 
 interface Props {
   run: RunView | null;
+  /** Actify replication #3: terminal run-report card (final reason + taxonomy). */
+  report?: RunReport | null;
   /** User cancels the currently-filling application. */
   onCancel?: (jobId: string) => void;
   /** Dismiss the modal (allowed only when the run is complete). */
@@ -46,6 +49,7 @@ const STAGE_STEP: Record<string, number> = { opening: 1, filling: 2, review: 3 }
 
 export function RunProgressModal({
   run,
+  report,
   onCancel,
   onDismiss,
   onMinimize,
@@ -101,7 +105,36 @@ export function RunProgressModal({
           </div>
         </header>
         <div className="jobs-list run-body">
-          {complete && run.summary && (
+          {complete && report && (
+            <div className="run-summary run-report" role="status">
+              <div className="run-report-line">
+                <span className="run-summary-ok">{report.counts.submitted} submitted</span>
+                <span className="run-summary-fail">{report.counts.failed} failed</span>
+                <span className="run-summary-cancel">{report.counts.skipped} skipped</span>
+                <span className="run-report-duration">{report.durationLabel}</span>
+              </div>
+              {report.failureReasons.length > 0 && (
+                <div className="run-report-failures">
+                  <div className="run-report-failures-title">Top failure reasons</div>
+                  <ul>
+                    {report.failureReasons.slice(0, 3).map((f) => (
+                      <li key={f.kind}>
+                        {FAILURE_LABELS[f.kind]} ×{f.count}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="run-report-final">
+                {report.finalReason === 'completed'
+                  ? 'Run completed'
+                  : report.finalReason === 'error'
+                    ? `Run error${report.subState === 'crashed' ? ' — browser crashed' : ''}`
+                    : `Run stopped${report.subState === 'hung' ? ' — it stopped responding' : ''}`}
+              </div>
+            </div>
+          )}
+          {complete && !report && run.summary && (
             <div className="run-summary" role="status">
               {run.summary.submitted > 0 && (
                 <span className="run-summary-ok">{run.summary.submitted} submitted</span>
@@ -172,7 +205,7 @@ export function RunProgressModal({
                   {ITEM_LABEL[item.state] ?? item.state}
                 </span>
                 {item.state === 'failed' && item.error && (
-                  <span className="run-item-error">{item.error}</span>
+                  <span className="run-item-error">{FAILURE_LABELS[classifyFailure(item.error)]}</span>
                 )}
               </li>
             ))}
