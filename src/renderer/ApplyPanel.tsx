@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useDialogA11y } from './dialog-a11y';
 import { ProfilePicker } from './ProfilePicker';
+import { groupQueue, QueueSection } from './apply-groups';
 
 export interface ApplicationRowView {
   job_id: string;
@@ -87,6 +88,9 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   cancelled: "Won't apply"
 };
 
+/** v0.4.1 redesign: rows shown per section before a "Show 20 more" button. */
+const SECTION_PAGE_SIZE = 20;
+
 /**
  * Application progress + review-before-submit panel (slice #5, Linear-clean
  * tokens matching JobsModal: #08090a canvas, #6e79f4 accent, mono numbers).
@@ -116,6 +120,11 @@ export function ApplyPanel({
   // and a per-question error when it does not.
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [learnError, setLearnError] = useState<Record<string, string>>({});
+  // v0.4.1 redesign: per-section collapse + how many extra rows the user has
+  // revealed. Collapsed state is user-owned (survives live queue updates);
+  // sections default from collapsedByDefault.
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [expandedBy, setExpandedBy] = useState<Record<string, number>>({});
   const reviewDialogRef = useDialogA11y(!!review, onDismissReview);
 
   useEffect(() => {
@@ -123,8 +132,7 @@ export function ApplyPanel({
   }, [review]);
 
   const isTab = variant === 'tab';
-  if (!open && !isTab) {
-    // Collapsed: only a slim expand affordance stays visible. The panel also
+  if (!open && !isTab) {    // Collapsed: only a slim expand affordance stays visible. The panel also
     // re-opens automatically on the next filling transition (handled by App).
     return (
       <button
@@ -219,94 +227,26 @@ export function ApplyPanel({
         </div>
       </div>
       <ul className="apply-queue">
-        {queue.map((row) => (
-          <li key={row.job_id} className={`apply-row state-${row.state}`}>
-            <span className="apply-title">
-              {row.title}
-              {/* Issue #155: fit% chip — shows the ordering rationale (the
-                  run processes best-fit first). Unscored rows show no chip. */}
-              {typeof row.fitScore === 'number' && (
-                <span
-                  className="apply-fit-chip"
-                  data-testid={`fit-chip-${row.job_id}`}
-                  title="Fit score against your resume (higher = better match)"
-                >
-                  {Math.round(row.fitScore)}%
-                </span>
-              )}
-            </span>
-            <span className="apply-company">{row.company}</span>
-            <span className={`apply-state state-${row.state}`}>
-              {STATE_LABEL[row.state]}
-              {row.state === 'failed' && row.error ? ` — ${row.error}` : ''}
-            </span>
-            {/* Issue #154: matched interview email preview under the badge. */}
-            {row.state === 'interview' && row.interview_preview && (
-              <span className="apply-interview-preview" title={row.interview_preview}>
-                {row.interview_preview}
-              </span>
-            )}
-            {/* Approve-inverted queue: every fetched job is queued by default;
-                the user's only action is to EXCLUDE jobs they don't want.
-                Re-include returns the row to the working queue. */}
-            {onToggleExcluded && row.state === 'queued' && !row.excluded && (
-              <button
-                className="apply-exclude"
-                onClick={() => onToggleExcluded(row.job_id, true)}
-                title="Don't apply to this job — skip it in the queue"
-              >
-                Don&apos;t apply
-              </button>
-            )}
-            {onToggleExcluded && !!row.excluded && (
-              <>
-                <span className="apply-state state-excluded">Excluded</span>
-                <button
-                  className="apply-reinclude"
-                  onClick={() => onToggleExcluded(row.job_id, false)}
-                  title="Return this job to the apply queue"
-                >
-                  Re-include
-                </button>
-              </>
-            )}
-            {row.state === 'failed' && (
-              <button
-                className="apply-retry"
-                data-testid={`retry-${row.job_id}`}
-                onClick={() => onRetry(row.job_id)}
-                title="Retry this application"
-              >
-                Retry
-              </button>
-            )}
-            {/* Issue #188: dead failed/cancelled rows used to clog the queue
-                forever with Retry as the only action. Remove deletes the row
-                entirely (terminal states only — queued/filling rows are live
-                work and can't be removed; submitted rows are history). */}
-            {(row.state === 'failed' || row.state === 'cancelled') && onRemove && (
-              <button
-                className="apply-remove"
-                data-testid={`remove-${row.job_id}`}
-                onClick={() => onRemove(row.job_id)}
-                title="Remove this application from the queue"
-              >
-                Remove
-              </button>
-            )}
-            {/* v12 D3: a hung fill (auth wall, dead page) must be stoppable
-                from the UI — cancel from `filling`, same IPC as review cancel. */}
-            {row.state === 'filling' && onCancel && (
-              <button
-                className="apply-cancel-row"
-                onClick={() => onCancel(row.job_id)}
-                title="Stop filling this application"
-              >
-                Cancel
-              </button>
-            )}
-          </li>
-        ))}
+        {isTab
+          ? groupQueue(queue).map((section) => (
+              <QueueSectionView
+                key={section.key}
+                section={section}
+                collapsed={collapsed[section.key] ?? section.collapsedByDefault}
+                onToggle={() =>
+                  setCollapsed((prev) => ({ ...prev, [section.key]: !(prev[section.key] ?? section.collapsedByDefault) }))
+                }
+                expandedBy={expandedBy[section.key] ?? 0}
+                onShowMore={() =>
+                  setExpandedBy((prev) => ({ ...prev, [section.key]: (prev[section.key] ?? 0) + SECTION_PAGE_SIZE }))
+                }
+                onToggleExcluded={onToggleExcluded}
+                onRetry={onRetry}
+                onRemove={onRemove}
+                onCancel={onCancel}
+              />
+            ))
+          : queue.map((row) => <ApplyRow key={row.job_id} row={row} {...{ onToggleExcluded, onRetry, onRemove, onCancel }} />)}
       </ul>
       </div>
 
@@ -421,5 +361,178 @@ export function ApplyPanel({
         </div>
       )}
     </div>
+  );
+}
+
+interface RowActionProps {
+  onToggleExcluded?: (jobId: string, excluded: boolean) => void;
+  onRetry: (jobId: string) => void;
+  onRemove?: (jobId: string) => void;
+  onCancel?: (jobId: string) => void;
+}
+
+/** One queue row. Floating variant keeps the stacked layout; `compact` is the
+ * v0.4.1 tab layout: title + company on line one, status chip + actions
+ * inline, error/interview preview as subtext under the row. */
+function ApplyRow({
+  row,
+  compact,
+  onToggleExcluded,
+  onRetry,
+  onRemove,
+  onCancel
+}: RowActionProps & { row: ApplicationRowView; compact?: boolean }): React.ReactElement {
+  return (
+    <li className={`apply-row state-${row.state}${compact ? ' compact' : ''}`}>
+      <span className="apply-row-main">
+        <span className="apply-title">
+          {row.title}
+          {/* Issue #155: fit% chip — shows the ordering rationale (the
+              run processes best-fit first). Unscored rows show no chip. */}
+          {typeof row.fitScore === 'number' && (
+            <span
+              className="apply-fit-chip"
+              data-testid={`fit-chip-${row.job_id}`}
+              title="Fit score against your resume (higher = better match)"
+            >
+              {Math.round(row.fitScore)}%
+            </span>
+          )}
+        </span>
+        <span className="apply-company">{row.company}</span>
+        <span className="apply-row-actions">
+          {/* Approve-inverted queue: every fetched job is queued by default;
+              the user's only action is to EXCLUDE jobs they don't want. */}
+          {onToggleExcluded && row.state === 'queued' && !row.excluded && (
+            <button
+              className="apply-exclude"
+              onClick={() => onToggleExcluded(row.job_id, true)}
+              title="Don't apply to this job — skip it in the queue"
+            >
+              Don&apos;t apply
+            </button>
+          )}
+          {onToggleExcluded && !!row.excluded && (
+            <>
+              <span className="apply-state state-excluded">Excluded</span>
+              <button
+                className="apply-reinclude"
+                onClick={() => onToggleExcluded(row.job_id, false)}
+                title="Return this job to the apply queue"
+              >
+                Re-include
+              </button>
+            </>
+          )}
+          {row.state === 'failed' && (
+            <button
+              className="apply-retry"
+              data-testid={`retry-${row.job_id}`}
+              onClick={() => onRetry(row.job_id)}
+              title="Retry this application"
+            >
+              Retry
+            </button>
+          )}
+          {/* Issue #188: dead failed/cancelled rows used to clog the queue
+              forever. Remove deletes the row entirely (terminal states only). */}
+          {(row.state === 'failed' || row.state === 'cancelled') && onRemove && (
+            <button
+              className="apply-remove"
+              data-testid={`remove-${row.job_id}`}
+              onClick={() => onRemove(row.job_id)}
+              title="Remove this application from the queue"
+            >
+              Remove
+            </button>
+          )}
+          {/* v12 D3: a hung fill (auth wall, dead page) must be stoppable
+              from the UI — cancel from `filling`, same IPC as review cancel. */}
+          {row.state === 'filling' && onCancel && (
+            <button
+              className="apply-cancel-row"
+              data-testid={`cancel-row-${row.job_id}`}
+              onClick={() => onCancel(row.job_id)}
+              title="Stop filling this application"
+            >
+              Cancel
+            </button>
+          )}
+        </span>
+        <span className={`apply-state state-${row.state}`}>{STATE_LABEL[row.state]}</span>
+      </span>
+      {/* Subtext (issue #154 interview preview; failure reason text arrives
+          in v0.4.1 typed-reasons) — always the second visual line, never a
+          floating node. */}
+      {row.state === 'interview' && row.interview_preview && (
+        <span className={compact ? 'apply-row-subtext' : 'apply-interview-preview'} title={row.interview_preview}>
+          {row.interview_preview}
+        </span>
+      )}
+      {row.state === 'failed' && row.error && (
+        <span className={compact ? 'apply-row-subtext apply-row-subtext-error' : 'apply-state state-failed'}>
+          {row.error}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** Collapsible section with a count header and pagination for the tab
+ * variant. Empty sections render nothing. */
+function QueueSectionView({
+  section,
+  collapsed,
+  onToggle,
+  expandedBy,
+  onShowMore,
+  onToggleExcluded,
+  onRetry,
+  onRemove,
+  onCancel
+}: QueueSection & {
+  collapsed: boolean;
+  onToggle: () => void;
+  expandedBy: number;
+  onShowMore: () => void;
+} & RowActionProps): React.ReactElement | null {
+  if (section.rows.length === 0) return null;
+  const visible = collapsed ? [] : section.rows.slice(0, SECTION_PAGE_SIZE + expandedBy);
+  const hiddenCount = collapsed ? 0 : section.rows.length - visible.length;
+  return (
+    <>
+      <li className="apply-section" data-section={section.key}>
+        <button
+          className="apply-section-head"
+          data-testid={`section-${section.key}`}
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+        >
+          <span className="apply-section-caret" aria-hidden="true">
+            {collapsed ? '▸' : '▾'}
+          </span>
+          <span className="apply-section-label">{section.label}</span>
+          <span className="apply-section-count">{section.rows.length}</span>
+        </button>
+      </li>
+      {visible.map((row) => (
+        <ApplyRow
+          key={row.job_id}
+          row={row}
+          compact
+          onToggleExcluded={onToggleExcluded}
+          onRetry={onRetry}
+          onRemove={onRemove}
+          onCancel={onCancel}
+        />
+      ))}
+      {hiddenCount > 0 && (
+        <li className="apply-show-more-wrap">
+          <button className="apply-show-more" onClick={onShowMore}>
+            Show 20 more ({hiddenCount})
+          </button>
+        </li>
+      )}
+    </>
   );
 }

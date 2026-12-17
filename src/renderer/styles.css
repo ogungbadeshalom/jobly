@@ -648,6 +648,75 @@ body {
   padding: 10px 12px; display: flex; flex-direction: column; gap: 2px;
 }
 .apply-title { font-weight: 600; color: var(--text); font-size: 13px; }
+/* ── v0.4.1 Applications tab redesign: grouped compact layout ── */
+/* Section header rows: clickable collapse toggles with counts. */
+.apply-section-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  background: transparent; border: none; cursor: pointer; font-family: inherit;
+  padding: 8px 4px 4px; margin-top: 6px;
+}
+.apply-section:first-child .apply-section-head { margin-top: 0; padding-top: 0; }
+.apply-section-caret { color: var(--muted); font-size: 10px; width: 12px; }
+.apply-section-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted);
+}
+.apply-section-count {
+  font-size: 10px; font-weight: 700; color: var(--text);
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 0 7px; line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.apply-section-head:hover .apply-section-label { color: var(--text); }
+.apply-show-more-wrap { display: flex; justify-content: center; padding: 4px 0 2px; }
+.apply-show-more {
+  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  border-radius: var(--radius-sm); padding: 4px 12px; font-size: 11px; font-weight: 600;
+  cursor: pointer; font-family: inherit; font-variant-numeric: tabular-nums;
+}
+.apply-show-more:hover { border-color: var(--accent); color: var(--accent); }
+/* Compact one-line rows (tab variant): title + company inline, status chip and
+   actions right-aligned, subtext (error / interview preview) as line two. */
+.apply-row.compact {
+  flex-direction: column; gap: 3px; padding: 8px 12px;
+}
+.apply-row.compact .apply-row-main {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.apply-row.compact .apply-title {
+  font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+.apply-row.compact .apply-company { font-size: 12px; white-space: nowrap; flex-shrink: 10000; }
+.apply-row.compact .apply-row-actions {
+  margin-left: auto; display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+}
+.apply-row.compact .apply-row-actions .apply-exclude,
+.apply-row.compact .apply-row-actions .apply-reinclude,
+.apply-row.compact .apply-row-actions .apply-retry,
+.apply-row.compact .apply-row-actions .apply-remove,
+.apply-row.compact .apply-row-actions .apply-cancel-row {
+  margin-top: 0; align-self: center;
+}
+/* Status chip: pill treatment so the state reads at a glance in one line. */
+.apply-row.compact .apply-state {
+  margin-top: 0; margin-left: auto; font-size: 11px; font-weight: 600;
+  border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px;
+  background: var(--surface); flex-shrink: 0; font-variant-numeric: tabular-nums;
+}
+.apply-row.compact .apply-state.state-awaiting-review { border-color: var(--accent); }
+.apply-row.compact .apply-state.state-filling { border-color: var(--warning); }
+.apply-row.compact .apply-state.state-submitted { border-color: var(--success); }
+.apply-row.compact .apply-state.state-interview { border-color: #818cf8; }
+.apply-row.compact .apply-state.state-failed { border-color: var(--danger); }
+.apply-row.compact .apply-state.state-excluded { border-color: var(--warning); margin-left: 0; }
+.apply-row.compact .apply-row-actions .apply-state { margin-left: 0; }
+/* Subtext line under a compact row (failure reasons, interview previews). */
+.apply-row-subtext {
+  font-size: 11px; color: var(--muted); word-break: break-word;
+  padding-left: 2px;
+}
+.apply-row-subtext-error { color: var(--danger); }
 /* Issue #155: fit% chip — ordering rationale on each queue row. */
 .apply-fit-chip {
   display: inline-block; margin-left: 6px; padding: 1px 6px;
