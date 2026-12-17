@@ -110,7 +110,7 @@ export function RunProgressModal({
               <div className="run-report-line">
                 <span className="run-summary-ok">{report.counts.submitted} submitted</span>
                 <span className="run-summary-fail">{report.counts.failed} failed</span>
-                <span className="run-summary-cancel">{report.counts.skipped} skipped</span>
+                <span className="run-summary-cancel">{report.counts.skipped} cancelled</span>
                 <span className="run-report-duration">{report.durationLabel}</span>
               </div>
               {report.failureReasons.length > 0 && (
@@ -125,13 +125,12 @@ export function RunProgressModal({
                   </ul>
                 </div>
               )}
-              <div className="run-report-final">
-                {report.finalReason === 'completed'
-                  ? 'Run completed'
-                  : report.finalReason === 'error'
-                    ? `Run error${report.subState === 'crashed' ? ' — browser crashed' : ''}`
-                    : `Run stopped${report.subState === 'hung' ? ' — it stopped responding' : ''}`}
-              </div>
+              {/* Sub-state refines the title ("Run stopped") — it never repeats it. */}
+              {report.subState && (
+                <div className="run-report-final">
+                  {report.subState === 'crashed' ? 'Browser crashed' : 'It stopped responding'}
+                </div>
+              )}
             </div>
           )}
           {complete && !report && run.summary && (
