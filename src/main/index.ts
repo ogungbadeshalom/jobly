@@ -361,6 +361,10 @@ async function initStore(): Promise<void> {
     },
     // v2 settings-wins: Settings answers beat learned answers on conflict.
     settingsLookup: (q) => settings!.lookupAnswer(q, () => null),
+    // Locate-model split (PR #204): read per-call so a Settings change takes
+    // effect on the next model-backed call without a restart. Unset → the
+    // current single-model behavior.
+    locateModelPrefs: () => ({ locateModel: settings!.getPreference('locateModel') as string | null }),
     // C.Q ("Commonly Asked Questions") pairs: user-entered answers for fields
     // the AI cannot infer — precedence profile > C.Q > learned (mapForm).
     cqLookup: (q) => settings!.lookupCqAnswer(q),
@@ -968,7 +972,9 @@ function registerIpc(): void {
       showApplyBrowser: settings!.getPreference('showApplyBrowser'),
       chromeProfile: settings!.getPreference('chromeProfile'),
       memoryGatewayUrl: settings!.getPreference('memoryGatewayUrl'),
-      memoryEnabled: settings!.getPreference('memoryEnabled')
+      memoryEnabled: settings!.getPreference('memoryEnabled'),
+      // PR #204: configurable locate/grounding model (locate-model split).
+      locateModel: settings!.getPreference('locateModel')
     }
   }));
 
