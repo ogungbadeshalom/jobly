@@ -88,6 +88,11 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
 export function applyStartNarration(outcome: ApplyStartOutcome): string {
   if (!outcome.ok) {
     if (outcome.blocked && outcome.blocked.length > 0) {
+      // Actify replication #4: profile-in-use pre-flight — user-actionable,
+      // distinct from the settings gate.
+      if (outcome.blocked.includes('profile-in-use')) {
+        return 'I can\'t start applying — the Chrome profile is in use (locked by another Jobly-launched browser). Close other Jobly-launched Chrome windows and try again — shall I hold the plan?';
+      }
       const missing = outcome.blocked.includes('profile')
         ? 'your profile (name + email)'
         : 'email access';
@@ -154,6 +159,7 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
       result: { plan: { id: 'p', title: 'Plan', jobs: [], autonomyMode: 'ask-first' } as unknown as PlanCard }
     },
     { name: 'apply blocked', text: applyStartNarration({ ok: false, blocked: ['profile'] }) },
+    { name: 'apply profile-in-use', text: applyStartNarration({ ok: false, blocked: ['profile-in-use'] }) },
     { name: 'apply empty', text: applyStartNarration({ ok: true, started: false, queued: 0 }) },
     { name: 'apply clarifying', text: applyClarifyingReply() }
   ];

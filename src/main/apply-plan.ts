@@ -168,7 +168,9 @@ export async function applyPlanAction(
       ...outcome,
       message:
         outcome.blocked && outcome.blocked.length > 0
-          ? `I can't start yet — ${outcome.blocked.includes('profile') ? 'your profile (name + email)' : 'email access'} is missing. Open Settings and fill it in, then try again.`
+          ? outcome.blocked.includes('profile-in-use')
+            ? `I can't start yet — the Chrome profile is in use. Close other Jobly-launched Chrome windows and try again.`
+            : `I can't start yet — ${outcome.blocked.includes('profile') ? 'your profile (name + email)' : 'email access'} is missing. Open Settings and fill it in, then try again.`
           : `I couldn't start the run${outcome.error ? `: ${outcome.error}` : ''}. Try again.`,
       plan
     };
