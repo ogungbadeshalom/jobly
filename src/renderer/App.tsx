@@ -34,7 +34,12 @@ import {
 import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
-import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import {
+  ApplyPanel,
+  ApplicationRowView,
+  ReviewPayloadView,
+  RunOutcomeCountsView
+} from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
@@ -154,6 +159,9 @@ export default function App(): React.ReactElement {
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
+  // Actify replication §1.4-1: last run's counts from the durable JSONL
+  // ledger — recovered once on mount so a reload keeps the run narrative.
+  const [lastRunOutcomes, setLastRunOutcomes] = useState<RunOutcomeCountsView | null>(null);
   // Applications is a sidebar tab view (v0.4.0): switching tabs is the
   // minimize; the run state lives in applyQueue, so it survives tab switches.
   const [sidebarTab, setSidebarTab] = useState<'chat' | 'applications'>('chat');
@@ -527,6 +535,12 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Actify replication §1.4-1: recover the last run's counts from the
+    // durable ledger on startup (a reload doesn't lose the narrative).
+    window.jobly
+      .getRunOutcomes?.()
+      .then((c) => setLastRunOutcomes((c as RunOutcomeCountsView) ?? null))
+      .catch(() => {});
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
     void refreshGate();
     // UI round 2 #6: apply the persisted theme on launch (default dark).
@@ -1217,6 +1231,7 @@ export default function App(): React.ReactElement {
           <ApplyPanel
             variant="tab"
             queue={applyQueue}
+            lastRunOutcomes={lastRunOutcomes}
             review={applyReview}
             onStart={startApply}
             profileId={applyProfile}

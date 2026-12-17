@@ -594,6 +594,8 @@ body {
   padding: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); overflow-y: auto;
 }
 .apply-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+/* Actify replication §1.4-1: recovered last-run counts under the panel head. */
+.apply-last-run { color: var(--muted); font-size: 12px; margin: -6px 0 10px; display: flex; gap: 10px; flex-wrap: wrap; }
 .apply-head-actions { display: flex; align-items: center; gap: 8px; }
 .apply-collapse {
   background: transparent; color: var(--muted); border: 1px solid var(--border);

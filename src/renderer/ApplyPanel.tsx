@@ -37,8 +37,20 @@ export interface ReviewPayloadView {
   companyContext?: string | null;
 }
 
+/** Actify replication §1.4-1: last run's counts recovered from the durable
+ * JSONL ledger (main) — shown in the panel header so a reload keeps the
+ * previous run's narrative even though queue rows were swept. */
+export interface RunOutcomeCountsView {
+  submitted: number;
+  failed: number;
+  skipped: number;
+  cancelled: number;
+}
+
 interface Props {
   queue: ApplicationRowView[];
+  /** Recovered last-run counts; null when no run has ever been recorded. */
+  lastRunOutcomes?: RunOutcomeCountsView | null;
   /** Panel visibility — collapsed by default; App auto-opens on a filling
    * transition. Optional so existing tests render the open panel directly. */
   open?: boolean;
@@ -93,6 +105,7 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
  */
 export function ApplyPanel({
   queue,
+  lastRunOutcomes,
   open = true,
   onCollapse,
   onExpand,
@@ -195,6 +208,20 @@ export function ApplyPanel({
             ({queue.length})
           </span>
         </h3>
+        {/* Actify replication §1.4-1: recovered last-run counts from the
+            durable ledger — visible even after the queue rows were swept. */}
+        {lastRunOutcomes && (
+          <div className="apply-last-run" data-testid="apply-last-run">
+            Last run:{' '}
+            {lastRunOutcomes.submitted > 0 && <span>{lastRunOutcomes.submitted} submitted</span>}
+            {lastRunOutcomes.failed > 0 && <span>{lastRunOutcomes.failed} failed</span>}
+            {lastRunOutcomes.skipped > 0 && <span>{lastRunOutcomes.skipped} skipped</span>}
+            {lastRunOutcomes.cancelled > 0 && <span>{lastRunOutcomes.cancelled} cancelled</span>}
+            {lastRunOutcomes.submitted + lastRunOutcomes.failed + lastRunOutcomes.skipped + lastRunOutcomes.cancelled === 0 && (
+              <span>no outcomes recorded</span>
+            )}
+          </div>
+        )}
         <div className="apply-head-actions">
           {/* Issue #153: named browser profile picker — only when wired. */}
           {onProfileChange && (
