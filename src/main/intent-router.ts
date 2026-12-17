@@ -19,10 +19,19 @@ const SEARCH_PATTERNS: RegExp[] = [
 ];
 
 // "apply to jobs for me" / "apply for me" — the apply pipeline. Also matches
-// the gerund ("start applying to…"), which previously fell through to null.
+// the gerund ("start applying to…"), which previously fell through to null,
+// and noun-before-verb compound phrasings ("find roles and apply to the best
+// ones") where the job noun precedes "apply" — those previously routed as
+// plain search and the turn announced work it never started.
 const APPLY_PATTERNS: RegExp[] = [
   /\bapply(ing)?\b[^.?!]*\b(jobs?|positions?|roles?|for me)\b/i,
+  /\b(jobs?|applications?|roles?|positions?|openings?)\b[^.?!]*\bapply(ing)?\b/i,
   /\b(jobs?|applications?)\b[^.?!]*\bapply(ing)?\b/i,
+  // Cross-sentence compound commands ("Find the best roles. Apply to them.")
+  // and "apply to/for the best…" with the noun in an earlier clause: an apply
+  // verb anywhere in a message that also names job nouns anywhere.
+  /\bapply(ing)?\b[\s\S]*\b(jobs?|positions?|roles?|openings?|match(es)?|ones?|top|best)\b/i,
+  /\b(find|search|show|get)\b[^.?!]*\b(jobs?|positions?|roles?|openings?)\b[\s\S]*\bapply(ing)?\b/i,
   /\bfill\b[^.?!]*\bapplication/i
 ];
 
