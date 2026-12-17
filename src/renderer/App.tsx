@@ -34,7 +34,7 @@ import {
 import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
-import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import { ApplyPanel, ApplicationRowView, ReviewPayloadView, JobLogEntryView } from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
@@ -1230,6 +1230,10 @@ export default function App(): React.ReactElement {
             onToggleExcluded={toggleExcluded}
             onLearn={learnAnswer}
             onDismissReview={() => setApplyReview(null)}
+            onGetJobLog={
+              window.jobly.getJobLog as unknown as (jobId: string) => Promise<JobLogEntryView[]>
+            }
+            onJobLogEntry={window.jobly.onJobLog}
           />
         </div>
       </main>
