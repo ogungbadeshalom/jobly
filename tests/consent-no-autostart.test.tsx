@@ -86,8 +86,8 @@ describe('consent: search never auto-starts applying', () => {
     });
     render(helpers.renderApp());
     for (const fn of queueListeners) fn(QUEUE_ROWS);
-    // panel is collapsed by default — expand it like the user would
-    fireEvent.click(await screen.findByRole('button', { name: /expand applications panel/i }));
+    // Applications tab is hidden on start — select it like the user would
+    fireEvent.click(screen.getByRole('button', { name: /^applications$/i }));
     const btn = await screen.findByRole('button', { name: /start applying/i });
     fireEvent.click(btn);
     await waitFor(() => expect(startApply).toHaveBeenCalledTimes(1));

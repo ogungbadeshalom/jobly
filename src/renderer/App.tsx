@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
 import { default as Mail } from 'lucide-react/dist/esm/icons/mail';
+import { default as MessageSquare } from 'lucide-react/dist/esm/icons/message-square';
+import { default as ClipboardList } from 'lucide-react/dist/esm/icons/clipboard-list';
 import { InboxPanel } from './InboxPanel';
 import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
 import { default as SearchIcon } from 'lucide-react/dist/esm/icons/search';
@@ -152,11 +154,10 @@ export default function App(): React.ReactElement {
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
-  // Applications panel collapsed by default (user request): it opens only when
-  // the apply agent transitions a row into `filling`, and the user can collapse
-  // it any time — it stays collapsed until the NEXT filling transition.
-  const [applyOpen, setApplyOpen] = useState(false);
-  const applyWasFillingRef = useRef(false);
+  // Applications is a sidebar tab view (v0.4.0): switching tabs is the
+  // minimize; the run state lives in applyQueue, so it survives tab switches.
+  const [sidebarTab, setSidebarTab] = useState<'chat' | 'applications'>('chat');
+  const applyFillingRef = useRef<Set<string>>(new Set());
   // Issue #102: run progress modal — replaces per-step chat narration.
   const [runDismissed, setRunDismissed] = useState(false);
   // Issue #172: minimized = hidden while the run continues; the floating
@@ -577,17 +578,19 @@ export default function App(): React.ReactElement {
     const unsubQueue = window.jobly.onApplyQueue((rows) => {
       const next = (rows as ApplicationRowView[]) ?? [];
       setApplyQueue(next);
-      // Auto-open the panel only on a filling transition: any row newly in
-      // `filling` state since the last queue update. Collapsed stays collapsed
-      // until the next run starts filling a job.
-      const anyFilling = next.some((r) => r.state === 'filling');
-      if (anyFilling && !applyWasFillingRef.current) {
-        setApplyOpen(true);
+      // Auto-select Applications only on a new filling transition (a job
+      // newly in `filling`). A user who switches to Chat stays there until
+      // the next job starts filling.
+      const fillingIds = new Set(
+        next.filter((r) => r.state === 'filling').map((r) => r.job_id)
+      );
+      if ([...fillingIds].some((id) => !applyFillingRef.current.has(id))) {
+        setSidebarTab('applications');
         // Issue #102: a new run re-opens the progress modal even if the
         // previous run's end state was dismissed.
         setRunDismissed(false);
       }
-      applyWasFillingRef.current = anyFilling;
+      applyFillingRef.current = fillingIds;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
       const p = payload as ReviewPayloadView;
@@ -692,6 +695,7 @@ export default function App(): React.ReactElement {
   }, [messages]);
 
   const openConversation = async (id: number) => {
+    setSidebarTab('chat');
     setActiveId(id);
     // Bug fix (activity persists into new chats): activity events carry an
     // executionId scoped to the conversation that produced them — switching
@@ -703,6 +707,7 @@ export default function App(): React.ReactElement {
   };
 
   const newChat = () => {
+    setSidebarTab('chat');
     setActiveId(null);
     setMessages([]);
     setActivityEvents([]);
@@ -929,28 +934,55 @@ export default function App(): React.ReactElement {
             )}
           </button>
         </div>
-        {/* Live-review: Analytics sits directly under the search field /
-            header row — quiet sidebar link, not a heavy bottom-stack button. */}
+        {/* v0.4.0 design decision: Applications lives in the sidebar tab strip
+            with Analytics and Inbox watch (no floating overlay on the chat). */}
         {!sidebarBodyHidden && (
-          <button
-            className="sidebar-analytics-link"
-            onClick={() => setAnalyticsOpen(true)}
-            data-testid="sidebar-analytics"
-          >
-            <BarChart3 size={14} aria-hidden="true" className="sidebar-btn-icon" />
-            Analytics
-          </button>
-        )}
-        {/* Issue #114: inbox watch — recruiter replies, interview invites, statuses. */}
-        {!sidebarBodyHidden && (
-          <button
-            className="sidebar-analytics-link"
-            onClick={() => setInboxOpen(true)}
-            data-testid="sidebar-inbox"
-          >
-            <Mail size={14} aria-hidden="true" className="sidebar-btn-icon" />
-            Inbox watch
-          </button>
+          <nav className="sidebar-tabs" aria-label="Workspace">
+            <button
+              type="button"
+              className={`sidebar-tab ${sidebarTab === 'chat' ? 'active' : ''}`}
+              aria-current={sidebarTab === 'chat' ? 'page' : undefined}
+              onClick={() => setSidebarTab('chat')}
+              data-testid="sidebar-chat"
+            >
+              <MessageSquare size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Chat
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${sidebarTab === 'applications' ? 'active' : ''}`}
+              aria-current={sidebarTab === 'applications' ? 'page' : undefined}
+              onClick={() => setSidebarTab('applications')}
+              data-testid="sidebar-applications"
+            >
+              <ClipboardList size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Applications
+              {applyQueue.length > 0 && (
+                <span className="sidebar-tab-count" aria-hidden="true">
+                  {applyQueue.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="sidebar-tab"
+              onClick={() => setAnalyticsOpen(true)}
+              data-testid="sidebar-analytics"
+            >
+              <BarChart3 size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Analytics
+            </button>
+            {/* Issue #114: inbox watch — recruiter replies, interview invites, statuses. */}
+            <button
+              type="button"
+              className="sidebar-tab"
+              onClick={() => setInboxOpen(true)}
+              data-testid="sidebar-inbox"
+            >
+              <Mail size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Inbox watch
+            </button>
+          </nav>
         )}
         <div className="conv-list" role="list">
           {/* Issue #147: label the chats list, matching the sidebar's other
@@ -1105,6 +1137,7 @@ export default function App(): React.ReactElement {
             </button>
           </div>
         )}
+        <div className="chat-view" hidden={sidebarTab !== 'chat'} data-testid="chat-view">
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
             <div className="empty-state" data-testid="empty-state">
@@ -1173,6 +1206,32 @@ export default function App(): React.ReactElement {
             <SendHorizonal size={16} aria-hidden="true" />
           </button>
         </div>
+        </div>
+        {/* Applications tab view: queue rows + review live in the main pane.
+            Kept mounted while hidden so unsaved review answers survive tab switches. */}
+        <div
+          className="applications-view"
+          hidden={sidebarTab !== 'applications'}
+          data-testid="applications-view"
+        >
+          <ApplyPanel
+            variant="tab"
+            queue={applyQueue}
+            review={applyReview}
+            onStart={startApply}
+            profileId={applyProfile}
+            onProfileChange={setApplyProfile}
+            onSubmit={submitApplication}
+            submitting={submitting}
+            submitError={submitError}
+            onCancel={cancelApplication}
+            onRetry={retryApplication}
+            onRemove={removeApplication}
+            onToggleExcluded={toggleExcluded}
+            onLearn={learnAnswer}
+            onDismissReview={() => setApplyReview(null)}
+          />
+        </div>
       </main>
       <JobsModal
         open={jobsOpen}
@@ -1202,24 +1261,6 @@ export default function App(): React.ReactElement {
           onStopAll={stopEntireRun}
         />
       )}
-      <ApplyPanel
-        open={applyOpen}        onCollapse={() => setApplyOpen(false)}
-        onExpand={() => setApplyOpen(true)}
-        queue={applyQueue}
-        review={applyReview}
-        onStart={startApply}
-        profileId={applyProfile}
-        onProfileChange={setApplyProfile}
-        onSubmit={submitApplication}
-        submitting={submitting}
-        submitError={submitError}
-        onCancel={cancelApplication}
-        onRetry={retryApplication}
-        onRemove={removeApplication}
-        onToggleExcluded={toggleExcluded}
-        onLearn={learnAnswer}
-        onDismissReview={() => setApplyReview(null)}
-      />
       {/* Issue #123: human-in-the-loop blocker — CAPTCHA to solve in the
           visible browser window, or OTP not found. Continue releases the run. */}
       {applyBlocker && (

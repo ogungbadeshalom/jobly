@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import RunProgressModal from '../src/renderer/RunProgressModal';
 import { readFileSync } from 'node:fs';
@@ -127,8 +127,9 @@ describe('Part A2: global stop (issue #172)', () => {
     // end state.
     fireEvent.click(confirm);
     expect(await screen.findByText('Run stopped')).toBeTruthy();
-    // Per-job summary of the stopped run.
-    const summary = screen.getAllByRole('status')[0];
+    // Per-job summary of the stopped run (scope to the modal: the always-mounted
+    // Applications tab also has a live region).
+    const summary = within(screen.getByRole('dialog', { name: 'Run stopped' })).getByRole('status');
     expect(summary.textContent).toContain('1 cancelled');
   });
 

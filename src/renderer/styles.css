@@ -149,6 +149,26 @@ body {
 .sidebar-analytics-link:hover .sidebar-btn-icon { color: var(--text); }
 .sidebar-analytics-link .sidebar-btn-icon { transition: color 150ms ease-out; }
 .sidebar-analytics-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* v0.4.0: Applications joined Analytics/Inbox watch as a sidebar tab strip. */
+.sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px 8px; }
+.sidebar-tab {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 7px 8px; background: transparent; border: 1px solid transparent;
+  border-radius: var(--radius-sm); color: var(--muted); font-size: 12px;
+  font-weight: 550; font-family: inherit; cursor: pointer; text-align: left;
+  transition: color 150ms ease-out, background 150ms ease-out, border-color 150ms ease-out;
+}
+.sidebar-tab:hover { background: var(--surface2); color: var(--text); }
+.sidebar-tab.active {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--text);
+}
+.sidebar-tab .sidebar-btn-icon { color: var(--muted); flex-shrink: 0; }
+.sidebar-tab.active .sidebar-btn-icon { color: var(--accent); }
+.sidebar-tab-count {
+  margin-left: auto; font-size: 10px; font-family: var(--font-mono);
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.sidebar-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sidebar-bottom { padding: 0 8px 8px; }
 .new-chat.icon-size {
   display: inline-flex; align-items: center; justify-content: center;
@@ -302,6 +322,13 @@ body {
    carry the side gutter â€” otherwise the composer sits flush against the
    window edge at small widths (only .messages had its own padding). */
 .chat { flex: 1; display: flex; flex-direction: column; padding: 0 24px; min-width: 0; }
+.chat-view, .applications-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-view[hidden], .applications-view[hidden] { display: none; }
+.applications-view { overflow-y: auto; padding: 20px 24px 28px; }
+.apply-panel.apply-panel-tab {
+  position: static; width: 100%; max-width: 860px; max-height: none;
+  margin: 0 auto; box-shadow: none; overflow: visible;
+}
 .messages {
   flex: 1; overflow-y: auto; padding: 32px 48px; display: flex; flex-direction: column;
   gap: 20px; max-width: 860px; width: 100%; margin: 0 auto;
