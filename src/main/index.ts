@@ -35,6 +35,13 @@ import { detectJobIntent, parseJobCount } from './intent-router';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { shouldAutoSubmit, waitsForProceed } from './autonomy';
 import { progressNarration } from './search-progress';
+import {
+  failedSearchSnapshot,
+  clearSearchError,
+  persistSearchError,
+  clearPersistedSearchError,
+  loadPersistedSearchError
+} from './search-error-state';
 import { installMainWindowNavGuards } from './window-guards';
 import {
   AgentActivityTracker,
@@ -583,6 +590,12 @@ function createWindow(): BrowserWindow {
 
 function registerIpc(): void {
   if (!store) throw new Error('store not initialized');
+  // Issue #234: home of the durable failed-search snapshot (apply-state/).
+  const searchErrorStateDir = app.getPath('userData');
+  // Restart recovery: a failed search from a previous session re-shows its
+  // error + Try again in the Jobs panel instead of a bare "No jobs yet".
+  const persistedSearchError = loadPersistedSearchError(searchErrorStateDir);
+  if (persistedSearchError) lastJobs = persistedSearchError;
 
   ipcMain.handle('conversations:list', () => store!.listConversations());
   ipcMain.handle('conversations:create', (_e, title?: string) => store!.createConversation(title));
@@ -728,8 +741,19 @@ function registerIpc(): void {
         error: err instanceof Error ? err.message : String(err)
       }));
       if ('error' in (r as { error?: string })) {
-        lastJobs = null;
+        // Issue #234: keep the failed-search state (error + kept keywords) in
+        // the snapshot 'jobs:latest' serves — panel reopen must show the
+        // error + Try again the chat copy points to, not "No jobs yet".
+        lastJobs = failedSearchSnapshot(
+          String((r as { error?: string }).error ?? 'search failed'),
+          keywords
+        );
+        persistSearchError(searchErrorStateDir, lastJobs);
         const searchErr = String((r as { error?: string }).error ?? 'search failed');
+        // Issue #234: carry the kept keywords on the 'jobs:results' payload so
+        // the freshly-opened modal can show them too (snapshot on reopen does
+        // the same via failedSearchSnapshot).
+        (r as { keywords?: string[] }).keywords = keywords;
         emitActivity({
           executionId,
           type: 'failed',
@@ -773,7 +797,8 @@ function registerIpc(): void {
         }
       }
       emitActivity({ executionId, type: 'tool_completed', operation: 'scoreJobs' });
-      lastJobs = r as { jobs: unknown[] };
+      lastJobs = clearSearchError((r as { jobs: unknown[] }).jobs ?? []);
+      clearPersistedSearchError(searchErrorStateDir);
       if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
       return r as { jobs: unknown[] };
     };
@@ -886,16 +911,34 @@ function registerIpc(): void {
     const keywords = lastSearchKeywords;
     const result = searchJobPond({ keywords })
       .then((r) => {
-        lastJobs = r;
+        lastJobs = 'jobs' in (r as { jobs?: unknown[] })
+          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [])
+          : lastJobs; // non-jobs payloads shouldn't wipe an error snapshot
+        if ('jobs' in (lastJobs as { jobs?: unknown[] })) {
+          clearPersistedSearchError(searchErrorStateDir);
+        }
         return r;
       })
       .catch((err: unknown) => ({
         error: err instanceof Error ? err.message : String(err)
       }))
       .then((r) => {
+        // Issue #234: a retried search that fails again keeps the failed-search
+        // snapshot (error + keywords) so panel reopen still shows Try again.
         lastJobs = 'jobs' in (r as { jobs?: unknown[] })
-          ? (r as { jobs: unknown[] })
-          : null;
+          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [])
+          : failedSearchSnapshot(
+              String((r as { error?: string }).error ?? 'search failed'),
+              keywords
+            );
+        if ('error' in (lastJobs as { error?: string })) {
+          persistSearchError(
+            searchErrorStateDir,
+            lastJobs as Parameters<typeof persistSearchError>[1]
+          );
+        } else {
+          clearPersistedSearchError(searchErrorStateDir);
+        }
         if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
         return r;
       });

@@ -24,6 +24,9 @@ interface Props {
   jobs: Job[];
   busy: boolean;
   searchError?: string | null;
+  /** Issue #234: keywords kept from the failed search, shown on the error
+   * state so the chat's "I kept your keywords" points at visible state. */
+  searchKeywords?: string[];
   /** Apply-queue rows matching these jobs (approve-inverted queue) — each
    * result is queued by default; the row shows Queued / Excluded status. */
   queue: ApplicationRowView[];
@@ -40,7 +43,7 @@ interface Props {
  * default; each row shows Queued / Excluded with the same Don't-apply /
  * Re-include toggle used in ApplyPanel.
  */
-export function JobsModal({ open, jobs, busy, searchError, queue, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
+export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
   const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
@@ -62,6 +65,16 @@ export function JobsModal({ open, jobs, busy, searchError, queue, onClose, onTog
           {!busy && searchError && (
             <div className="jobs-error" role="alert">
               <div className="jobs-error-text">Job search failed: {searchError}</div>
+              {/* Issue #234: show the kept keywords — the chat copy promises
+                  "I kept your keywords", so the panel must show them. */}
+              {searchKeywords && searchKeywords.length > 0 && (
+                <div className="jobs-error-keywords">
+                  <span className="why-label">Keywords kept:</span>
+                  {searchKeywords.slice(0, 8).map((k) => (
+                    <span key={k} className="why-chip">{k}</span>
+                  ))}
+                </div>
+              )}
               {onRetry && (
                 <button className="jobs-retry" onClick={onRetry}>
                   Try again
