@@ -88,12 +88,14 @@ Type what you're looking for in the chat, like a normal sentence:
 - "any remote product manager openings?"
 - "who's hiring near Austin?"
 
-**What you'll see:** live progress lines ("Searching job feeds…") while it works, then a summary message like *"I searched the job feeds and found 14 roles for you. The strongest match so far is Senior Engineer at Acme, 92%."* Results open in the **"Jobs found for you"** panel.
+**What you'll see:** live progress lines ("Searching job feeds…") while it works, then a summary message with the number of roles found and the strongest match. Results open in the **"Jobs found for you"** panel.
+
+> **⚠ Known issue (v0.4.1):** search currently returns the same cached feed regardless of the words you use, and doesn't report "no jobs found" when nothing matches your query (ogungbadeshalom/jobly#243).
 
 ### The "Jobs found for you" panel
 
-- Each job shows its title, company, and a **match %** (how well it fits your resume — hover to see which keywords matched).
-- Every job is **queued by default**. If a job doesn't interest you, click **Don't apply** on it — the agent will skip it. Changed your mind? Click **Re-include**.
+- Each job shows its title, company, and a **match %** (how well it fits your resume — the "WHY IT FITS" chips under each row show which keywords matched).
+- Every job is **queued by default**. In the search panel, skipping a job is labelled **Excluded** (with a **Re-include** button to undo) — the same action is called **Don't apply** in the Applications tab.
 - Click the ✕ to close the panel; your queue is kept.
 
 ### Ask for matches specifically
@@ -120,7 +122,9 @@ Type something like:
 > 🔒 Submission: held for your review on each job.
 > **[Proceed]** **[Cancel]**
 
-The plan card is an **offer, not an announcement** — nothing runs until you click **Proceed** (unless you're in Full-auto mode, see §4.3). Saying a number ("the 3 best-fit jobs") limits the plan to exactly that many jobs, highest match first. Click **Cancel** and nothing was started.
+The plan card is an **offer, not an announcement** — nothing runs until you click **Proceed** (unless you're in Full-auto mode, see §4.3). Click **Cancel** and nothing was started.
+
+> **⚠ Known issue (v0.4.1):** saying a number ("the 3 best-fit jobs") limits the *plan card* to that many jobs, but after you click **Proceed** the run currently processes the **entire queue**, not just the planned jobs (ogungbadeshalom/jobly#239). Until this is fixed, keep your queue small before starting a run, or be ready to use **Stop entire run**.
 
 You can also start from the **Applications** tab's **Start applying** button — it goes through the exact same path.
 
@@ -224,10 +228,9 @@ At the top, the header shows the queue count and, after any run, a **"Last run:"
 
 ### The per-job log
 
-Click **View log** on any row to see exactly what the agent did on that application, entry by entry with timestamps — e.g. "Opening application page…", "Filled 8 of 11 fields", "Attaching your resume". The dialog has:
+Click **View log** on any row to see exactly what the agent did on that application, entry by entry with timestamps.
 
-- A **filter box** — type to search the log (case-insensitive).
-- **Export log** — saves the log as a `.txt` file so you can attach it to a bug report or keep it.
+> **⚠ Known issue (v0.4.1):** the log dialog currently has **no filter box and no Export log button**, and logs are not persisted across a restart (they show "No activity recorded for this job yet." after relaunch) — ogungbadeshalom/jobly#241, #240.
 
 ### The run-report card
 
@@ -238,6 +241,8 @@ When a run ends, the Run Progress window becomes **"Application run complete"** 
 - If the run ended abnormally: **"Browser crashed"** or **"It stopped responding"**.
 
 Failed rows stay in the Applications tab with **Retry** and **Remove** buttons — retry what you want, clear the rest.
+
+> **⚠ Known issue (v0.4.1):** after closing and reopening Jobly, failed rows currently **disappear** from the Applications tab (the "Last run:" ledger line still counts them, but no row shows Failed status and no Retry/Remove buttons are available) — ogungbadeshalom/jobly#240. Retry failed rows *before* restarting the app.
 
 ---
 
@@ -290,9 +295,9 @@ When a job fails, the row shows a friendly reason. Here's what each one means an
 | **"AI is busy right now"** | The AI gateway is rate-limiting; your message was saved. | Try again in a moment. |
 | **"The AI returned an empty reply this time"** | The model spent its turn reasoning without producing an answer. | Retry — it usually succeeds on the second try. |
 
-**Two things that look like bugs but aren't:**
+**Two things that look like bugs but aren't — and one that is:**
 
-- **"Jobs in my queue but Start says 'N in queue'"** — the button is disabled when nothing is *startable* (everything is failed, awaiting review, or already submitted). Retry failed rows or remove them to clear the queue.
+- **"Jobs in my queue but Start says 'N in queue'"** — the button is disabled when nothing is *startable*. This includes jobs you excluded (the "Excluded" chip): they still count in the queue total but can't be applied to. **Re-include** jobs to make the button clickable. (The app doesn't currently explain this on screen — ogungbadeshalom/jobly#244.)
 - **A blocker modal reappears after restarting Jobly** — that's the safety net working: a blocker was still unresolved when the app closed, so it's shown again instead of a job waiting forever with no visible dialog.
 
 **The golden rule:** after any failure, the Applications tab row tells you *why* in one line, **View log** shows *exactly what happened*, and **Retry** is always one click.
@@ -317,4 +322,4 @@ When a job fails, the row shows a friendly reason. Here's what each one means an
 
 ---
 
-*Guide accurate to Jobly v0.4.1.*
+*Guide accurate to Jobly v0.4.1. ⚠ markers note claims that QA found drifting from the installed v0.4.1 build (issues #239–#248, Dec 2026).*
