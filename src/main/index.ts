@@ -7,6 +7,7 @@ import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
+import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
   appendRunOutcome,
   outcomeForState,
@@ -98,6 +99,9 @@ let plannedJobIds: Set<string> | null = null;
 let chromeProfileRoot: string | null = null;
 /** Actify replication §1.4-1: durable run-outcomes ledger path (apply-state/). */
 let runOutcomesFile: string | null = null;
+/** Actify replication §1.4-2: main-owned outstanding-blocker registry —
+ * blockers survive a renderer reload and are re-shown on startup. */
+let blockerRegistry: OutstandingBlockerRegistry | null = null;
 
 /** Issue #153: safe session.json read for the Settings last-used readout. */
 function readSessionSafe(): { profileId: string; at: string } | null {
@@ -301,6 +305,7 @@ function getProfileData(): ProfileData | null {
 
 async function initStore(): Promise<void> {
   const userData = app.getPath('userData');
+  blockerRegistry = new OutstandingBlockerRegistry(userData);
   store = await ChatStore.create(path.join(userData, 'jobly.db'));
   resumeStore = await ResumeStore.create(path.join(userData, 'resume.db'));
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
@@ -508,6 +513,9 @@ async function initStore(): Promise<void> {
       return msgs.map((m) => ({ ...m, body: m.snippet }));
     },
     onBlocker: (jobId, blocker) => {
+      // Actify replication §1.4-2: main owns the registry — persist BEFORE
+      // the broadcast so even a synchronous reload re-shows the modal.
+      blockerRegistry?.register(jobId, blocker.kind, blocker.message);
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
       }
@@ -1053,6 +1061,7 @@ function registerIpc(): void {
   // interaction, excluded from retry/auto-processing (terminal state).
   ipcMain.handle('apply:cancel', (_e, jobId: string) => {
     try {
+      blockerRegistry?.clear(String(jobId ?? ''));
       agent!.cancel(jobId);
       return { ok: true };
     } catch (err) {
@@ -1064,6 +1073,7 @@ function registerIpc(): void {
   // dead rows used to clog the list forever. Terminal states only.
   ipcMain.handle('apply:remove-row', (_e, jobId: string) => {
     try {
+      blockerRegistry?.clear(String(jobId ?? ''));
       applyStore!.removeRow(String(jobId ?? ''));
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
@@ -1087,6 +1097,7 @@ function registerIpc(): void {
       for (const row of rows) {
         if (row.state === 'filling' || row.state === 'awaiting-review') {
           try {
+            blockerRegistry?.clear(row.job_id);
             agent!.cancel(row.job_id);
             n++;
           } catch {
@@ -1129,14 +1140,23 @@ function registerIpc(): void {
 
   // Issue #123: user resolved a blocker modal (solved the CAPTCHA in the
   // visible browser window / checked their inbox) — release the paused run.
+  // Actify replication §1.4-2: the resolved blocker leaves the persisted
+  // registry so a reload never re-shows it.
   ipcMain.handle('apply:blocker-continue', (_e, jobId: string) => {
     try {
+      blockerRegistry?.clear(String(jobId ?? ''));
       agent!.continueJob(jobId);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }
   });
+
+  // Actify replication §1.4-2: after a renderer reload (or app restart) the
+  // renderer re-shows every unresolved blocker modal from this snapshot.
+  ipcMain.handle('apply:get-outstanding-blockers', () =>
+    blockerRegistry?.outstanding() ?? []
+  );
 
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
     learned!.save(question, answer);

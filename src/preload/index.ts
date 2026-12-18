@@ -93,6 +93,9 @@ const api = {
   },
   continueAfterBlocker: (jobId: string) =>
     ipcRenderer.invoke('apply:blocker-continue', jobId),
+  // Actify replication §1.4-2: re-show unresolved blocker modals after a
+  // reload — the registry lives in main and persists to userData.
+  getOutstandingBlockers: () => ipcRenderer.invoke('apply:get-outstanding-blockers'),
   // Feature 5 (Actify replication): per-job log — backfill + live stream.
   getJobLog: (jobId: string) => ipcRenderer.invoke('apply:get-job-log', jobId),
   onJobLog: (cb: (payload: unknown) => void) => {
