@@ -119,4 +119,41 @@ describe('deriveRunView', () => {
     expect(v.current?.jobId).toBe('j2');
     expect(v.current?.stage).toBe('opening');
   });
+
+  // Explicit-count plan scope (issue #239 follow-up): the modal's "N of M"
+  // must count the planned rows, not the whole queue — a 3-job plan in a
+  // 304-row queue showed "1 of 304".
+  it('scopes items/total/summary to the planned rows when a plan scope is given', () => {
+    const rows = [
+      row({ state: 'filling' }),
+      row({ id: 2, job_id: 'j2', state: 'queued' }),
+      row({ id: 3, job_id: 'j3', state: 'queued' }),
+      row({ id: 4, job_id: 'j4', state: 'queued' })
+    ];
+    const v = deriveRunView(rows, undefined, new Set(['j1', 'j2', 'j3']));
+    expect(v.current?.total).toBe(3);
+    expect(v.items.map((i) => i.jobId)).toEqual(['j1', 'j2', 'j3']);
+  });
+
+  it('completes when the scoped rows are terminal even if unscoped rows stay queued', () => {
+    const rows = [
+      row({ state: 'failed' }),
+      row({ id: 2, job_id: 'j2', state: 'cancelled' }),
+      row({ id: 3, job_id: 'j3', state: 'queued' }),
+      row({ id: 4, job_id: 'j4', state: 'queued' })
+    ];
+    const v = deriveRunView(rows, undefined, new Set(['j1', 'j2']));
+    expect(v.phase).toBe('complete');
+    expect(v.summary).toEqual({ total: 2, submitted: 0, failed: 1, cancelled: 1 });
+  });
+
+  it('ignores an empty scope set (treated as no scope, not zero rows)', () => {
+    const rows = [
+      row({ state: 'failed' }),
+      row({ id: 2, job_id: 'j2', state: 'queued' })
+    ];
+    const v = deriveRunView(rows, undefined, new Set<string>());
+    expect(v.phase).toBe('running');
+    expect(v.current?.total).toBe(2);
+  });
 });

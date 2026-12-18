@@ -172,9 +172,13 @@ export default function App(): React.ReactElement {
   // queue broadcast, not the modal.
   const [runMinimized, setRunMinimized] = useState(false);
   const [unansweredByJob, setUnansweredByJob] = useState<Map<string, string[]>>(new Map());
+  // Explicit-count plan scope (#239 follow-up): the jobIds of the active plan
+  // card, so the run modal counts "N of <plan size>" instead of the whole
+  // queue. Cleared by an unscoped "Start applying".
+  const [planScope, setPlanScope] = useState<Set<string> | null>(null);
   const runView: RunView = React.useMemo(
-    () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob),
-    [applyQueue, unansweredByJob]
+    () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob, planScope),
+    [applyQueue, unansweredByJob, planScope]
   );
   // Actify replication #3: terminal run-report card. The run's started-at is
   // the updated_at of the oldest row that left 'queued' — pure derivation
@@ -492,6 +496,8 @@ export default function App(): React.ReactElement {
       });
       return;
     }
+    // Unscoped explicit run — the whole queue is the scope again.
+    setPlanScope(null);
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
@@ -825,6 +831,13 @@ export default function App(): React.ReactElement {
       | undefined;
     if (res?.assistant?.content) {
       setMessages((prev) => [...prev, { role: 'assistant', content: res.assistant!.content }]);
+    }
+    // Plan scope for the run modal: a started plan scopes the run view to its
+    // jobs ("N of 3"); a cancelled plan releases the scope.
+    if (action === 'proceed' && res?.ok && res.plan?.jobs.length) {
+      setPlanScope(new Set(res.plan.jobs.map((j) => j.jobId)));
+    } else if (action === 'cancel') {
+      setPlanScope(null);
     }
     return (
       res ?? {
