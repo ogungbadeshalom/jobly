@@ -208,41 +208,29 @@ function getParsedResumeLite(): ParsedResumeLite | null {
  * Slice #4 search pipeline: same contract as src/jobpond/ipc.js — search with
  * keywords only, then rank against the locally parsed resume.
  *
- * Dec 2026 contract: ranked/match flows (a parsed resume exists) prefer
- * GET /pool/fresh — the VPS pre-sorts by server fit_score and first_seen, and
- * local rankJobs re-scores against the resume (server fit_score is a hint
- * only). Keyword flows (no resume parsed) keep GET /pool/search.
+ * Issue #243: routing lives in src/jobpond/search-route.js — keyword flows
+ * (the query's terms) go to GET /pool/search; /pool/fresh accepts no query,
+ * so it stays only for keyword-less ranked flows. The resume re-ranks locally
+ * either way.
  */
-const SEARCH_SOURCES = [
-  'stapply:workday',
-  'stapply:greenhouse',
-  'stapply:icims',
-  'stapply:adp'
-];
 
 async function searchJobPond(params: {
   keywords: string[];
   onProgress?: (source: string | null, countSoFar: number) => void;
 }): Promise<{ jobs: unknown[]; fallback?: boolean }> {
-  const { searchJobs, fetchFreshJobs, fetchFreshJobsBySource } = await import(
-    '../jobpond/client.js'
-  );
-  const { rankJobs } = await import('../jobpond/fit-score.js');
+  const { runJobPondSearch } = await import('../jobpond/search-route.js');
   const base = resolveJobPondUrl(process.env);
   const parsedResume = getParsedResumeLite();
-  let jobs;
+  let r;
   try {
-    jobs =
-      parsedResume != null
-        ? // Issue #112 defect 1: fetch source-by-source with progress so the
-          // chat can narrate ("checking adp… 30 jobs so far") during the wait.
-          await fetchFreshJobsBySource(
-            base,
-            SEARCH_SOURCES,
-            { limit: 50 },
-            params.onProgress
-          )
-        : await searchJobs(base, params);
+    r = await runJobPondSearch(
+      base,
+      { keywords: params.keywords },
+      {
+        getResume: () => parsedResume,
+        onProgress: params.onProgress
+      }
+    );
   } catch (err) {
     // F1 → REVOKED by user directive (2026-12-15, v0.3.8): the real feed
     // being unreachable must NOT feed mock ATS URLs (127.0.0.1 loopback
@@ -253,10 +241,7 @@ async function searchJobPond(params: {
     console.error(`[jobpond] search failed (${reason}) — no mock fallback (user directive)`);
     return { jobs: [], fallback: false, error: `Job service unreachable (${reason})` };
   }
-  if (!parsedResume) {
-    return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
-  }
-  return { jobs: rankJobs(parsedResume, jobs) };
+  return r;
 }
 
 /** Local resume + parsed profile → what the field mapper consumes. */
