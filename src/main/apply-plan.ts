@@ -85,10 +85,17 @@ function actionFor(state: string, excluded: boolean): string {
 export function buildPlanCard(
   rows: PlanSourceRow[],
   modeInput: unknown,
-  opts: { id?: string } = {}
+  opts: { id?: string; count?: number | null } = {}
 ): PlanCard {
   const mode = normalizeAutonomyMode(modeInput);
-  const jobs: PlanJob[] = rows.map((r) => {
+  // Explicit count ("apply to the 3 best-fit jobs"): plan only the top-N
+  // rows. Source rows arrive fit-ranked (applyStore.queued() orders by fit
+  // DESC), so a slice keeps the highest-fit ones. Null/0/absent = all.
+  const limited =
+    typeof opts.count === 'number' && Number.isFinite(opts.count) && opts.count >= 1
+      ? rows.slice(0, Math.floor(opts.count))
+      : rows;
+  const jobs: PlanJob[] = limited.map((r) => {
     const excluded = (r.excluded ?? 0) === 1 || (r.excluded as unknown) === true;
     const state = r.state ?? 'queued';
     return {
@@ -161,7 +168,9 @@ export async function applyPlanAction(
       ...outcome,
       message:
         outcome.blocked && outcome.blocked.length > 0
-          ? `I can't start yet — ${outcome.blocked.includes('profile') ? 'your profile (name + email)' : 'email access'} is missing. Open Settings and fill it in, then try again.`
+          ? outcome.blocked.includes('profile-in-use')
+            ? `I can't start yet — the Chrome profile is in use. Close other Jobly-launched Chrome windows and try again.`
+            : `I can't start yet — ${outcome.blocked.includes('profile') ? 'your profile (name + email)' : 'email access'} is missing. Open Settings and fill it in, then try again.`
           : `I couldn't start the run${outcome.error ? `: ${outcome.error}` : ''}. Try again.`,
       plan
     };

@@ -7,6 +7,13 @@ import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
+import { OutstandingBlockerRegistry } from './apply-blockers';
+import {
+  appendRunOutcome,
+  outcomeForState,
+  recoverLastRunCounts,
+  runOutcomesFilePath
+} from './apply-run-outcomes';
 import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
@@ -20,19 +27,22 @@ import { ApplyAgent, ProfileInUseError } from './apply-agent';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
+import { anyProfileDirLocked, PROFILE_IN_USE_BLOCK, profileInUseMessage } from './profile-lock';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
-import { detectJobIntent } from './intent-router';
+import { detectJobIntent, parseJobCount } from './intent-router';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
-import { shouldAutoSubmit } from './autonomy';
+import { shouldAutoSubmit, waitsForProceed } from './autonomy';
 import { progressNarration } from './search-progress';
 import { installMainWindowNavGuards } from './window-guards';
 import {
   AgentActivityTracker,
   humanizeOperation,
+  sanitizeDetail,
   type ActivityEvent
 } from './agent-activity';
+import { ApplyJobLogBuffer } from './apply-job-logs';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import {
   MemoryClient,
@@ -79,8 +89,19 @@ let emailWatcher: EmailWatcher | null = null;
  * run used (session.json readout for Settings). */
 let profileRegistry: ProfileRegistry | null = null;
 let lastRunProfile: string | null = null;
+/**
+ * Explicit-count plans ("apply to the 3 best-fit jobs"): the job ids the
+ * current plan is scoped to. startApplyRun and the agent's auto-advance only
+ * pick up these rows while set; null = whole queue (no explicit count).
+ */
+let plannedJobIds: Set<string> | null = null;
 /** Issue #153: chrome-profile root (session.json home) — set at agent init. */
 let chromeProfileRoot: string | null = null;
+/** Actify replication §1.4-1: durable run-outcomes ledger path (apply-state/). */
+let runOutcomesFile: string | null = null;
+/** Actify replication §1.4-2: main-owned outstanding-blocker registry —
+ * blockers survive a renderer reload and are re-shown on startup. */
+let blockerRegistry: OutstandingBlockerRegistry | null = null;
 
 /** Issue #153: safe session.json read for the Settings last-used readout. */
 function readSessionSafe(): { profileId: string; at: string } | null {
@@ -96,6 +117,13 @@ function readSessionSafe(): { profileId: string; at: string } | null {
  */
 const activityTracker = new AgentActivityTracker();
 activityTracker.onEmit = broadcastActivity;
+
+/**
+ * Actify replication feature 5: per-job log ring buffer (200 entries/job).
+ * Fed ONLY from the apply agent's real onActivity stream (executionId=jobId);
+ * read-only over IPC for the "View job log" dialog.
+ */
+const jobLogs = new ApplyJobLogBuffer();
 
 /** Route one sanitized activity event to every live window. */
 function broadcastActivity(e: ActivityEvent): void {
@@ -277,10 +305,12 @@ function getProfileData(): ProfileData | null {
 
 async function initStore(): Promise<void> {
   const userData = app.getPath('userData');
+  blockerRegistry = new OutstandingBlockerRegistry(userData);
   store = await ChatStore.create(path.join(userData, 'jobly.db'));
   resumeStore = await ResumeStore.create(path.join(userData, 'resume.db'));
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
   applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
+  runOutcomesFile = runOutcomesFilePath(userData);
   // Issue #23 (bugs-8): rows left 'filling'/'awaiting-review' by a previous
   // run are swept to 'failed' so they become retryable instead of stuck.
   const recovered = applyStore.recoverInterrupted();
@@ -393,6 +423,20 @@ async function initStore(): Promise<void> {
           win.webContents.send('apply:queue', applyStore!.list());
         }
       }
+      // Actify replication §1.4-1: append every terminal job outcome to the
+      // durable JSONL ledger — evidence that survives a reload/kill.
+      if (row && runOutcomesFile) {
+        const outcome = outcomeForState(state, row.error, !!row.excluded);
+        if (outcome) {
+          appendRunOutcome(runOutcomesFile, {
+            jobId,
+            title: row.title,
+            company: row.company,
+            outcome,
+            reason: row.error
+          });
+        }
+      }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
       // state (submitted/failed/cancelled/awaiting-review) summarizing what
       // happened. Fire-and-forget; memory down never fails the run.
@@ -408,6 +452,19 @@ async function initStore(): Promise<void> {
       // reaches a stop state (awaiting-review / failed / submitted) — a batch
       // of approvals no longer stalls after the first job.
       agent!.processNextQueued();
+      // Explicit-count plan scope ends when the plan drains: once no planned
+      // row is queued, filling or awaiting review, later state changes must
+      // not auto-start unplanned rows (a bare processNextQueued would).
+      if (plannedJobIds) {
+        const stillActive = applyStore!
+          .list()
+          .some(
+            (r) =>
+              plannedJobIds!.has(r.job_id) &&
+              (r.state === 'queued' || r.state === 'filling' || r.state === 'awaiting-review')
+          );
+        if (!stillActive) plannedJobIds = null;
+      }
     },
     onStatus: (text) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -415,12 +472,26 @@ async function initStore(): Promise<void> {
       }
     },
     onActivity: (event) => {
-      activityTracker.emit({
+      const stamped = {
         ...event,
         timestamp: Date.now(),
         humanReadable: humanizeOperation(event.operation),
-        status: 'running'
-      });
+        status: 'running' as const
+      };
+      activityTracker.emit(stamped);
+      // Feature 5: apply executions key by jobId — capture the per-job log.
+      if (event.executionId && !/^(chat|search)-/.test(event.executionId)) {
+        const message = sanitizeDetail(event.detail || humanizeOperation(event.operation));
+        jobLogs.append(event.executionId, event.type, message);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) {
+            win.webContents.send('apply:job-log', {
+              jobId: event.executionId,
+              entry: { ts: stamped.timestamp, kind: event.type, message }
+            });
+          }
+        }
+      }
     },
     // Issue #123: OTP via the user's connected IMAP account(s) — fetched
     // read-only via the #114 stack, code extracted locally. Only the code
@@ -442,10 +513,16 @@ async function initStore(): Promise<void> {
       return msgs.map((m) => ({ ...m, body: m.snippet }));
     },
     onBlocker: (jobId, blocker) => {
+      // Actify replication §1.4-2: main owns the registry — persist BEFORE
+      // the broadcast so even a synchronous reload re-shows the modal.
+      blockerRegistry?.register(jobId, blocker.kind, blocker.message);
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
       }
-    }
+    },
+    // Explicit-count plans scope the run to the planned rows (auto-advance
+    // included); null = whole queue.
+    queueScope: () => plannedJobIds
   });
   // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
   // no env vars at all the fresh-install default is the production VPS via
@@ -602,7 +679,10 @@ function registerIpc(): void {
     }
   };
 
-  const buildCurrentPlan = (mode: ReturnType<SettingsStore['getAutonomyMode']>): PlanCard => {
+  const buildCurrentPlan = (
+    mode: ReturnType<SettingsStore['getAutonomyMode']>,
+    count?: number | null
+  ): PlanCard => {
     enqueueApprovalsIntoQueue();
     const rows = applyStore!.queued().map((r) => ({
       job_id: r.job_id,
@@ -612,7 +692,7 @@ function registerIpc(): void {
       state: r.state,
       excluded: r.excluded
     }));
-    return buildPlanCard(rows, mode);
+    return buildPlanCard(rows, mode, { count });
   };
 
   ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
@@ -705,14 +785,19 @@ function registerIpc(): void {
       },
       onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
       jobSearch: pipeline,
-      // v0.4.0: apply intent always produces a plan card. Ask-first waits for
-      // Proceed; guided/full-auto proceed through the same gate/queue path as
-      // the "Start applying" button. Full-auto auto-submits at review.
-      applyIntent: async () => {
+      // v0.4.0: apply intent always produces a plan card. Defect-2 gating:
+      // ask-first AND guided (the default) render the card and wait for
+      // Proceed; only full-auto starts immediately (per-job submit review and
+      // the hard safety gates still apply on its own terms). An explicit
+      // count ("the 3 best-fit jobs") scopes the plan — and the run — to the
+      // top-N fit-ranked rows.
+      applyIntent: async (text: string) => {
         const mode = settings!.getAutonomyMode();
-        const plan = buildCurrentPlan(mode);
+        const count = parseJobCount(text);
+        const plan = buildCurrentPlan(mode, count);
+        plannedJobIds = count ? new Set(plan.jobs.map((j) => j.jobId)) : null;
         plans.set(plan.id, plan);
-        if (mode === 'ask-first') {
+        if (waitsForProceed(mode)) {
           return {
             ok: true,
             started: false,
@@ -756,6 +841,9 @@ function registerIpc(): void {
     ) => {
       const action = req?.action === 'cancel' ? 'cancel' : 'proceed';
       const existing = req?.planId ? plans.get(req.planId) : undefined;
+      // A cancelled count-scoped plan releases its run scope — a later
+      // "Start applying" must work the whole queue again.
+      if (action === 'cancel') plannedJobIds = null;
       if (!existing) {
         if (action === 'cancel') {
           return {
@@ -862,11 +950,38 @@ function registerIpc(): void {
       profileRegistry?.getProfile(requested)
         ? requested
         : DEFAULT_PROFILE_ID;
+    // Actify replication #4: profile-in-use pre-flight. If the designated
+    // profile's user-data-dir is locked by a live browser (Singleton* lock
+    // artifacts), block BEFORE the run starts instead of discovering it as a
+    // mid-run failure on job 1. Blocks — never kills or swaps the profile.
+    {
+      const dirs: string[] = [];
+      if (profileRegistry) {
+        dirs.push(profileRegistry.profileDir(lastRunProfile));
+        if (lastRunProfile !== DEFAULT_PROFILE_ID) {
+          const resolved = profileRegistry.resolveProfile(lastRunProfile);
+          if (resolved) dirs.push(resolved.userDataDir);
+        }
+      }
+      if (chromeProfileRoot) dirs.push(chromeProfileRoot);
+      if (dirs.length > 0 && anyProfileDirLocked(dirs)) {
+        return {
+          ok: false,
+          blocked: [PROFILE_IN_USE_BLOCK],
+          error: profileInUseMessage()
+        };
+      }
+    }
     // Move slice #4 approvals into the apply queue (one job at a time).
     // Issue #155: carry the approval payload's fitScore (from the
     // deterministic ranker) so the queue processes best-fit first.
     enqueueApprovalsIntoQueue();
-    const queue = applyStore!.queued();
+    const allQueued = applyStore!.queued();
+    // Explicit-count plan scope: the run works only the planned rows (in the
+    // same fit-ranked order); queued rows outside the plan stay queued.
+    const queue = plannedJobIds
+      ? allQueued.filter((r) => plannedJobIds!.has(r.job_id))
+      : allQueued;
     const next = queue[0];
     // Issue #157: refresh the per-company memory cache before the run so the
     // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).
@@ -903,6 +1018,17 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
 
+  // Actify replication §1.4-1: the renderer recovers the last run's counts
+  // from the durable ledger on mount — a reload doesn't lose the narrative.
+  ipcMain.handle('apply:get-run-outcomes', () =>
+    runOutcomesFile ? recoverLastRunCounts(runOutcomesFile) : null
+  );
+
+  // Feature 5 (Actify replication): per-job log — read-only evidence.
+  // 'apply:get-job-log' backfills the dialog; 'apply:job-log' streams live
+  // entries while the job is active. No actions are offered from the dialog.
+  ipcMain.handle('apply:get-job-log', (_e, jobId: string) => jobLogs.tail(String(jobId ?? '')));
+
   // Approve-inverted queue: toggle the "don't apply" flag on a queue row.
   // Excluded rows keep their state; the agent's queued() skips them, and
   // re-including returns the row to the working queue.
@@ -935,6 +1061,7 @@ function registerIpc(): void {
   // interaction, excluded from retry/auto-processing (terminal state).
   ipcMain.handle('apply:cancel', (_e, jobId: string) => {
     try {
+      blockerRegistry?.clear(String(jobId ?? ''));
       agent!.cancel(jobId);
       return { ok: true };
     } catch (err) {
@@ -946,6 +1073,7 @@ function registerIpc(): void {
   // dead rows used to clog the list forever. Terminal states only.
   ipcMain.handle('apply:remove-row', (_e, jobId: string) => {
     try {
+      blockerRegistry?.clear(String(jobId ?? ''));
       applyStore!.removeRow(String(jobId ?? ''));
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
@@ -969,6 +1097,7 @@ function registerIpc(): void {
       for (const row of rows) {
         if (row.state === 'filling' || row.state === 'awaiting-review') {
           try {
+            blockerRegistry?.clear(row.job_id);
             agent!.cancel(row.job_id);
             n++;
           } catch {
@@ -976,6 +1105,16 @@ function registerIpc(): void {
           }
         } else if (row.state === 'queued' && !row.excluded) {
           applyStore!.setExcluded(row.job_id, true);
+          // Ledger: a global stop skips queued rows — reversal-style record.
+          if (runOutcomesFile) {
+            appendRunOutcome(runOutcomesFile, {
+              jobId: row.job_id,
+              title: row.title,
+              company: row.company,
+              outcome: 'skipped',
+              reason: 'run stopped by user'
+            });
+          }
           n++;
         }
       }
@@ -1001,14 +1140,23 @@ function registerIpc(): void {
 
   // Issue #123: user resolved a blocker modal (solved the CAPTCHA in the
   // visible browser window / checked their inbox) — release the paused run.
+  // Actify replication §1.4-2: the resolved blocker leaves the persisted
+  // registry so a reload never re-shows it.
   ipcMain.handle('apply:blocker-continue', (_e, jobId: string) => {
     try {
+      blockerRegistry?.clear(String(jobId ?? ''));
       agent!.continueJob(jobId);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }
   });
+
+  // Actify replication §1.4-2: after a renderer reload (or app restart) the
+  // renderer re-shows every unresolved blocker modal from this snapshot.
+  ipcMain.handle('apply:get-outstanding-blockers', () =>
+    blockerRegistry?.outstanding() ?? []
+  );
 
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
     learned!.save(question, answer);

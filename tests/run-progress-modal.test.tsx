@@ -89,12 +89,14 @@ describe('RunProgressModal', () => {
     expect(text).toContain('Queued');
   });
 
-  it('surfaces failures per item with the error text', () => {
+  it('surfaces failures per item with the typed reason label (Actify taxonomy)', () => {
     const run: RunView = deriveRunView([
       row({ id: 2, job_id: 'j2', company: 'Mochi Health', state: 'failed', error: 'navigation timed out' })
     ]);
     render(<RunProgressModal run={run} />);
-    expect(document.body.textContent).toContain('navigation timed out');
+    // Raw error strings never reach the user — only the typed label does.
+    expect(document.body.textContent).toContain('Page timed out');
+    expect(document.body.textContent).not.toContain('navigation timed out');
   });
 
   it('shows a clear end state with summary and dismisses on close', () => {

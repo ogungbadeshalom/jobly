@@ -88,6 +88,11 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
 export function applyStartNarration(outcome: ApplyStartOutcome): string {
   if (!outcome.ok) {
     if (outcome.blocked && outcome.blocked.length > 0) {
+      // Actify replication #4: profile-in-use pre-flight — user-actionable,
+      // distinct from the settings gate.
+      if (outcome.blocked.includes('profile-in-use')) {
+        return 'Chrome profile in use — close other Jobly-launched Chrome windows and try again. Shall I hold the plan?';
+      }
       const missing = outcome.blocked.includes('profile')
         ? 'your profile (name + email)'
         : 'email access';
@@ -103,7 +108,10 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
     return 'Your apply queue is empty — nothing to apply to right now. Search for jobs first, then ask me to apply.';
   }
   const n = outcome.queued ?? 0;
-  return `Started applying — working through ${n} job${n === 1 ? '' : 's'} best-fit first. I'll pause at each one for your review before anything is submitted; the run progress shows every step.`;
+  const review = outcome.plan?.autonomyMode === 'full-auto'
+    ? ' Submissions are automatic; captcha stops and daily safety limits still apply.'
+    : " I'll pause at each one for your review before anything is submitted; the run progress shows every step.";
+  return `Started applying — working through ${n} job${n === 1 ? '' : 's'} best-fit first.${review}`;
 }
 
 // Act-or-ask contract (v0.4.0): every deterministic handler reply must either
@@ -137,11 +145,21 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
     { name: 'search error', text: jobSearchNarration({ error: 'feed down' }) },
     { name: 'apply started', text: applyStartNarration({ ok: true, started: true, queued: 2 }) },
     {
+      name: 'apply started full-auto',
+      text: applyStartNarration({
+        ok: true,
+        started: true,
+        queued: 2,
+        plan: { id: 'p', title: 'Plan', jobs: [], autonomyMode: 'full-auto' } as unknown as PlanCard
+      })
+    },
+    {
       name: 'apply pending plan',
       text: applyStartNarration({ ok: true, started: false, queued: 2, pendingConfirmation: true }),
       result: { plan: { id: 'p', title: 'Plan', jobs: [], autonomyMode: 'ask-first' } as unknown as PlanCard }
     },
     { name: 'apply blocked', text: applyStartNarration({ ok: false, blocked: ['profile'] }) },
+    { name: 'apply profile-in-use', text: applyStartNarration({ ok: false, blocked: ['profile-in-use'] }) },
     { name: 'apply empty', text: applyStartNarration({ ok: true, started: false, queued: 0 }) },
     { name: 'apply clarifying', text: applyClarifyingReply() }
   ];

@@ -542,9 +542,9 @@ export default function SettingsModal(props: {
                 </p>
                 {(
                   [
-                    ['ask-first', 'Ask-first', 'Show the plan and wait for Proceed before each run.'],
-                    ['guided', 'Guided', 'Start the run, but pause for your review before every submit.'],
-                    ['full-auto', 'Full-auto', 'Run and submit without per-job review (captcha and limits still apply).']
+                    ['ask-first', 'Ask-first', 'Show the plan and wait for Proceed before each run, and before any new run after that.'],
+                    ['guided', 'Guided', 'Show the plan and wait for Proceed before each run, then pause for your review before every submit.'],
+                    ['full-auto', 'Full-auto', 'Start runs without showing the plan and submit without per-job review (captcha stops and daily limits still apply).']
                   ] as Array<[AutonomyMode, string, string]>
                 ).map(([mode, label, hint]) => (
                   <div key={mode}>

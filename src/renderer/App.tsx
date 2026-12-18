@@ -34,7 +34,13 @@ import {
 import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
-import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import {
+  ApplyPanel,
+  ApplicationRowView,
+  ReviewPayloadView,
+  RunOutcomeCountsView,
+  JobLogEntryView
+} from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
@@ -43,6 +49,7 @@ import { MemoizedMessageRow } from './message-row';
 import PlanCard from './PlanCard';
 import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-plan';
 import { deriveRunView, type RunView } from '../main/apply-run';
+import { buildRunReport, type RunReport } from '../main/run-report';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
@@ -169,9 +176,31 @@ export default function App(): React.ReactElement {
     () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob),
     [applyQueue, unansweredByJob]
   );
+  // Actify replication #3: terminal run-report card. The run's started-at is
+  // the updated_at of the oldest row that left 'queued' — pure derivation
+  // from the same queue snapshot the modal already consumes.
+  const runReport: RunReport | null = React.useMemo(() => {
+    if (runView.phase !== 'complete') return null;
+    const rows = applyQueue as unknown as ApplicationRow[];
+    const started = Math.min(
+      ...rows.map((r) => Date.parse(r.updated_at)).filter((t) => !Number.isNaN(t))
+    );
+    return buildRunReport(rows, {
+      startedAt: Number.isFinite(started) ? started : Date.now(),
+      endedAt: Date.now()
+    });
+  }, [runView.phase, applyQueue]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
+  // Actify replication §1.4-2: remaining recovered blockers, surfaced one at
+  // a time as the user continues through them.
+  const [applyBlockerQueue, setApplyBlockerQueue] = useState<
+    Array<{ jobId: string; kind?: string; message: string }>
+  >([]);
+  // Actify replication §1.4-1: last run's counts from the durable JSONL
+  // ledger — recovered once on mount so a reload keeps the run narrative.
+  const [lastRunOutcomes, setLastRunOutcomes] = useState<RunOutcomeCountsView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven).
   // Issue #148: the remembered-answers tab in Settings listens to the
   // apply:learned broadcast directly; this state remains as the wiring
@@ -448,7 +477,21 @@ export default function App(): React.ReactElement {
     }
     setGateBlocked(null);
     // Issue #153: pass the selected named Chrome profile through the run API.
-    await window.jobly.startApply({ profileId: applyProfile });
+    // Actify replication #4: a profile-in-use pre-flight block surfaces as a
+    // dialog instead of a silent no-op (the run never started).
+    const outcome = (await window.jobly.startApply({ profileId: applyProfile })) as {
+      ok: boolean;
+      blocked?: string[];
+      error?: string;
+    };
+    if (!outcome?.ok && outcome?.blocked?.includes('profile-in-use')) {
+      setApplyBlocker({
+        jobId: '',
+        kind: 'profile-in-use',
+        message: 'Chrome profile in use — close other Jobly-launched Chrome windows or retry.'
+      });
+      return;
+    }
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
@@ -527,6 +570,22 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Actify replication §1.4-2: re-show any unresolved blocker modal from
+    // main's persisted registry — a reload must not hide a waiting blocker.
+    // The modal shows one at a time; remaining ones queue in this state.
+    window.jobly
+      .getOutstandingBlockers?.()
+      .then((list) => {
+        const blockers = (list ?? []) as Array<{ jobId: string; kind?: string; message: string }>;
+        if (blockers.length > 0) setApplyBlockerQueue(blockers);
+      })
+      .catch(() => {});
+    // Actify replication §1.4-1: recover the last run's counts from the
+    // durable ledger on startup (a reload doesn't lose the narrative).
+    window.jobly
+      .getRunOutcomes?.()
+      .then((c) => setLastRunOutcomes((c as RunOutcomeCountsView) ?? null))
+      .catch(() => {});
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
     void refreshGate();
     // UI round 2 #6: apply the persisted theme on launch (default dark).
@@ -1217,6 +1276,7 @@ export default function App(): React.ReactElement {
           <ApplyPanel
             variant="tab"
             queue={applyQueue}
+            lastRunOutcomes={lastRunOutcomes}
             review={applyReview}
             onStart={startApply}
             profileId={applyProfile}
@@ -1230,6 +1290,10 @@ export default function App(): React.ReactElement {
             onToggleExcluded={toggleExcluded}
             onLearn={learnAnswer}
             onDismissReview={() => setApplyReview(null)}
+            onGetJobLog={
+              window.jobly.getJobLog as unknown as (jobId: string) => Promise<JobLogEntryView[]>
+            }
+            onJobLogEntry={window.jobly.onJobLog}
           />
         </div>
       </main>
@@ -1255,6 +1319,7 @@ export default function App(): React.ReactElement {
       ) : (
         <RunProgressModal
           run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
+          report={runReport}
           onCancel={cancelApplication}
           onDismiss={() => setRunDismissed(true)}
           onMinimize={() => setRunMinimized(true)}
@@ -1267,18 +1332,35 @@ export default function App(): React.ReactElement {
         <div className="modal-overlay" role="dialog" aria-modal="true" data-testid="apply-blocker-modal">
           <div className="modal" style={{ width: 420, maxWidth: '90vw', padding: 22 }}>
             <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 10 }}>
-              {applyBlocker.kind === 'captcha' ? 'CAPTCHA detected' : 'Verification code needed'}
+              {applyBlocker.kind === 'captcha'
+                ? 'CAPTCHA detected'
+                : applyBlocker.kind === 'profile-in-use'
+                  ? 'Chrome profile in use'
+                  : 'Verification code needed'}
             </h2>
             <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 18 }}>{applyBlocker.message}</p>
             <button
               className="apply-submit"
               data-testid="blocker-continue"
               onClick={() => {
+                // profile-in-use is a pre-flight blocker — nothing to release;
+                // Retry re-runs the pre-flight (the run never started).
+                if (applyBlocker.kind === 'profile-in-use') {
+                  setApplyBlocker(null);
+                  void startApply();
+                  return;
+                }
                 window.jobly.continueAfterBlocker(applyBlocker.jobId);
                 setApplyBlocker(null);
+                // Actify replication §1.4-2: show the next recovered blocker,
+                // if any (one at a time — the modal is single-blocker).
+                setApplyBlockerQueue((q) => {
+                  if (q.length > 0) setApplyBlocker(q[0]);
+                  return q.slice(1);
+                });
               }}
             >
-              Continue
+              {applyBlocker.kind === 'profile-in-use' ? 'Retry' : 'Continue'}
             </button>
           </div>
         </div>

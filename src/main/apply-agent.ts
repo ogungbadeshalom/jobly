@@ -777,6 +777,13 @@ export interface AgentDeps {
   profileRegistry?: ProfileRegistry;
   /** Issue #153: profile id for THIS run. Default 'default'. */
   joblyProfile?: () => string;
+  /**
+   * Explicit-count plans ("apply to the 3 best-fit jobs"): when non-null,
+   * queue pickup (processNextQueued) only processes these job ids — the run
+   * is scoped to the planned rows. Null/absent = whole queue (default).
+   * A function so a new plan re-scopes the ongoing run.
+   */
+  queueScope?: () => Set<string> | null;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
@@ -2007,7 +2014,10 @@ export class ApplyAgent {
    */
   processNextQueued(): void {
     if (this.isBusy()) return;
-    const next = this.deps.applyStore.queued()[0];
+    // Explicit-count plan scope: skip rows outside the planned set (they stay
+    // queued; a later unscoped run picks them up).
+    const scope = this.deps.queueScope?.() ?? null;
+    const next = this.deps.applyStore.queued().find((r) => !scope || scope.has(r.job_id));
     if (next) void this.processJob(next.job_id).catch(() => {});
   }
 }

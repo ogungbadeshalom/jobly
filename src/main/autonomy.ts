@@ -22,3 +22,12 @@ export function shouldAutoSubmit(
 ): boolean {
   return mode === 'full-auto' && (payload.unansweredRequired?.length ?? 0) === 0;
 }
+
+/**
+ * Plan-card gating (v0.4.0 defect 2): ask-first AND guided render the plan
+ * card at run start and wait for Proceed; only full-auto starts immediately
+ * (per-job submit review differences aside, hard gates never bypassed).
+ */
+export function waitsForProceed(mode: AutonomyMode): boolean {
+  return mode !== 'full-auto';
+}

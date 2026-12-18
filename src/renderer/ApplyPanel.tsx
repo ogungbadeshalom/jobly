@@ -3,6 +3,13 @@ import { useDialogA11y } from './dialog-a11y';
 import { ProfilePicker } from './ProfilePicker';
 import { groupQueue, QueueSection } from './apply-groups';
 
+/** Feature 5 (Actify replication): one per-job log entry (read-only). */
+export interface JobLogEntryView {
+  ts: number;
+  kind: string;
+  message: string;
+}
+
 export interface ApplicationRowView {
   job_id: string;
   title: string;
@@ -38,8 +45,20 @@ export interface ReviewPayloadView {
   companyContext?: string | null;
 }
 
+/** Actify replication §1.4-1: last run's counts recovered from the durable
+ * JSONL ledger (main) — shown in the panel header so a reload keeps the
+ * previous run's narrative even though queue rows were swept. */
+export interface RunOutcomeCountsView {
+  submitted: number;
+  failed: number;
+  skipped: number;
+  cancelled: number;
+}
+
 interface Props {
   queue: ApplicationRowView[];
+  /** Recovered last-run counts; null when no run has ever been recorded. */
+  lastRunOutcomes?: RunOutcomeCountsView | null;
   /** Panel visibility — collapsed by default; App auto-opens on a filling
    * transition. Optional so existing tests render the open panel directly. */
   open?: boolean;
@@ -76,6 +95,10 @@ interface Props {
   onLearn: (question: string, answer: string) => Promise<unknown> | void;
   /** Dismiss the review dialog (Escape) without submitting (issue #34). */
   onDismissReview?: () => void;
+  /** Feature 5: backfill the per-job log when the dialog opens. */
+  onGetJobLog?: (jobId: string) => Promise<JobLogEntryView[]>;
+  /** Feature 5: live per-job log entry while the job is active. */
+  onJobLogEntry?: (cb: (payload: { jobId: string; entry: JobLogEntryView }) => void) => () => void;
 }
 
 const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
@@ -97,6 +120,7 @@ const SECTION_PAGE_SIZE = 20;
  */
 export function ApplyPanel({
   queue,
+  lastRunOutcomes,
   open = true,
   onCollapse,
   onExpand,
@@ -113,7 +137,9 @@ export function ApplyPanel({
   onRemove,
   onToggleExcluded,
   onLearn,
-  onDismissReview
+  onDismissReview,
+  onGetJobLog,
+  onJobLogEntry
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
@@ -126,6 +152,35 @@ export function ApplyPanel({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [expandedBy, setExpandedBy] = useState<Record<string, number>>({});
   const reviewDialogRef = useDialogA11y(!!review, onDismissReview);
+  // Feature 5: per-job log dialog — backfilled on open, streamed live.
+  const [logJobId, setLogJobId] = useState<string | null>(null);
+  const [jobLog, setJobLog] = useState<JobLogEntryView[]>([]);
+  const logDialogRef = useDialogA11y(!!logJobId, () => setLogJobId(null));
+
+  useEffect(() => {
+    if (!logJobId || !onGetJobLog) return;
+    let stale = false;
+    void onGetJobLog(logJobId).then((entries) => {
+      if (!stale) setJobLog(entries ?? []);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [logJobId, onGetJobLog]);
+
+  useEffect(() => {
+    if (!logJobId || !onJobLogEntry) return undefined;
+    return onJobLogEntry((payload) => {
+      if (payload?.jobId === logJobId && payload.entry) {
+        setJobLog((prev) => [...prev, payload.entry]);
+      }
+    });
+  }, [logJobId, onJobLogEntry]);
+
+  const openJobLog = (jobId: string) => {
+    setJobLog([]);
+    setLogJobId(jobId);
+  };
 
   useEffect(() => {
     if (!review) setAnswers({});
@@ -203,6 +258,20 @@ export function ApplyPanel({
             ({queue.length})
           </span>
         </h3>
+        {/* Actify replication §1.4-1: recovered last-run counts from the
+            durable ledger — visible even after the queue rows were swept. */}
+        {lastRunOutcomes && (
+          <div className="apply-last-run" data-testid="apply-last-run">
+            Last run:{' '}
+            {lastRunOutcomes.submitted > 0 && <span>{lastRunOutcomes.submitted} submitted</span>}
+            {lastRunOutcomes.failed > 0 && <span>{lastRunOutcomes.failed} failed</span>}
+            {lastRunOutcomes.skipped > 0 && <span>{lastRunOutcomes.skipped} skipped</span>}
+            {lastRunOutcomes.cancelled > 0 && <span>{lastRunOutcomes.cancelled} cancelled</span>}
+            {lastRunOutcomes.submitted + lastRunOutcomes.failed + lastRunOutcomes.skipped + lastRunOutcomes.cancelled === 0 && (
+              <span>no outcomes recorded</span>
+            )}
+          </div>
+        )}
         <div className="apply-head-actions">
           {/* Issue #153: named browser profile picker — only when wired. */}
           {onProfileChange && (
@@ -244,11 +313,55 @@ export function ApplyPanel({
                 onRetry={onRetry}
                 onRemove={onRemove}
                 onCancel={onCancel}
+                onViewLog={onGetJobLog ? openJobLog : undefined}
               />
             ))
-          : queue.map((row) => <ApplyRow key={row.job_id} row={row} {...{ onToggleExcluded, onRetry, onRemove, onCancel }} />)}
+          : queue.map((row) => (
+              <ApplyRow
+                key={row.job_id}
+                row={row}
+                {...{ onToggleExcluded, onRetry, onRemove, onCancel, onViewLog: onGetJobLog ? openJobLog : undefined }}
+              />
+            ))}
       </ul>
       </div>
+
+      {logJobId && (
+        <div
+          className="jobs-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Job log"
+          ref={logDialogRef}
+        >
+          <div className="jobs-modal job-log-dialog" data-testid="job-log-dialog">
+            <header className="jobs-header">
+              <h2>
+                Job log{' '}
+                <span className="apply-company">
+                  {queue.find((r) => r.job_id === logJobId)?.title ?? logJobId}
+                </span>
+              </h2>
+              <button className="jobs-close" onClick={() => setLogJobId(null)} aria-label="Close job log">
+                ✕
+              </button>
+            </header>
+            <div className="jobs-list job-log-list">
+              {jobLog.length === 0 && (
+                <div className="jobs-empty">No activity recorded for this job yet.</div>
+              )}
+              {jobLog.map((entry, i) => (
+                <div key={`${entry.ts}-${i}`} className="job-log-entry">
+                  <span className="job-log-ts">
+                    {new Date(entry.ts).toLocaleTimeString()}
+                  </span>
+                  <span className="job-log-message">{entry.message}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {review && (
         <div
@@ -369,6 +482,8 @@ interface RowActionProps {
   onRetry: (jobId: string) => void;
   onRemove?: (jobId: string) => void;
   onCancel?: (jobId: string) => void;
+  /** Feature 5: open the per-job log dialog for a row (ApplyPanel-scoped). */
+  onViewLog?: (jobId: string) => void;
 }
 
 /** One queue row. Floating variant keeps the stacked layout; `compact` is the
@@ -380,7 +495,8 @@ function ApplyRow({
   onToggleExcluded,
   onRetry,
   onRemove,
-  onCancel
+  onCancel,
+  onViewLog
 }: RowActionProps & { row: ApplicationRowView; compact?: boolean }): React.ReactElement {
   return (
     <li className={`apply-row state-${row.state}${compact ? ' compact' : ''}`}>
@@ -401,6 +517,18 @@ function ApplyRow({
         </span>
         <span className="apply-company">{row.company}</span>
         <span className="apply-row-actions">
+          {/* Feature 5 (Actify replication): read-only evidence of what the
+              agent did on this job. */}
+          {onViewLog && (
+            <button
+              className="apply-view-log"
+              data-testid={`view-log-${row.job_id}`}
+              onClick={() => onViewLog(row.job_id)}
+              title="Show what the agent did on this application"
+            >
+              View log
+            </button>
+          )}
           {/* Approve-inverted queue: every fetched job is queued by default;
               the user's only action is to EXCLUDE jobs they don't want. */}
           {onToggleExcluded && row.state === 'queued' && !row.excluded && (
@@ -489,8 +617,10 @@ function QueueSectionView({
   onToggleExcluded,
   onRetry,
   onRemove,
-  onCancel
-}: QueueSection & {
+  onCancel,
+  onViewLog
+}: {
+  section: QueueSection;
   collapsed: boolean;
   onToggle: () => void;
   expandedBy: number;
@@ -524,6 +654,7 @@ function QueueSectionView({
           onRetry={onRetry}
           onRemove={onRemove}
           onCancel={onCancel}
+          onViewLog={onViewLog}
         />
       ))}
       {hiddenCount > 0 && (

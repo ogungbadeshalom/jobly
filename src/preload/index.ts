@@ -47,6 +47,9 @@ const api = {
   deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
   getLastUsedProfile: () => ipcRenderer.invoke('profiles:last-used'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
+  // Actify replication §1.4-1: last run's counts recovered from the JSONL
+  // ledger in userData — survives a renderer reload.
+  getRunOutcomes: () => ipcRenderer.invoke('apply:get-run-outcomes'),
   // Approve-inverted queue: toggle the "don't apply" exclusion flag.
   toggleExcluded: (jobId: string, excluded: boolean) =>
     ipcRenderer.invoke('apply:toggle-excluded', jobId, excluded),
@@ -90,6 +93,16 @@ const api = {
   },
   continueAfterBlocker: (jobId: string) =>
     ipcRenderer.invoke('apply:blocker-continue', jobId),
+  // Actify replication §1.4-2: re-show unresolved blocker modals after a
+  // reload — the registry lives in main and persists to userData.
+  getOutstandingBlockers: () => ipcRenderer.invoke('apply:get-outstanding-blockers'),
+  // Feature 5 (Actify replication): per-job log — backfill + live stream.
+  getJobLog: (jobId: string) => ipcRenderer.invoke('apply:get-job-log', jobId),
+  onJobLog: (cb: (payload: unknown) => void) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload);
+    ipcRenderer.on('apply:job-log', listener);
+    return () => ipcRenderer.removeListener('apply:job-log', listener);
+  },
   // ── v2: Settings page + onboarding ───────────────────────────────────
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setProfile: (fields: Record<string, string>) =>
