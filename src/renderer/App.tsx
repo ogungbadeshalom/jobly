@@ -34,7 +34,13 @@ import {
 import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
-import { ApplyPanel, ApplicationRowView, ReviewPayloadView, JobLogEntryView } from './ApplyPanel';
+import {
+  ApplyPanel,
+  ApplicationRowView,
+  ReviewPayloadView,
+  RunOutcomeCountsView,
+  JobLogEntryView
+} from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
@@ -187,6 +193,9 @@ export default function App(): React.ReactElement {
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
+  // Actify replication §1.4-1: last run's counts from the durable JSONL
+  // ledger — recovered once on mount so a reload keeps the run narrative.
+  const [lastRunOutcomes, setLastRunOutcomes] = useState<RunOutcomeCountsView | null>(null);
   // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven).
   // Issue #148: the remembered-answers tab in Settings listens to the
   // apply:learned broadcast directly; this state remains as the wiring
@@ -556,6 +565,12 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Actify replication §1.4-1: recover the last run's counts from the
+    // durable ledger on startup (a reload doesn't lose the narrative).
+    window.jobly
+      .getRunOutcomes?.()
+      .then((c) => setLastRunOutcomes((c as RunOutcomeCountsView) ?? null))
+      .catch(() => {});
     // v2: gate + onboarding bootstrap — wizard shows on first launch only.
     void refreshGate();
     // UI round 2 #6: apply the persisted theme on launch (default dark).
@@ -1246,6 +1261,7 @@ export default function App(): React.ReactElement {
           <ApplyPanel
             variant="tab"
             queue={applyQueue}
+            lastRunOutcomes={lastRunOutcomes}
             review={applyReview}
             onStart={startApply}
             profileId={applyProfile}

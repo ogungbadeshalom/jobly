@@ -33,6 +33,9 @@ const baseApi: Api = {
   getAgentActivitySnapshot: () => Promise.resolve([]),
   onAgentActivity: () => () => {},
   getApplyQueue: () => Promise.resolve([]),
+  // Actify replication §1.4-1: durable run-outcomes ledger — App recovers
+  // the last run's counts from the ledger on launch.
+  getRunOutcomes: () => Promise.resolve(null),
   approveJob: () => Promise.resolve({ ok: true }),
   startApply: () => Promise.resolve({ ok: true, started: false }),
   // Issue #153: named Chrome profile registry
