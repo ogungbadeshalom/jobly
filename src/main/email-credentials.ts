@@ -85,7 +85,11 @@ export class EmailCredentialStore {
     this.cache = accounts;
     const fs = require('node:fs');
     fs.mkdirSync(this.dir, { recursive: true });
-    fs.writeFileSync(this.path, JSON.stringify(accounts, null, 2));
+    // Credential sidecar: owner-only permissions (0600). `mode` applies only at
+    // file creation, so chmod after every write to also fix files created by
+    // older builds (matches server gmail-codes.js pattern).
+    fs.writeFileSync(this.path, JSON.stringify(accounts, null, 2), { mode: 0o600 });
+    fs.chmodSync(this.path, 0o600);
   }
 
   async saveAccount(account: EmailAccountInput): Promise<void> {
