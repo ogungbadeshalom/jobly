@@ -193,6 +193,11 @@ export default function App(): React.ReactElement {
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
+  // Actify replication §1.4-2: remaining recovered blockers, surfaced one at
+  // a time as the user continues through them.
+  const [applyBlockerQueue, setApplyBlockerQueue] = useState<
+    Array<{ jobId: string; kind?: string; message: string }>
+  >([]);
   // Actify replication §1.4-1: last run's counts from the durable JSONL
   // ledger — recovered once on mount so a reload keeps the run narrative.
   const [lastRunOutcomes, setLastRunOutcomes] = useState<RunOutcomeCountsView | null>(null);
@@ -565,6 +570,16 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Actify replication §1.4-2: re-show any unresolved blocker modal from
+    // main's persisted registry — a reload must not hide a waiting blocker.
+    // The modal shows one at a time; remaining ones queue in this state.
+    window.jobly
+      .getOutstandingBlockers?.()
+      .then((list) => {
+        const blockers = (list ?? []) as Array<{ jobId: string; kind?: string; message: string }>;
+        if (blockers.length > 0) setApplyBlockerQueue(blockers);
+      })
+      .catch(() => {});
     // Actify replication §1.4-1: recover the last run's counts from the
     // durable ledger on startup (a reload doesn't lose the narrative).
     window.jobly
@@ -1337,6 +1352,12 @@ export default function App(): React.ReactElement {
                 }
                 window.jobly.continueAfterBlocker(applyBlocker.jobId);
                 setApplyBlocker(null);
+                // Actify replication §1.4-2: show the next recovered blocker,
+                // if any (one at a time — the modal is single-blocker).
+                setApplyBlockerQueue((q) => {
+                  if (q.length > 0) setApplyBlocker(q[0]);
+                  return q.slice(1);
+                });
               }}
             >
               {applyBlocker.kind === 'profile-in-use' ? 'Retry' : 'Continue'}
