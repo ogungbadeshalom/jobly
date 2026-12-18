@@ -1,0 +1,8 @@
+﻿   ✓ issue #239 — explicit-count plan scope must survive the plan drain > a drained 3-job plan does NOT let the deferred auto-advance start unplanned rows 3122ms
+ ✓ tests/plan-count.test.ts (10 tests) 21ms
+
+ Test Files  6 passed (6)
+      Tests  46 passed (46)
+   Start at  14:34:32
+   Duration  23.70s (transform 13.72s, setup 0ms, collect 31.54s, tests 7.62s, environment 7ms, prepare 6.23s)
+
