@@ -86,6 +86,8 @@ interface Props {
   onGetJobLog?: (jobId: string) => Promise<JobLogEntryView[]>;
   /** Feature 5: live per-job log entry while the job is active. */
   onJobLogEntry?: (cb: (payload: { jobId: string; entry: JobLogEntryView }) => void) => () => void;
+  /** Issue #231: export this job's log to a user-chosen .txt file. */
+  onExportJobLog?: (jobId: string, title: string) => Promise<unknown>;
 }
 
 const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
@@ -122,7 +124,8 @@ export function ApplyPanel({
   onLearn,
   onDismissReview,
   onGetJobLog,
-  onJobLogEntry
+  onJobLogEntry,
+  onExportJobLog
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
@@ -133,7 +136,17 @@ export function ApplyPanel({
   // Feature 5: per-job log dialog — backfilled on open, streamed live.
   const [logJobId, setLogJobId] = useState<string | null>(null);
   const [jobLog, setJobLog] = useState<JobLogEntryView[]>([]);
+  // Issue #231: text filter + export state.
+  const [logQuery, setLogQuery] = useState('');
+  const [logExportState, setLogExportState] = useState<string | null>(null);
   const logDialogRef = useDialogA11y(!!logJobId, () => setLogJobId(null));
+
+  // Case-insensitive text filter (mirrors the main-process filterJobLog).
+  const filteredJobLog = jobLog.filter((e) => {
+    const q = logQuery.trim().toLowerCase();
+    if (!q) return true;
+    return e.message.toLowerCase().includes(q) || e.kind.toLowerCase().includes(q);
+  });
 
   useEffect(() => {
     if (!logJobId || !onGetJobLog) return;
@@ -157,7 +170,26 @@ export function ApplyPanel({
 
   const openJobLog = (jobId: string) => {
     setJobLog([]);
+    setLogQuery('');
+    setLogExportState(null);
     setLogJobId(jobId);
+  };
+
+  const exportJobLog = async () => {
+    if (!logJobId || !onExportJobLog) return;
+    const row = queue.find((r) => r.job_id === logJobId);
+    try {
+      const res = (await onExportJobLog(logJobId, row?.title ?? '')) as {
+        ok?: boolean;
+        path?: string;
+        error?: string;
+      };
+      setLogExportState(
+        res?.ok ? `Exported to ${res.path}` : res?.error ? `Export failed: ${res.error}` : null
+      );
+    } catch (err) {
+      setLogExportState(`Export failed: ${(err as Error)?.message ?? 'unknown error'}`);
+    }
   };
 
   useEffect(() => {
@@ -384,11 +416,42 @@ export function ApplyPanel({
                 ✕
               </button>
             </header>
+            {/* Issue #231: filter + export controls (filter is client-side
+                text match; export writes a .txt via the save dialog). */}
+            <div className="job-log-controls">
+              <input
+                className="job-log-filter"
+                data-testid="job-log-filter"
+                value={logQuery}
+                onChange={(e) => setLogQuery(e.target.value)}
+                placeholder="Filter log…"
+                aria-label="Filter log entries"
+              />
+              {onExportJobLog && (
+                <button
+                  className="job-log-export"
+                  data-testid="job-log-export"
+                  onClick={() => void exportJobLog()}
+                  title="Save this job's log to a text file"
+                  disabled={jobLog.length === 0}
+                >
+                  Export log
+                </button>
+              )}
+            </div>
+            {logExportState && (
+              <div className="job-log-export-state" role="status">
+                {logExportState}
+              </div>
+            )}
             <div className="jobs-list job-log-list">
               {jobLog.length === 0 && (
                 <div className="jobs-empty">No activity recorded for this job yet.</div>
               )}
-              {jobLog.map((entry, i) => (
+              {jobLog.length > 0 && filteredJobLog.length === 0 && (
+                <div className="jobs-empty">No entries match “{logQuery}”.</div>
+              )}
+              {filteredJobLog.map((entry, i) => (
                 <div key={`${entry.ts}-${i}`} className="job-log-entry">
                   <span className="job-log-ts">
                     {new Date(entry.ts).toLocaleTimeString()}

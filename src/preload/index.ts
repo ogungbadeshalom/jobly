@@ -92,6 +92,9 @@ const api = {
     ipcRenderer.invoke('apply:blocker-continue', jobId),
   // Feature 5 (Actify replication): per-job log — backfill + live stream.
   getJobLog: (jobId: string) => ipcRenderer.invoke('apply:get-job-log', jobId),
+  // Issue #231: export the per-job log to a user-chosen .txt file.
+  exportJobLog: (jobId: string, title: string) =>
+    ipcRenderer.invoke('apply:export-job-log', jobId, title),
   onJobLog: (cb: (payload: unknown) => void) => {
     const listener = (_e: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on('apply:job-log', listener);

@@ -80,6 +80,8 @@ const baseApi: Api = {
   // Feature 5 (Actify replication): per-job log
   getJobLog: () => Promise.resolve([]),
   onJobLog: () => () => {},
+  // Issue #231: log export
+  exportJobLog: () => Promise.resolve({ ok: true, path: '' }),
   setOnboardingStatus: () => Promise.resolve({ ok: true }),
   seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
   setPreference: () => Promise.resolve({ ok: true }),

@@ -39,3 +39,24 @@ export class ApplyJobLogBuffer {
     return [...(this.logs.get(jobId) ?? [])];
   }
 }
+
+/**
+ * Issue #231: case-insensitive text filter over entry messages and kinds.
+ * Empty/whitespace query returns everything (oldest-first, unchanged).
+ */
+export function filterJobLog(entries: JobLogEntry[], query: string): JobLogEntry[] {
+  const q = String(query ?? '').trim().toLowerCase();
+  if (!q) return entries;
+  return entries.filter(
+    (e) => e.message.toLowerCase().includes(q) || e.kind.toLowerCase().includes(q)
+  );
+}
+
+/** Issue #231: .txt export — one ISO-timestamped line per entry. */
+export function formatJobLogText(jobId: string, title: string, entries: JobLogEntry[]): string {
+  const head = `Job log — ${title || jobId} (${jobId})\n\n`;
+  const lines = entries
+    .map((e) => `${new Date(e.ts).toISOString()} ${e.message}`)
+    .join('\n');
+  return `${head}${lines}\n`;
+}

@@ -1234,6 +1234,10 @@ export default function App(): React.ReactElement {
               window.jobly.getJobLog as unknown as (jobId: string) => Promise<JobLogEntryView[]>
             }
             onJobLogEntry={window.jobly.onJobLog}
+            onExportJobLog={window.jobly.exportJobLog as unknown as (
+              jobId: string,
+              title: string
+            ) => Promise<unknown>}
           />
         </div>
       </main>

@@ -129,3 +129,91 @@ describe('per-job log dialog', () => {
     expect(screen.queryByTestId('view-log-j1')).toBeNull();
   });
 });
+
+describe('issue #231: log filter + export', () => {
+  const ENTRIES: JobLogEntryView[] = [
+    { ts: 1700000000000, kind: 'navigate', message: 'Opening the application page' },
+    { ts: 1700000001000, kind: 'fillFields', message: 'Filling in your details' },
+    { ts: 1700000002000, kind: 'failed', message: 'navigation timed out after 60s' }
+  ];
+
+  it('filters entries by text (case-insensitive), clears on reset', async () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onGetJobLog={() => Promise.resolve(ENTRIES)}
+      />
+    );
+    fireEvent.click(screen.getByTestId('view-log-j1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('job-log-dialog').textContent).toContain('Filling in your details')
+    );
+    const filter = screen.getByTestId('job-log-filter') as HTMLInputElement;
+    fireEvent.change(filter, { target: { value: 'TIMED OUT' } });
+    expect(screen.getByTestId('job-log-dialog').textContent).toContain('navigation timed out');
+    expect(screen.getByTestId('job-log-dialog').textContent).not.toContain('Filling in your details');
+    fireEvent.change(filter, { target: { value: '   ' } });
+    expect(screen.getByTestId('job-log-dialog').textContent).toContain('Filling in your details');
+  });
+
+  it('shows a no-match message when the filter matches nothing', async () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onGetJobLog={() => Promise.resolve(ENTRIES)}
+      />
+    );
+    fireEvent.click(screen.getByTestId('view-log-j1'));
+    await waitFor(() => expect(screen.getByTestId('job-log-filter')).toBeTruthy());
+    fireEvent.change(screen.getByTestId('job-log-filter'), { target: { value: 'resume upload' } });
+    expect(screen.getByTestId('job-log-dialog').textContent).toContain('No entries match');
+  });
+
+  it('exports via the IPC and shows the result path', async () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onGetJobLog={() => Promise.resolve(ENTRIES)}
+        onExportJobLog={() => Promise.resolve({ ok: true, path: 'C:/logs/j1.txt' })}
+      />
+    );
+    fireEvent.click(screen.getByTestId('view-log-j1'));
+    await waitFor(() => expect(screen.getByTestId('job-log-export')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('job-log-export'));
+    await waitFor(() =>
+      expect(screen.getByTestId('job-log-dialog').textContent).toContain('Exported to C:/logs/j1.txt')
+    );
+  });
+
+  it('shows export failures instead of failing silently', async () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onGetJobLog={() => Promise.resolve(ENTRIES)}
+        onExportJobLog={() => Promise.resolve({ ok: false, error: 'disk full' })}
+      />
+    );
+    fireEvent.click(screen.getByTestId('view-log-j1'));
+    await waitFor(() => expect(screen.getByTestId('job-log-export')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('job-log-export'));
+    await waitFor(() =>
+      expect(screen.getByTestId('job-log-dialog').textContent).toContain('Export failed: disk full')
+    );
+  });
+});

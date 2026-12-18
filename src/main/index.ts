@@ -35,6 +35,7 @@ import {
   type ActivityEvent
 } from './agent-activity';
 import { ApplyJobLogBuffer } from './apply-job-logs';
+import { registerApplyJobLogHandlers } from './apply-job-log-ipc';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import {
   MemoryClient,
@@ -930,6 +931,7 @@ function registerIpc(): void {
   // 'apply:get-job-log' backfills the dialog; 'apply:job-log' streams live
   // entries while the job is active. No actions are offered from the dialog.
   ipcMain.handle('apply:get-job-log', (_e, jobId: string) => jobLogs.tail(String(jobId ?? '')));
+  registerApplyJobLogHandlers((id) => jobLogs.tail(id));
 
   // Approve-inverted queue: toggle the "don't apply" flag on a queue row.
   // Excluded rows keep their state; the agent's queued() skips them, and
