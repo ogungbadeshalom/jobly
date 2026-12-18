@@ -1,6 +1,11 @@
-// Issue #112 defect 4: failed/cancelled queue rows from a previous session
-// persist forever and mix into new runs. On startup they should be cleared
-// so a fresh session starts with a clean queue.
+// Issue #240 (supersedes issue #112 defect 4): failed/cancelled queue rows
+// from a previous session MUST persist across restart — the guide §6/§8
+// contract is "Failed rows stay in the Applications tab with Retry and Remove
+// buttons". The old startup sweep deleted them, which broke the recovery
+// loop (fail → see why → Retry) and desynced the durable run-outcomes ledger
+// from the UI. Failed/cancelled rows are the user's to clear via Retry or
+// Remove; the startup sequence (recoverInterrupted → sweepStaleLoopbackRows)
+// keeps them.
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,25 +30,31 @@ const JOB = (id: string) => ({
   source: 'greenhouse'
 });
 
-describe('startup sweep of stale failed/cancelled rows (issue #112 defect 4)', () => {
-  it('clears failed and cancelled rows on the next session start', async () => {
+/** The startup recovery sequence from initStore(), applied to a fresh instance. */
+function startupSequence(store: ApplyStore): void {
+  store.recoverInterrupted();
+  store.sweepStaleLoopbackRows();
+}
+
+describe('failed/cancelled rows survive restart (issue #240)', () => {
+  it('keeps failed and cancelled rows from the previous session', async () => {
     const dbPath = newDbPath();
     const first = await ApplyStore.create(dbPath);
     first.enqueue(JOB('j1'));
     first.enqueue(JOB('j2'));
     first.enqueue(JOB('j3'));
-    first.setState('j1', 'filling');
     first.setState('j1', 'failed', 'some playwright error');
     first.setState('j2', 'filling');
-    first.setState('j2', 'awaiting-review');
     first.setState('j2', 'cancelled');
     first.close();
 
-    // next session: startup sweep drops the stale failed/cancelled rows
     const second = await ApplyStore.create(dbPath);
-    const cleared = second.clearStaleFailures();
-    expect(cleared.sort()).toEqual(['j1', 'j2']);
-    expect(second.list().map((r) => r.job_id)).toEqual(['j3']);
+    startupSequence(second);
+    expect(second.getByJobId('j1')!.state).toBe('failed');
+    expect(second.getByJobId('j1')!.error).toBe('some playwright error');
+    expect(second.getByJobId('j2')!.state).toBe('cancelled');
+    expect(second.list().map((r) => r.job_id).sort()).toEqual(['j1', 'j2', 'j3']);
+    second.close();
   });
 
   it('never touches submitted rows (history) or active queued rows', async () => {
@@ -57,14 +68,21 @@ describe('startup sweep of stale failed/cancelled rows (issue #112 defect 4)', (
     first.close();
 
     const second = await ApplyStore.create(dbPath);
-    expect(second.clearStaleFailures()).toEqual([]);
+    startupSequence(second);
     expect(second.list().map((r) => r.state)).toEqual(['submitted', 'queued']);
+    second.close();
   });
 
-  it('is a no-op on an already-clean queue', async () => {
-    const store = await ApplyStore.create(newDbPath());
-    store.enqueue(JOB('j1'));
-    expect(store.clearStaleFailures()).toHaveLength(0);
-    expect(store.list()).toHaveLength(1);
+  it('still sweeps stale loopback rows (session-scoped ports die with the app)', async () => {
+    const dbPath = newDbPath();
+    const first = await ApplyStore.create(dbPath);
+    first.enqueue({ ...JOB('loop'), url: 'http://127.0.0.1:4321/apply' });
+    first.setState('loop', 'failed', 'boom');
+    first.close();
+
+    const second = await ApplyStore.create(dbPath);
+    startupSequence(second);
+    expect(second.getByJobId('loop')).toBeUndefined();
+    second.close();
   });
 });

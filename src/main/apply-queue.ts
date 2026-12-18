@@ -152,12 +152,6 @@ export interface ReviewPayload {
 export class ApplyStore {
   private db: Database;
   private dbPath: string;
-  /**
-   * Issue #129 H3: job_ids recovery marked 'failed' this session. Assigned in
-   * create() — instances are built via Object.create(prototype), so field
-   * initializers on the class body never run.
-   */
-  private recoveredJobIds: Set<string>;
 
   constructor(_dbPath: string) {
     throw new Error('use ApplyStore.create()');
@@ -170,7 +164,6 @@ export class ApplyStore {
     });
     const store = Object.create(ApplyStore.prototype) as ApplyStore;
     store.dbPath = dbPath;
-    store.recoveredJobIds = new Set<string>();
     let data: Uint8Array | null = null;
     try {
       const fs = await import('node:fs');
@@ -461,11 +454,6 @@ export class ApplyStore {
       // A row already 'failed' (e.g. by a navigation timeout) or 'cancelled'
       // must never be re-flipped back to 'filling' by a later sweep.
       swept.push(this.setState(row.job_id, 'failed', 'interrupted — retry'));
-      // Issue #129 H3: remember these rows so clearStaleFailures() (called
-      // later in the same startup, after us in main/index.ts) does not
-      // delete what recovery just made retryable — that erased quit-mid-fill
-      // applications entirely.
-      this.recoveredJobIds.add(row.job_id);
     }
     if (swept.length > 0) this.flush();
     return swept;
@@ -493,27 +481,13 @@ export class ApplyStore {
   }
 
   /**
-   * Issue #112 defect 4: failed/cancelled rows from a previous session
-   * persist forever and mix into new runs. Called once at startup (before the
-   * user can start anything new): drop stale failed/cancelled rows. Submitted
-   * rows are history and stay; active queued rows are untouched.
-   * Returns the job_ids removed.
+   * Issue #240: failed/cancelled rows from a previous session are NOT swept
+   * at startup — the guide §6/§8 contract is "Failed rows stay in the
+   * Applications tab with Retry and Remove buttons" (the recovery loop:
+   * fail → see why → Retry). The old issue #112 sweep deleted them and
+   * desynced the durable ledger (which still counted the failures) from the
+   * UI. The user clears them with Retry / Remove instead.
    */
-  clearStaleFailures(): string[] {
-    const stale = this.all<ApplicationRow>(
-      "SELECT job_id FROM applications WHERE state IN ('failed','cancelled')"
-    )
-      .map((r) => r.job_id)
-      // Issue #129 H3: rows recovery just marked 'failed — retryable' in this
-      // same startup session survive the cleanup; only pre-existing failures
-      // from a previous session are dropped.
-      .filter((jobId) => !this.recoveredJobIds.has(jobId));
-    for (const jobId of stale) {
-      this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
-    }
-    if (stale.length > 0) this.flush();
-    return stale;
-  }
 
   /**
    * Issue #188: remove a failed/cancelled row from the queue entirely —
