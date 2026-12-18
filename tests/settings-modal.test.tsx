@@ -159,6 +159,27 @@ describe('SettingsModal', () => {
     expect(result.textContent).toContain('Connection failed');
   });
 
+  it('issue #235: shows the classified fixable error, never the raw internal string', async () => {
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      emailTestConnection: () =>
+        Promise.resolve({
+          ok: false,
+          error: 'Login failed — the server rejected this address or app password. Check both, then save and test again.',
+          detail: '[AUTHENTICATIONFAILED] Invalid credentials (failure)'
+        })
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+    const result = await screen.findByTestId('imap-test-result');
+    await waitFor(() => expect(result.textContent).toContain('Login failed'));
+    expect(result.textContent).toContain('app password');
+    expect(result.textContent).not.toContain('AUTHENTICATIONFAILED');
+    expect(result.textContent).not.toContain('Command failed');
+  });
+
   it('issue #167: IMAP test rejection (IPC throw) shows an error instead of staying silent', async () => {
     __setApiOverride({
       getSettings: () => Promise.resolve(settingsFixture()),
