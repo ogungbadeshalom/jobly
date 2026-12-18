@@ -187,6 +187,14 @@ describe('security-2: jobs:approve validates renderer payloads', () => {
     expect(() => validateApprovalJob(null)).toThrow();
   });
 
+  it('validateApprovalJob: missing/null/empty source falls back to "unknown" (issue #259)', async () => {
+    const { validateApprovalJob } = await import('../src/main/approvals');
+    for (const source of [undefined, null, '']) {
+      const safe = validateApprovalJob({ id: 'a', title: 'T', company: 'C', url: 'https://x.example.com', source });
+      expect(safe.source).toBe('unknown');
+    }
+  });
+
   it('the main-process handler validates before persisting', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
     // jobs:approve must not pass the raw renderer object straight to the store

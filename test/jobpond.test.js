@@ -90,6 +90,48 @@ test('searchJobs throws on malformed responses', async () => {
   }
 });
 
+test('searchJobs accepts jobs with missing, null, or empty source (issue #259)', async () => {
+  const jobs = [
+    {
+      // source omitted entirely — what JobPond now returns
+      id: 'n1', title: 'Backend Engineer', company: 'NoSrc',
+      location: 'Remote', url: 'https://ats.example/n1',
+      description: 'Build APIs.',
+    },
+    {
+      // source explicitly null
+      id: 'n2', title: 'Platform Engineer', company: 'NullSrc',
+      location: 'Lagos', url: 'https://ats.example/n2', source: null,
+      description: 'Build infra.',
+    },
+    {
+      // source present but empty
+      id: 'n3', title: 'DevOps Engineer', company: 'EmptySrc',
+      location: 'Remote', url: 'https://ats.example/n3', source: '',
+      description: 'Ship deploys.',
+    },
+  ];
+  const mock = await startMockJobPond({ jobs });
+  try {
+    const result = await searchJobs(mock.url, {});
+    assert.equal(result.length, 3);
+    for (const job of result) {
+      assert.equal(job.source, 'unknown', 'missing source must fall back to "unknown"');
+    }
+    // Required fields are still validated strictly — only source is relaxed.
+    const stillBroken = await startMockJobPond({
+      body: JSON.stringify({ jobs: [{ id: 'x', source: 'greenhouse' }] }),
+    });
+    try {
+      await assert.rejects(() => searchJobs(stillBroken.url, {}), /missing string field "title"/);
+    } finally {
+      await stillBroken.close();
+    }
+  } finally {
+    await mock.close();
+  }
+});
+
 test('searchJobs rejects an invalid baseUrl', async () => {
   await assert.rejects(() => searchJobs('not-a-url', {}), /baseUrl must be/);
 });

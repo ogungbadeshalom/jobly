@@ -70,7 +70,7 @@ function validateJob(job) {
   if (!job || typeof job !== 'object') {
     throw new Error('JobPond response is malformed: job entries must be objects');
   }
-  for (const field of ['id', 'title', 'company', 'url', 'source']) {
+  for (const field of ['id', 'title', 'company', 'url']) {
     if (typeof job[field] !== 'string' || job[field].length === 0) {
       throw new Error(`JobPond response is malformed: job missing string field "${field}"`);
     }
@@ -82,7 +82,9 @@ function validateJob(job) {
     company: job.company,
     location: typeof job.location === 'string' ? job.location : '',
     url: job.url,
-    source: job.source,
+    // Issue #259: JobPond may omit/null `source`; treat it as optional like
+    // location/description so search keeps working when the feed drops it.
+    source: typeof job.source === 'string' && job.source.length > 0 ? job.source : 'unknown',
     description: typeof job.description === 'string' ? job.description : '',
   };
 }
