@@ -42,7 +42,7 @@ import {
   sanitizeDetail,
   type ActivityEvent
 } from './agent-activity';
-import { ApplyJobLogBuffer } from './apply-job-logs';
+import { ApplyJobLogBuffer, jobLogsFilePath } from './apply-job-logs';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import {
   MemoryClient,
@@ -121,9 +121,10 @@ activityTracker.onEmit = broadcastActivity;
 /**
  * Actify replication feature 5: per-job log ring buffer (200 entries/job).
  * Fed ONLY from the apply agent's real onActivity stream (executionId=jobId);
- * read-only over IPC for the "View job log" dialog.
+ * read-only over IPC for the "View job log" dialog. Issue #240: backed by a
+ * JSONL file under userData/apply-state/ so logs survive a restart.
  */
-const jobLogs = new ApplyJobLogBuffer();
+const jobLogs = new ApplyJobLogBuffer(Date.now, jobLogsFilePath(app.getPath('userData')));
 
 /** Route one sanitized activity event to every live window. */
 function broadcastActivity(e: ActivityEvent): void {
@@ -324,12 +325,9 @@ async function initStore(): Promise<void> {
   if (swept.length > 0) {
     console.log(`apply queue: swept ${swept.length} stale loopback application(s)`);
   }
-  // Issue #112 defect 4: failed/cancelled rows from a previous session mix
-  // into new runs — clear them once at startup (submitted rows stay).
-  const clearedStale = applyStore.clearStaleFailures();
-  if (clearedStale.length > 0) {
-    console.log(`apply queue: cleared ${clearedStale.length} stale failed/cancelled application(s)`);
-  }
+  // Issue #240: failed/cancelled rows from a previous session are kept — the
+  // user retries or removes them in the Applications tab (guide §6/§8). No
+  // startup sweep: it erased the rows the durable ledger still reported.
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
   settings = await SettingsStore.create(path.join(userData, 'settings.db'));
 
