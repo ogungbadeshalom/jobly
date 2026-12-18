@@ -779,6 +779,29 @@ body {
 /* Feature 5: per-job log dialog (read-only evidence of the agent's work). */
 .apply-view-log { align-self: center; }
 .job-log-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+/* Issue #241: filter box + Export log toolbar at the top of the log dialog. */
+.job-log-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.job-log-filter {
+  flex: 1;
+  background: var(--bg, #08090a);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.job-log-filter::placeholder { color: var(--muted); }
+.job-log-export {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.job-log-export:hover:not(:disabled) { border-color: var(--accent, #6e79f4); color: var(--accent, #6e79f4); }
+.job-log-export:disabled { opacity: 0.4; cursor: default; }
 .job-log-entry { display: flex; gap: 10px; }
 .job-log-ts { color: var(--muted); font-family: var(--font-mono); white-space: nowrap; }
 .job-log-message { color: var(--text); word-break: break-word; }
