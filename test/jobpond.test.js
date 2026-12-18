@@ -310,11 +310,12 @@ test('registerJobPondHandlers exposes jobpond:search and scores against injected
     );
 
     assert.ok(resumeReads === 1, 'resume profile should be read once from main-process deps');
-    // Dec 2026: ranked flows (resume parsed) prefer GET /pool/fresh over
-    // /pool/search; keywords are scored locally, not sent as q=.
-    assert.equal(requests[0].path, '/pool/fresh');
+    // Issue #243: the query's keywords must reach the service — keyword flows
+    // go to GET /pool/search?q=… even when a resume is parsed (the resume
+    // only re-ranks locally afterwards; /pool/fresh accepts no query).
+    assert.equal(requests[0].path, '/pool/search');
     assert.equal(requests[0].q.get('limit'), '10');
-    assert.equal(requests[0].q.get('q'), null);
+    assert.equal(requests[0].q.get('q'), 'engineer');
     assert.ok(
       !requests[0].q.toString().includes('HACK'),
       'renderer-provided resume field must be dropped',
