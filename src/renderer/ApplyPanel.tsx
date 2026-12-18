@@ -156,6 +156,9 @@ export function ApplyPanel({
   const [logJobId, setLogJobId] = useState<string | null>(null);
   const [jobLog, setJobLog] = useState<JobLogEntryView[]>([]);
   const logDialogRef = useDialogA11y(!!logJobId, () => setLogJobId(null));
+  // Issue #241: case-insensitive filter box for the job log dialog; applies
+  // at render time so live-streamed entries are filtered as they arrive.
+  const [logFilter, setLogFilter] = useState('');
 
   useEffect(() => {
     if (!logJobId || !onGetJobLog) return;
@@ -179,7 +182,23 @@ export function ApplyPanel({
 
   const openJobLog = (jobId: string) => {
     setJobLog([]);
+    setLogFilter('');
     setLogJobId(jobId);
+  };
+
+  // Issue #241: export the log as a .txt file via a blob download.
+  const exportJobLog = () => {
+    if (jobLog.length === 0) return;
+    const lines = jobLog.map((e) => `[${new Date(e.ts).toISOString()}] (${e.kind}) ${e.message}`);
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `job-log-${logJobId ?? 'log'}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   useEffect(() => {
@@ -347,10 +366,35 @@ export function ApplyPanel({
               </button>
             </header>
             <div className="jobs-list job-log-list">
+              {/* Issue #241: case-insensitive filter box + Export log button. */}
+              <div className="job-log-toolbar">
+                <input
+                  type="text"
+                  className="job-log-filter"
+                  aria-label="Filter log"
+                  placeholder="Filter log…"
+                  value={logFilter}
+                  onChange={(e) => setLogFilter(e.target.value)}
+                />
+                <button
+                  className="job-log-export"
+                  onClick={exportJobLog}
+                  disabled={jobLog.length === 0}
+                  aria-label="Export log"
+                >
+                  Export log
+                </button>
+              </div>
               {jobLog.length === 0 && (
                 <div className="jobs-empty">No activity recorded for this job yet.</div>
               )}
-              {jobLog.map((entry, i) => (
+              {jobLog
+                .filter((entry) =>
+                  logFilter.trim() === ''
+                    ? true
+                    : entry.message.toLowerCase().includes(logFilter.trim().toLowerCase())
+                )
+                .map((entry, i) => (
                 <div key={`${entry.ts}-${i}`} className="job-log-entry">
                   <span className="job-log-ts">
                     {new Date(entry.ts).toLocaleTimeString()}
