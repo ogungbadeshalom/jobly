@@ -47,6 +47,9 @@ const api = {
   deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
   getLastUsedProfile: () => ipcRenderer.invoke('profiles:last-used'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
+  // Actify replication §1.4-1: last run's counts recovered from the JSONL
+  // ledger in userData — survives a renderer reload.
+  getRunOutcomes: () => ipcRenderer.invoke('apply:get-run-outcomes'),
   // Approve-inverted queue: toggle the "don't apply" exclusion flag.
   toggleExcluded: (jobId: string, excluded: boolean) =>
     ipcRenderer.invoke('apply:toggle-excluded', jobId, excluded),

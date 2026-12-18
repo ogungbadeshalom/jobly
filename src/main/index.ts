@@ -7,6 +7,12 @@ import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
+import {
+  appendRunOutcome,
+  outcomeForState,
+  recoverLastRunCounts,
+  runOutcomesFilePath
+} from './apply-run-outcomes';
 import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
@@ -90,6 +96,8 @@ let lastRunProfile: string | null = null;
 let plannedJobIds: Set<string> | null = null;
 /** Issue #153: chrome-profile root (session.json home) — set at agent init. */
 let chromeProfileRoot: string | null = null;
+/** Actify replication §1.4-1: durable run-outcomes ledger path (apply-state/). */
+let runOutcomesFile: string | null = null;
 
 /** Issue #153: safe session.json read for the Settings last-used readout. */
 function readSessionSafe(): { profileId: string; at: string } | null {
@@ -297,6 +305,7 @@ async function initStore(): Promise<void> {
   resumeStore = await ResumeStore.create(path.join(userData, 'resume.db'));
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
   applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
+  runOutcomesFile = runOutcomesFilePath(userData);
   // Issue #23 (bugs-8): rows left 'filling'/'awaiting-review' by a previous
   // run are swept to 'failed' so they become retryable instead of stuck.
   const recovered = applyStore.recoverInterrupted();
@@ -407,6 +416,20 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
           win.webContents.send('apply:queue', applyStore!.list());
+        }
+      }
+      // Actify replication §1.4-1: append every terminal job outcome to the
+      // durable JSONL ledger — evidence that survives a reload/kill.
+      if (row && runOutcomesFile) {
+        const outcome = outcomeForState(state, row.error, !!row.excluded);
+        if (outcome) {
+          appendRunOutcome(runOutcomesFile, {
+            jobId,
+            title: row.title,
+            company: row.company,
+            outcome,
+            reason: row.error
+          });
         }
       }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
@@ -987,6 +1010,12 @@ function registerIpc(): void {
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
 
+  // Actify replication §1.4-1: the renderer recovers the last run's counts
+  // from the durable ledger on mount — a reload doesn't lose the narrative.
+  ipcMain.handle('apply:get-run-outcomes', () =>
+    runOutcomesFile ? recoverLastRunCounts(runOutcomesFile) : null
+  );
+
   // Feature 5 (Actify replication): per-job log — read-only evidence.
   // 'apply:get-job-log' backfills the dialog; 'apply:job-log' streams live
   // entries while the job is active. No actions are offered from the dialog.
@@ -1065,6 +1094,16 @@ function registerIpc(): void {
           }
         } else if (row.state === 'queued' && !row.excluded) {
           applyStore!.setExcluded(row.job_id, true);
+          // Ledger: a global stop skips queued rows — reversal-style record.
+          if (runOutcomesFile) {
+            appendRunOutcome(runOutcomesFile, {
+              jobId: row.job_id,
+              title: row.title,
+              company: row.company,
+              outcome: 'skipped',
+              reason: 'run stopped by user'
+            });
+          }
           n++;
         }
       }
