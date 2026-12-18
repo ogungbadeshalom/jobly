@@ -2,9 +2,10 @@ import { createServer, Server, IncomingMessage, ServerResponse } from 'node:http
 
 /**
  * Built-in mock JobPond server for dev/testing without the VPS.
- * Enabled by default when JOBLY_JOBPOND_URL is unset (or explicitly with
- * JOBLY_JOBPOND_MOCK=1) — the main process starts it on a loopback port and
- * points the JobPond client at it.
+ * Enabled ONLY when JOBLY_JOBPOND_MOCK=1 is explicitly set — the normal
+ * fresh-install case has no env vars at all and goes to the production VPS
+ * via resolveJobPondUrl. The main process starts the mock on a loopback port
+ * and points the JobPond client at it.
  *
  * It serves two things:
  *  1. POST /            — the job-search JSON API (keyword-filtered fixtures)
@@ -104,17 +105,16 @@ export interface MockJobPond {
 }
 
 /**
- * QA blocker #4: mock mode is on when explicitly requested (MOCK=1) or by
- * default when no JobPond URL is configured and MOCK isn't explicitly '0'.
- * Pure so the default-on behaviour is unit-testable.
+ * v4 QA blocker F1 (default inversion): mock mode is opt-in ONLY —
+ * JOBLY_JOBPOND_MOCK=1 explicitly set. No env vars at all (the fresh-install
+ * case) must NOT use the mock: the production VPS default via
+ * resolveJobPondUrl is the normal path. Pure so this is unit-testable.
  */
 export function shouldUseMockJobPond(env: {
   JOBLY_JOBPOND_MOCK?: string;
   JOBLY_JOBPOND_URL?: string;
 }): boolean {
-  if (env.JOBLY_JOBPOND_MOCK === '1') return true;
-  if (env.JOBLY_JOBPOND_MOCK === '0') return false;
-  return !env.JOBLY_JOBPOND_URL;
+  return env.JOBLY_JOBPOND_MOCK === '1';
 }
 
 export function startMockJobPond(): Promise<MockJobPond> {

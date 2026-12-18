@@ -6,28 +6,45 @@ export type QueueState =
   | 'filling'
   | 'awaiting-review'
   | 'submitted'
-  | 'failed';
+  | 'interview'
+  | 'failed'
+  | 'cancelled';
 
 export const QUEUE_STATES: QueueState[] = [
   'queued',
   'filling',
   'awaiting-review',
   'submitted',
-  'failed'
+  'interview',
+  'failed',
+  'cancelled'
 ];
 
 /**
  * Allowed transitions. `submitted` only ever happens from `awaiting-review` —
  * the core safety property: nothing is submitted without user review.
+ * `cancelled` (issue #32, ux-1) is the "don't apply" path: the user saw the
+ * filled form and changed their mind. It is a stop state distinct from
+ * `failed` — no error semantics, no auto-retry, no retry button — and it
+ * never touches the page (only awaiting-review -> submitted does).
  * `failed -> queued` is the retry path (user hits Retry on a failed item);
- * `submitted` is terminal.
+ * `submitted` and `cancelled` are terminal.
+ * Issue #154: `submitted -> interview` — the IMAP interview scan flips a
+ * submitted row when a high-confidence interview email matches the job's
+ * domain. Only `submitted` can become `interview` (no overreach into
+ * queued/filling rows) and `interview` is terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   queued: ['filling', 'failed'],
-  filling: ['awaiting-review', 'failed'],
-  'awaiting-review': ['submitted', 'failed'],
-  submitted: [],
-  failed: ['queued']
+  // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
+  // be cancellable by the user. The agent's apply loop checks for the cancel
+  // at its safe points and never reaches the form submit afterwards.
+  filling: ['awaiting-review', 'failed', 'cancelled'],
+  'awaiting-review': ['submitted', 'failed', 'cancelled'],
+  submitted: ['interview'],
+  interview: [],
+  failed: ['queued'],
+  cancelled: []
 };
 
 export function canTransition(from: QueueState, to: QueueState): boolean {
@@ -53,8 +70,61 @@ export interface ApplicationRow {
   source: string;
   state: QueueState;
   error: string;
+  /**
+   * Approve-inverted queue: 1 = the user said "don't apply" for this job.
+   * A boolean flag, NOT a queue state — excluded rows keep their state and
+   * can be re-included at any time. The agent skips excluded rows.
+   */
+  excluded: number;
+  /**
+   * Issue #154: when state = 'interview', a short preview of the matched
+   * email (subject + snippet) shown in the queue badge's expandable list.
+   */
+  interview_preview: string;
+  /**
+   * Issue #155: fit score (0-100) from the deterministic keyword-overlap
+   * ranker (rankJobs), null when the job was never scored. Drives best-fit-
+   * first processing order in queued().
+   */
+  fitScore: number | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Raw sqlite row shape (snake_case columns) before mapping. */
+interface RawRow {
+  id: number;
+  job_id: string;
+  title: string;
+  company: string;
+  url: string;
+  source: string;
+  state: QueueState;
+  error: string;
+  excluded: number;
+  fit_score: number | null;
+  interview_preview: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Map a raw sqlite row to the camelCase ApplicationRow the app consumes. */
+function mapRow(r: RawRow): ApplicationRow {
+  return {
+    id: r.id,
+    job_id: r.job_id,
+    title: r.title,
+    company: r.company,
+    url: r.url,
+    source: r.source,
+    state: r.state,
+    error: r.error,
+    excluded: r.excluded,
+    fitScore: r.fit_score ?? null,
+    interview_preview: r.interview_preview ?? '',
+    created_at: r.created_at,
+    updated_at: r.updated_at
+  };
 }
 
 export interface ReviewPayload {
@@ -62,6 +132,16 @@ export interface ReviewPayload {
   fields: { key: string; label: string; value: string }[];
   unmapped: { id: string; label: string }[];
   screenshot: string | null;
+  /**
+   * Issue #187: human labels of the REQUIRED fields the agent had no answer
+   * for — surfaced before review so the user sees exactly what stays empty.
+   */
+  unansweredRequired?: string[];
+  /**
+   * Issue #157: memory-derived company context (prior application/rejection/
+   * do-not-apply facts) shown in the review panel. Null when nothing stored.
+   */
+  companyContext?: string | null;
 }
 
 /**
@@ -97,6 +177,9 @@ export class ApplyStore {
   }
 
   private migrate(): void {
+    this.ensureCancelledState();
+    this.ensureExcludedColumn();
+    this.ensureFitScoreColumn();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,8 +189,11 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
         error TEXT NOT NULL DEFAULT '',
+        excluded INTEGER NOT NULL DEFAULT 0,
+        interview_preview TEXT NOT NULL DEFAULT '',
+        fit_score INTEGER,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -116,6 +202,109 @@ export class ApplyStore {
         value TEXT NOT NULL
       );
     `);
+    this.ensureInterviewMigration();
+  }
+
+  /**
+   * Issue #154: dbs created before the 'interview' state carry a CHECK
+   * constraint that rejects it, and pre-interview dbs have no
+   * interview_preview column. SQLite can't ALTER a CHECK, so rebuild the
+   * table when the constraint is stale; ADD COLUMN for the preview. No-ops
+   * for fresh dbs.
+   */
+  private ensureInterviewMigration(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (ddl && !ddl.sql.includes('interview')) {
+      this.db.run(`
+        CREATE TABLE applications_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          job_id TEXT NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          company TEXT NOT NULL,
+          url TEXT NOT NULL,
+          source TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'queued'
+            CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
+          error TEXT NOT NULL DEFAULT '',
+          excluded INTEGER NOT NULL DEFAULT 0,
+          interview_preview TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO applications_new (id, job_id, title, company, url, source, state, error, excluded, created_at, updated_at)
+          SELECT id, job_id, title, company, url, source, state, error, excluded, created_at, updated_at FROM applications;
+        DROP TABLE applications;
+        ALTER TABLE applications_new RENAME TO applications;
+      `);
+    }
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length > 0 && !cols.some((c) => c.name === 'interview_preview')) {
+      this.db.run("ALTER TABLE applications ADD COLUMN interview_preview TEXT NOT NULL DEFAULT ''");
+    }
+    this.flush();
+  }
+
+  /**
+   * Issue #155: dbs created before fit-ranked queueing carry no fit_score
+   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   */
+  private ensureFitScoreColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
+  }
+
+  /**
+   * Issue #155: dbs created before fit-ranked queueing carry no fit_score
+   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   */
+  private ensureFitScoreColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
+  }
+
+  /**
+   * Issue #32 (ux-1): databases created before the 'cancelled' state carry a
+   * CHECK constraint that rejects it. SQLite can't ALTER a CHECK, so rebuild
+   * the table when the constraint is stale. No-op for fresh dbs.
+   */
+  private ensureCancelledState(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (!ddl || ddl.sql.includes('cancelled')) return;
+    this.db.run(`
+      CREATE TABLE applications_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        company TEXT NOT NULL,
+        url TEXT NOT NULL,
+        source TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued'
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled')),
+        error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO applications_new SELECT * FROM applications;
+      DROP TABLE applications;
+      ALTER TABLE applications_new RENAME TO applications;
+    `);
+  }
+
+  /**
+   * Approve-inverted queue: dbs created before the `excluded` flag carry no
+   * such column. SQLite can ADD COLUMN, so this is a simple in-place add.
+   * No-op when the column already exists.
+   */
+  private ensureExcludedColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'excluded')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0');
   }
 
   private flush(): void {
@@ -134,13 +323,56 @@ export class ApplyStore {
     return rows;
   }
 
-  /** Add a job to the apply queue. Re-adding a queued job is a no-op. */
-  enqueue(job: { id: string; title: string; company: string; url: string; source: string }): void {
+  /**
+   * Add a job to the apply queue.
+   * v2 QA defect 3: re-approving a job UPSERTS — the url, title, company and
+   * source are refreshed and a previously non-queued row returns to 'queued',
+   * so a re-approval after a restart always points at the current (live)
+   * server instead of the first session's dead loopback URL. Re-approving an
+   * already-queued job just refreshes its metadata.
+   * Lens fix: terminal rows must not be resurrected — a `submitted` or
+   * `cancelled` row records something that actually happened (an application
+   * was sent, or the user said don't-apply); re-approving the same job must
+   * never silently flip history back to 'queued' or re-send it. `failed` is
+   * NOT terminal: re-approval is the legal retry path (failed -> queued).
+   * Issue #139: re-enqueue CLEARS the exclusion flag — a re-fetched job is
+   * renewed intent, so it returns to the working queue. Sticky exclusion made
+   * every re-fetched job land pre-excluded ("0 queued" despite pending jobs).
+   */
+  enqueue(job: {
+    id: string;
+    title: string;
+    company: string;
+    url: string;
+    source: string;
+    /** Issue #155: optional fit score (0-100). Null/absent = unscored. */
+    fitScore?: number | null;
+  }): void {
     this.db.run(
-      `INSERT INTO applications (job_id, title, company, url, source, state)
-       VALUES (?, ?, ?, ?, ?, 'queued')
-       ON CONFLICT(job_id) DO NOTHING`,
-      [job.id, job.title, job.company, job.url, job.source]
+      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?)
+       ON CONFLICT(job_id) DO UPDATE SET
+         title = excluded.title,
+         company = excluded.company,
+         url = excluded.url,
+         source = excluded.source,
+         state = CASE WHEN applications.state IN ('submitted','cancelled')
+                      THEN applications.state
+                      ELSE 'queued' END,
+         error = '',
+         excluded = 0,
+         fit_score = excluded.fit_score,
+         updated_at = datetime('now')`,
+      [
+        job.id,
+        job.title,
+        job.company,
+        job.url,
+        job.source,
+        typeof job.fitScore === 'number' && Number.isFinite(job.fitScore)
+          ? Math.round(Math.max(0, Math.min(100, job.fitScore)))
+          : null
+      ]
     );
     this.flush();
   }
@@ -148,18 +380,45 @@ export class ApplyStore {
   list(): ApplicationRow[] {
     return this.all<ApplicationRow>(
       'SELECT * FROM applications ORDER BY id ASC'
-    ) as ApplicationRow[];
+    ).map(mapRow);
   }
 
   getByJobId(jobId: string): ApplicationRow | undefined {
-    return this.all<ApplicationRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
+    const r = this.all<RawRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
+    return r ? mapRow(r) : undefined;
   }
 
-  /** Jobs still waiting to be worked, oldest first. */
+  /**
+   * Jobs still waiting to be worked. Excluded rows are skipped.
+   * Issue #155: BEST-FIT FIRST — scored rows order by fit DESC; unscored
+   * rows keep arrival order after them. Same set of pending jobs, only the
+   * processing ORDER changes (no cap/do-not-apply/ban-avoidance impact).
+   */
   queued(): ApplicationRow[] {
-    return this.all<ApplicationRow>(
-      "SELECT * FROM applications WHERE state = 'queued' ORDER BY id ASC"
+    return this.all<RawRow>(
+      `SELECT * FROM applications
+       WHERE state = 'queued' AND excluded = 0
+       ORDER BY CASE WHEN fit_score IS NULL THEN 0 ELSE 1 END DESC,
+                fit_score DESC,
+                id ASC`
+    ).map(mapRow);
+  }
+
+  /**
+   * Approve-inverted queue: toggle the user's "don't apply" flag on a row.
+   * Works in any state — the flag only affects which queued rows the agent
+   * picks up, never the state machine. Re-enqueueing a job later (a new
+   * search re-fetching it) clears the exclusion (issue #139).
+   */
+  setExcluded(jobId: string, excluded: boolean): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    this.db.run(
+      "UPDATE applications SET excluded = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [excluded ? 1 : 0, jobId]
     );
+    this.flush();
+    return this.getByJobId(jobId)!;
   }
 
   /** Transition an application, enforcing the state machine. Throws on illegal moves. */
@@ -189,16 +448,15 @@ export class ApplyStore {
     const stuck = this.all<ApplicationRow>(
       "SELECT * FROM applications WHERE state IN ('filling','awaiting-review')"
     );
+    const swept: ApplicationRow[] = [];
     for (const row of stuck) {
-      this.db.run(
-        "UPDATE applications SET state = 'failed', error = 'interrupted — retry', updated_at = datetime('now') WHERE job_id = ?",
-        [row.job_id]
-      );
+      // v12 D1 idempotency guard: only sweep rows still in a transient state.
+      // A row already 'failed' (e.g. by a navigation timeout) or 'cancelled'
+      // must never be re-flipped back to 'filling' by a later sweep.
+      swept.push(this.setState(row.job_id, 'failed', 'interrupted — retry'));
     }
-    if (stuck.length > 0) this.flush();
-    return this.all<ApplicationRow>(
-      "SELECT * FROM applications WHERE error = 'interrupted — retry' AND state = 'failed'"
-    );
+    if (swept.length > 0) this.flush();
+    return swept;
   }
 
   /**
@@ -220,6 +478,53 @@ export class ApplyStore {
     }
     if (stale.length > 0) this.flush();
     return stale;
+  }
+
+  /**
+   * Issue #240: failed/cancelled rows from a previous session are NOT swept
+   * at startup — the guide §6/§8 contract is "Failed rows stay in the
+   * Applications tab with Retry and Remove buttons" (the recovery loop:
+   * fail → see why → Retry). The old issue #112 sweep deleted them and
+   * desynced the durable ledger (which still counted the failures) from the
+   * UI. The user clears them with Retry / Remove instead.
+   */
+
+  /**
+   * Issue #188: remove a failed/cancelled row from the queue entirely —
+   * dead rows used to clog the list forever with Retry as the only action.
+   * Terminal states only: a queued/filling row is live work and must never
+   * be removable, and submitted rows are history (same rule as the sweep).
+   */
+  removeRow(jobId: string): void {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    if (row.state === 'queued' || row.state === 'filling') {
+      throw new Error(`cannot remove a ${row.state} row — cancel it first`);
+    }
+    if (row.state === 'submitted') {
+      throw new Error('submitted rows are history and cannot be removed');
+    }
+    this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
+    this.flush();
+  }
+
+  /**
+   * Issue #154: flip a submitted row to 'interview' with a preview of the
+   * matched email. Enforces the transition (only submitted → interview) so
+   * the scan can never overreach into queued/filling rows.
+   * Returns the updated row, or null when the row is unknown or not in a
+   * state that may become 'interview'.
+   */
+  markInterviewed(jobId: string, preview: string): ApplicationRow | null {
+    const row = this.getByJobId(jobId);
+    if (!row) return null;
+    if (!canTransition(row.state as QueueState, 'interview')) return null;
+    this.db.run(
+      "UPDATE applications SET state = 'interview', interview_preview = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [preview, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
   }
 
   setMeta(key: string, value: string): void {

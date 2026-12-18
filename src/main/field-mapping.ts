@@ -19,6 +19,9 @@ export interface ProfileData {
   website?: string;
   github?: string;
   resumePath?: string;
+  /** Issue #185: optional cover-letter file path, attached to cover-letter
+   * inputs when the profile provides one. */
+  coverLetterPath?: string;
   title?: string;
   skills?: string[];
   summary?: string;
@@ -80,7 +83,8 @@ function matchesTarget(field: Pick<FormField, 'nameAttr' | 'label' | 'id'>): str
 export function mapField(
   field: FormField,
   profile: ProfileData,
-  learnedLookup: (question: string) => string | null
+  learnedLookup: (question: string) => string | null,
+  cqLookup?: (question: string) => string | null
 ): MappedField {
   if (field.type === 'file') {
     return { field, value: profile.resumePath ?? null, source: profile.resumePath ? 'profile' : null };
@@ -100,7 +104,20 @@ export function mapField(
       return { field, value: String(profile[key]), source: 'profile' };
     }
   }
-  const learned = learnedLookup(field.label);
+  // C.Q tier (Commonly Asked Questions): user-entered Q&A for fields the AI
+  // cannot infer. Precedence: profile > C.Q > learned. Try the label first,
+  // then the greenhouse-derived text (same resolution as learned below).
+  if (cqLookup) {
+    const cq = cqLookup(field.label) ?? cqLookup(greenhouseLabel(field));
+    if (cq !== null && cq !== undefined) {
+      return { field, value: cq, source: 'learned' };
+    }
+  }
+  // Issue #33 features-9: the scrape script often yields '' for labels
+  // (Greenhouse custom questions without <label for>), and answers are saved
+  // under greenhouseLabel-derived text. Try the label first, then the
+  // nameAttr-derived text.
+  const learned = learnedLookup(field.label) ?? learnedLookup(greenhouseLabel(field));
   if (learned !== null) {
     return { field, value: learned, source: 'learned' };
   }
@@ -111,7 +128,8 @@ export function mapField(
 export function mapForm(
   fields: FormField[],
   profile: ProfileData,
-  learnedLookup: (question: string) => string | null
+  learnedLookup: (question: string) => string | null,
+  cqLookup?: (question: string) => string | null
 ): { mapped: MappedField[]; unmapped: FormField[] } {
   const mapped: MappedField[] = [];
   const unmapped: FormField[] = [];
@@ -120,7 +138,7 @@ export function mapForm(
       mapped.push({ field: f, value: profile.resumePath, source: 'profile' });
       continue;
     }
-    const m = mapField(f, profile, learnedLookup);
+    const m = mapField(f, profile, learnedLookup, cqLookup);
     if (m.value !== null) mapped.push(m);
     else unmapped.push(f);
   }
@@ -142,6 +160,34 @@ export function greenhouseLabel(field: Pick<FormField, 'nameAttr' | 'label' | 'i
   }
   if (field.label) return field.label;
   return field.id.replace(/[_-]/g, ' ').trim();
+}
+
+/**
+ * Issue #187: the required fields the agent could NOT answer, as human
+ * labels. `answeredIds` carries the ids that were mapped/filled (all tiers),
+ * so a required field filled by any tier is not counted as a miss.
+ */
+export function unansweredRequiredFields(
+  fields: Pick<FormField, 'id' | 'label' | 'nameAttr'>[],
+  answeredIds?: Set<string>
+): string[] {
+  const labels: string[] = [];
+  for (const f of fields) {
+    if (!('required' in f && (f as FormField).required)) continue;
+    if (answeredIds?.has(f.id)) continue;
+    labels.push(greenhouseLabel(f as FormField) || f.id);
+  }
+  return labels;
+}
+
+/** Issue #187: one user-facing line for the review/run-modal surface. */
+export function formatUnansweredRequired(labels: string[]): string {
+  if (labels.length === 0) return '';
+  const n = labels.length;
+  const list = labels.map((l) => `${l}*`).join(', ');
+  return n === 1
+    ? `1 required field unanswered: ${list}`
+    : `${n} required fields unanswered: ${list}`;
 }
 
 export { normalizeQuestion };

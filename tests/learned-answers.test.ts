@@ -61,6 +61,47 @@ describe('LearnedAnswerStore', () => {
     store.close();
   });
 
+  // Issue #33 features-7: fuzzy lookup
+  describe('lookupBest', () => {
+    it('matches a token-overlap variant above the threshold', async () => {
+      const store = await tmpStore();
+      store.save('Are you legally authorized to work in the United States?', 'Yes');
+      expect(store.lookupBest('Are you legally authorized to work in the US?')).toBe('Yes');
+      store.close();
+    });
+
+    it('falls back to exact lookup first', async () => {
+      const store = await tmpStore();
+      store.save('Are you authorized to work in the US?', 'Yes');
+      expect(store.lookupBest('Are you authorized to work in the U.S.?')).toBe('Yes');
+      store.close();
+    });
+
+    it('returns null when best score is below the threshold', async () => {
+      const store = await tmpStore();
+      store.save('Are you legally authorized to work in the United States?', 'Yes');
+      expect(store.lookupBest('What is your favorite pizza topping?')).toBeNull();
+      store.close();
+    });
+
+    it('returns null for an empty store', async () => {
+      const store = await tmpStore();
+      expect(store.lookupBest('Why do you want to work here?')).toBeNull();
+      store.close();
+    });
+  });
+
+  // Issue #33 features-10: delete
+  it('delete removes the row', async () => {
+    const store = await tmpStore();
+    const row = store.save('Why do you want to work here?', 'Your stack matches mine.');
+    expect(store.list()).toHaveLength(1);
+    store.delete(row.id);
+    expect(store.list()).toHaveLength(0);
+    expect(store.lookup('Why do you want to work here?')).toBeNull();
+    store.close();
+  });
+
   it('persists across reopen', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'jobly-learned-test-'));
     dirs.push(dir);

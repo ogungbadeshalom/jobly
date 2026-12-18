@@ -4,6 +4,19 @@ export interface ConversationRow {
   id: number;
   title: string;
   created_at: string;
+  /** Timestamp of the newest message (falls back to created_at) — drives the sidebar's date grouping. */
+  updated_at: string;
+  /**
+   * Snippet of the first user message (truncated to ~120 chars, '…'-suffixed)
+   * for the chat-history strip. Empty when the conversation has no user message.
+   */
+  preview: string;
+}
+
+/** Truncate a preview snippet to a single line-ish length. */
+function truncatePreview(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > 120 ? t.slice(0, 120) + '…' : t;
 }
 
 export interface MessageRow {
@@ -95,9 +108,19 @@ export class ChatStore {
   }
 
   listConversations(): ConversationRow[] {
-    return this.all<ConversationRow>(
-      'SELECT id, title, created_at FROM conversations ORDER BY id DESC'
+    // updated_at = newest message time (else creation time) so the sidebar can
+    // group chats under Today / Yesterday / Last 7 days / … headings.
+    // preview = first user message (issue #124 chat-history strip).
+    const rows = this.all<Omit<ConversationRow, 'preview'> & { preview: string | null }>(
+      `SELECT c.id, c.title, c.created_at,
+              COALESCE(MAX(m.created_at), c.created_at) AS updated_at,
+              (SELECT m2.content FROM messages m2
+               WHERE m2.conversation_id = c.id AND m2.role = 'user'
+               ORDER BY m2.id ASC LIMIT 1) AS preview
+       FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
+       GROUP BY c.id ORDER BY updated_at DESC, c.id DESC`
     );
+    return rows.map((r) => ({ ...r, preview: truncatePreview(r.preview ?? '') }));
   }
 
   createConversation(title?: string): ConversationRow {
@@ -109,9 +132,20 @@ export class ChatStore {
 
   getConversation(id: number): ConversationRow | undefined {
     return this.all<ConversationRow>(
-      'SELECT id, title, created_at FROM conversations WHERE id = ?',
+      `SELECT c.id, c.title, c.created_at,
+              COALESCE(MAX(m.created_at), c.created_at) AS updated_at
+       FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
+       WHERE c.id = ? GROUP BY c.id`,
       [id]
     )[0];
+  }
+
+  /** Sidebar right-click → Rename: set the conversation title explicitly. */
+  renameConversation(id: number, title: string): ConversationRow | undefined {
+    const t = title.trim().slice(0, 120) || 'New chat';
+    this.db.run('UPDATE conversations SET title = ? WHERE id = ?', [t, id]);
+    this.flush();
+    return this.getConversation(id);
   }
 
   loadMessages(conversationId: number): MessageRow[] {
@@ -128,6 +162,13 @@ export class ChatStore {
     );
     this.flush();
     return this.loadMessages(conversationId).find((m) => m.id === id)!;
+  }
+
+  /** Delete a conversation and all of its messages (right-click → Delete chat). */
+  deleteConversation(id: number): void {
+    this.db.run('DELETE FROM messages WHERE conversation_id = ?', [id]);
+    this.db.run('DELETE FROM conversations WHERE id = ?', [id]);
+    this.flush();
   }
 
   /** Set the conversation title from its first user message if still default. */

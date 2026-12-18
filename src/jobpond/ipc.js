@@ -5,8 +5,7 @@
 // profile lives in the main process and is injected via `deps`, so resume
 // content never crosses the IPC boundary or the network.
 
-import { searchJobs as searchJobsImpl } from './client.js';
-import { rankJobs as rankJobsImpl } from './fit-score.js';
+import { runJobPondSearch } from './search-route.js';
 
 /**
  * Register JobPond handlers on an ipcMain-like object.
@@ -16,8 +15,7 @@ import { rankJobs as rankJobsImpl } from './fit-score.js';
  * @param {{
  *   jobPondBaseUrl: string,
  *   getParsedResume: () => ({title?: string, skills?: string[], summary?: string, text?: string} | null),
- *   searchJobs?: typeof import('./client.js').searchJobs,
- *   rankJobs?: typeof import('./fit-score.js').rankJobs,
+ *   fetchImpl?: typeof fetch,
  * }} deps
  */
 export function registerJobPondHandlers(ipcLike, deps) {
@@ -31,9 +29,6 @@ export function registerJobPondHandlers(ipcLike, deps) {
     throw new Error('registerJobPondHandlers: deps.getParsedResume is required');
   }
 
-  const searchJobs = deps.searchJobs ?? searchJobsImpl;
-  const rankJobs = deps.rankJobs ?? rankJobsImpl;
-
   ipcLike.handle('jobpond:search', async (_event, payload) => {
     // Accept only search parameters from the renderer; ignore everything else
     // so a renderer cannot push resume text into the request.
@@ -43,14 +38,13 @@ export function registerJobPondHandlers(ipcLike, deps) {
       limit: typeof payload?.limit === 'number' ? payload.limit : undefined,
     };
 
-    const jobs = await searchJobs(deps.jobPondBaseUrl, params);
-
-    const parsedResume = deps.getParsedResume();
-    if (!parsedResume) {
-      // No resume parsed yet: return jobs unscored rather than failing.
-      return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
-    }
-
-    return { jobs: rankJobs(parsedResume, jobs) };
+    // Issue #243: routing lives in search-route.js — keyword flows go to
+    // /pool/search (the query terms must reach the service; /pool/fresh takes
+    // no query), keyword-less ranked flows keep /pool/fresh. The parsed
+    // resume only re-ranks locally; it never changes the endpoint.
+    return runJobPondSearch(deps.jobPondBaseUrl, params, {
+      getResume: deps.getParsedResume,
+      fetchImpl: deps.fetchImpl
+    });
   });
 }

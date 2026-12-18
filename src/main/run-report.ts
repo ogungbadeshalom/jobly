@@ -1,0 +1,176 @@
+/**
+ * Actify replication #3 — run-report card with failure taxonomy.
+ * Pure derivation from an ApplicationRow[] snapshot + run metadata — no
+ * Electron, no db, fully unit-testable (mirrors apply-run.ts conventions).
+ *
+ * The card answers "what happened in that run?" in one glance: outcome
+ * counts, duration, the aggregated typed failure reasons, and the final
+ * reason (completed | stopped | error, with crashed/hung sub-states).
+ * Failure KINDS extend friendly-failure's copy with Actify's taxonomy.
+ */
+import type { ApplicationRow } from './apply-queue';
+
+export type FailureKind =
+  | 'already_applied'
+  | 'limit_reached'
+  | 'job_email'
+  | 'login_wall'
+  | 'captcha'
+  | 'form_not_loaded'
+  | 'bad_link'
+  | 'timeout'
+  | 'network'
+  | 'crashed'
+  | 'unknown';
+
+/** Human label shown on the card ("Top failure reasons" list). */
+export const FAILURE_LABELS: Record<FailureKind, string> = {
+  already_applied: 'Already applied to this job',
+  limit_reached: 'Application limit reached',
+  job_email: 'Apply by email only',
+  login_wall: 'Login wall',
+  captcha: 'CAPTCHA',
+  form_not_loaded: 'Application form did not load',
+  bad_link: 'Broken job link',
+  timeout: 'Page timed out',
+  network: 'Connection problem',
+  crashed: 'Browser window closed',
+  unknown: 'Other errors'
+};
+
+type Rule = { test: RegExp; kind: FailureKind };
+
+/**
+ * Ordered rules — first match wins. Covers both the raw internal error
+ * vocabulary (pre-friendly-failure strings) and the user-facing friendly
+ * copy that reaches the row's `error` field (setState(jobId,'failed',
+ * friendlyFailure(raw)) is what actually lands in the store).
+ */
+const RULES: Rule[] = [
+  { test: /already applied/i, kind: 'already_applied' },
+  { test: /limit reached|per company/i, kind: 'limit_reached' },
+  { test: /apply (by|via) email|email-only|jobs@/i, kind: 'job_email' },
+  { test: /login-?wall|sign in|log in required|linkedin excluded/i, kind: 'login_wall' },
+  { test: /captcha/i, kind: 'captcha' },
+  { test: /no form found|didn't load a form|did not load a form|could not fill any fields/i, kind: 'form_not_loaded' },
+  { test: /looks broken|http\(s\) url/i, kind: 'bad_link' },
+  { test: /timeout|timed out|took too long/i, kind: 'timeout' },
+  { test: /net::|ERR_CONNECTION|ECONNREFUSED|ENOTFOUND|couldn't reach|check your connection/i, kind: 'network' },
+  { test: /window closed|target closed|page closed|browser (has been )?closed|debug endpoint did not open/i, kind: 'crashed' }
+];
+
+export function classifyFailure(error: string): FailureKind {
+  if (!error) return 'unknown';
+  for (const rule of RULES) {
+    if (rule.test.test(error)) return rule.kind;
+  }
+  return 'unknown';
+}
+
+export interface RunReportCounts {
+  /** Rows whose form fill completed (awaiting review, or submitted after). */
+  filled: number;
+  failed: number;
+  /** Cancelled rows (the user's "don't apply" path). */
+  skipped: number;
+  /** submitted + interview (interview is a positive terminal post-submit). */
+  submitted: number;
+}
+
+export interface FailureReasonCount {
+  kind: FailureKind;
+  count: number;
+}
+
+export interface RunReport {
+  finalReason: 'completed' | 'stopped' | 'error';
+  /** crashed | hung | null — refine `error`/`stopped` per Actify's taxonomy. */
+  subState: 'crashed' | 'hung' | null;
+  counts: RunReportCounts;
+  /** Aggregated typed failure reasons, most frequent first. */
+  failureReasons: FailureReasonCount[];
+  durationLabel: string;
+  title: string;
+}
+
+export function formatDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return min > 0 ? `${min}m ${sec}s` : `${sec}s`;
+}
+
+/**
+ * Build the terminal run report.
+ * @param stopOrigin 'user' (global stop / cancels) | 'timeout' (hung) |
+ *   'crashed' (browser death) | undefined (natural end).
+ */
+export function buildRunReport(
+  rows: ApplicationRow[],
+  opts: {
+    startedAt: number;
+    endedAt: number;
+    stopOrigin?: 'user' | 'timeout' | 'crashed';
+  }
+): RunReport {
+  const applicable = rows.filter((r) => !r.excluded);
+  const failedRows = applicable.filter((r) => r.state === 'failed');
+  const submittedCount = applicable.filter(
+    (r) => r.state === 'submitted' || r.state === 'interview'
+  ).length;
+  const filledCount = applicable.filter(
+    (r) => r.state === 'awaiting-review' || r.state === 'submitted' || r.state === 'interview'
+  ).length;
+  const cancelledCount = applicable.filter((r) => r.state === 'cancelled').length;
+  const activeCount = applicable.filter(
+    (r) => r.state === 'filling' || r.state === 'awaiting-review'
+  ).length;
+  const queuedCount = applicable.filter((r) => r.state === 'queued').length;
+
+  const counts: RunReportCounts = {
+    filled: filledCount,
+    failed: failedRows.length,
+    skipped: cancelledCount,
+    submitted: submittedCount
+  };
+
+  // Aggregate typed failure reasons (most frequent first).
+  const byKind = new Map<FailureKind, number>();
+  for (const r of failedRows) {
+    const kind = classifyFailure(r.error);
+    byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+  }
+  const failureReasons = [...byKind.entries()]
+    .map(([kind, count]) => ({ kind, count }))
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+
+  // Final reason: stopped when work was still pending (user stop or hang);
+  // error when the run ended with only failures and no user skips (per
+  // Actify's clean-exit rule: nothing came of it → not a clean exit);
+  // completed otherwise.
+  const pending = queuedCount + activeCount;
+  let finalReason: RunReport['finalReason'];
+  let subState: RunReport['subState'] = null;
+  if (pending > 0 || (counts.submitted === 0 && counts.failed === 0 && cancelledCount > 0)) {
+    // Work was still pending, or the user stopped/skipped everything —
+    // neither is a natural completion.
+    finalReason = 'stopped';
+    if (opts.stopOrigin === 'timeout') subState = 'hung';
+  } else if (counts.submitted === 0 && counts.failed > 0 && cancelledCount === 0) {
+    finalReason = 'error';
+    if (opts.stopOrigin === 'crashed' || failureReasons.some((f) => f.kind === 'crashed')) {
+      subState = 'crashed';
+    }
+  } else {
+    finalReason = 'completed';
+  }
+
+  return {
+    finalReason,
+    subState,
+    counts,
+    failureReasons,
+    durationLabel: formatDuration(opts.endedAt - opts.startedAt),
+    title: 'Run report'
+  };
+}

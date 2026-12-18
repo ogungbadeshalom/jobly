@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, screen as electronScreen, shell, Menu } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChatStore } from './db';
@@ -6,26 +6,204 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
-import { ApplyStore, ReviewPayload } from './apply-queue';
+import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
+import { OutstandingBlockerRegistry } from './apply-blockers';
+import {
+  appendRunOutcome,
+  outcomeForState,
+  recoverLastRunCounts,
+  runOutcomesFilePath
+} from './apply-run-outcomes';
 import { LearnedAnswerStore } from './learned-answers';
-import { ApplyAgent } from './apply-agent';
+import { SettingsStore } from './settings-store';
+import { EmailWatcher } from './email-watcher';
+import { EmailCredentialStore } from './email-credentials';
+import { EmailStore } from './email-store';
+import { fetchRecentMessages, testConnection } from './email-imap';
+import { classifyEmail } from './email-classify';
+import { scanInboxForInterviews } from './interview-scan';
+import { streamChat } from './llm';
+import { ApplyAgent, ProfileInUseError } from './apply-agent';
+import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
+import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
+import { readSession } from './profile-session';
+import { anyProfileDirLocked, PROFILE_IN_USE_BLOCK, profileInUseMessage } from './profile-lock';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
-import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-search';
+import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
+import { detectJobIntent, parseJobCount } from './intent-router';
+import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
+import { shouldAutoSubmit, waitsForProceed } from './autonomy';
+import { progressNarration } from './search-progress';
+import {
+  failedSearchSnapshot,
+  clearSearchError,
+  persistSearchError,
+  clearPersistedSearchError,
+  loadPersistedSearchError
+} from './search-error-state';
 import { installMainWindowNavGuards } from './window-guards';
+import {
+  AgentActivityTracker,
+  humanizeOperation,
+  sanitizeDetail,
+  type ActivityEvent
+} from './agent-activity';
+import { ApplyJobLogBuffer, jobLogsFilePath } from './apply-job-logs';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
+import {
+  MemoryClient,
+  memoryGroupId,
+  reflectionEpisode,
+  learnedAnswerFact,
+  profileCorrectionFacts
+} from './memory';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
+import { resolveJobPondUrl } from './jobpond-url';
+import { enforceSingleInstance } from './single-instance';
+import {
+  UpdateService,
+  buildReleasesFeedUrl,
+  shouldRunUpdater,
+  type UpdateState
+} from './updater';
+
+// Issue #172 QA: opt-in throwaway userData for screenshot/QA runs so the
+// lifecycle of a live apply run can be exercised without touching the real
+// install's data. Must be set before whenReady reads userData.
+if (process.env.JOBLY_QA_USER_DATA) {
+  app.setPath('userData', process.env.JOBLY_QA_USER_DATA);
+}
 
 let store: ChatStore | null = null;
 let resumeStore: ResumeStore | null = null;
 let approvals: ApprovalStore | null = null;
 let applyStore: ApplyStore | null = null;
 let learned: LearnedAnswerStore | null = null;
+let settings: SettingsStore | null = null;
 let agent: ApplyAgent | null = null;
 let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
+const plans = new Map<string, PlanCard>();
 let lastSearchKeywords: string[] | null = null;
+let updateService: UpdateService | null = null;
+/** Issue #157: graphiti gateway memory client (null = memory disabled). */
+let memoryClient: MemoryClient | null = null;
+let updateState: UpdateState = { status: 'idle' };
+let emailWatcher: EmailWatcher | null = null;
+/** Issue #153: named Chrome profile registry + the profile the last apply
+ * run used (session.json readout for Settings). */
+let profileRegistry: ProfileRegistry | null = null;
+let lastRunProfile: string | null = null;
+/**
+ * Explicit-count plans ("apply to the 3 best-fit jobs"): the job ids the
+ * current plan is scoped to. startApplyRun and the agent's auto-advance only
+ * pick up these rows while set; null = whole queue (no explicit count).
+ */
+let plannedJobIds: Set<string> | null = null;
+/** Issue #153: chrome-profile root (session.json home) — set at agent init. */
+let chromeProfileRoot: string | null = null;
+/** Actify replication §1.4-1: durable run-outcomes ledger path (apply-state/). */
+let runOutcomesFile: string | null = null;
+/** Actify replication §1.4-2: main-owned outstanding-blocker registry —
+ * blockers survive a renderer reload and are re-shown on startup. */
+let blockerRegistry: OutstandingBlockerRegistry | null = null;
+
+/** Issue #153: safe session.json read for the Settings last-used readout. */
+function readSessionSafe(): { profileId: string; at: string } | null {
+  if (!chromeProfileRoot) return null;
+  const s = readSession(chromeProfileRoot);
+  return s ? { profileId: s.profileId, at: s.at } : null;
+}
+
+/**
+ * Round 3: real-time agent activity. The tracker owns dedupe/pairing/
+ * sanitize; the shell only routes sanitized events to windows. Sanitization
+ * happens HERE in the main process (tracker), never in the renderer.
+ */
+const activityTracker = new AgentActivityTracker();
+activityTracker.onEmit = broadcastActivity;
+
+/**
+ * Actify replication feature 5: per-job log ring buffer (200 entries/job).
+ * Fed ONLY from the apply agent's real onActivity stream (executionId=jobId);
+ * read-only over IPC for the "View job log" dialog. Issue #240: backed by a
+ * JSONL file under userData/apply-state/ so logs survive a restart.
+ */
+const jobLogs = new ApplyJobLogBuffer(Date.now, jobLogsFilePath(app.getPath('userData')));
+
+/** Route one sanitized activity event to every live window. */
+function broadcastActivity(e: ActivityEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('agent-activity:event', e);
+  }
+}
+
+/**
+ * Emit a pipeline activity event: fills in the timestamp + human-readable
+ * wording at the emitter (main process), then hands it to the tracker.
+ */
+function emitActivity(event: {
+  executionId: string;
+  type: ActivityEvent['type'];
+  operation: string;
+  detail?: string;
+  parentExecutionId?: string;
+}): void {
+  activityTracker.emit({
+    ...event,
+    timestamp: Date.now(),
+    humanReadable: humanizeOperation(event.operation),
+    status: 'running'
+  });
+}
+
+/** Issue #157: build the memory client from current settings (null when off). */
+function makeMemoryClient(): MemoryClient | null {
+  const url = String(settings!.getPreference('memoryGatewayUrl') ?? '').trim();
+  const enabled = settings!.getPreference('memoryEnabled') !== false;
+  if (!url || !enabled) return null;
+  return new MemoryClient({
+    baseUrl: url,
+    enabled,
+    localDir: path.join(app.getPath('userData'), 'memory')
+  });
+}
+
+/** Issue #157: fire-and-forget memory write — never blocks or fails a run. */
+function rememberText(text: string, kind: 'episode' | 'fact' = 'episode'): void {
+  const client = memoryClient ?? makeMemoryClient();
+  memoryClient = client;
+  if (!client) return;
+  void (kind === 'episode'
+    ? client.addEpisode(text, memoryGroupId('default'))
+    : client.addFact(text, memoryGroupId('default'))
+  ).catch(() => {});
+}
+
+/**
+ * Issue #157: per-company memory facts cached at apply-start so the agent's
+ * SYNC companyContextLookup can serve them without stalling the fill loop.
+ * Refreshed when a run begins (apply:start) — one gateway round-trip max.
+ */
+const memoryCompanyCache = new Map<string, string[]>();
+
+async function refreshMemoryCompanyCache(companies: string[]): Promise<void> {
+  const client = memoryClient ?? makeMemoryClient();
+  memoryClient = client;
+  if (!client) return;
+  for (const company of companies) {
+    const c = String(company ?? '').trim();
+    if (!c) continue;
+    try {
+      const facts = await client.searchFacts(c, memoryGroupId('default'));
+      memoryCompanyCache.set(c.toLowerCase(), facts);
+    } catch {
+      // memory down — leave whatever cache exists; the run proceeds
+    }
+  }
+}
 
 /** The locally parsed resume feeds both slice #3 IPC and slice #4 ranking. */
 function getParsedResumeLite(): ParsedResumeLite | null {
@@ -36,48 +214,96 @@ function getParsedResumeLite(): ParsedResumeLite | null {
 /**
  * Slice #4 search pipeline: same contract as src/jobpond/ipc.js — search with
  * keywords only, then rank against the locally parsed resume.
+ *
+ * Issue #243: routing lives in src/jobpond/search-route.js — keyword flows
+ * (the query's terms) go to GET /pool/search; /pool/fresh accepts no query,
+ * so it stays only for keyword-less ranked flows. The resume re-ranks locally
+ * either way.
  */
-async function searchJobPond(params: { keywords: string[] }): Promise<{ jobs: unknown[] }> {
-  const { searchJobs } = await import('../jobpond/client.js');
-  const { rankJobs } = await import('../jobpond/fit-score.js');
-  const base = process.env.JOBLY_JOBPOND_URL || 'http://127.0.0.1:8787';
-  const jobs = await searchJobs(base, params);
+
+async function searchJobPond(params: {
+  keywords: string[];
+  onProgress?: (source: string | null, countSoFar: number) => void;
+}): Promise<{ jobs: unknown[]; fallback?: boolean }> {
+  const { runJobPondSearch } = await import('../jobpond/search-route.js');
+  const base = resolveJobPondUrl(process.env);
   const parsedResume = getParsedResumeLite();
-  if (!parsedResume) {
-    return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
+  let r;
+  try {
+    r = await runJobPondSearch(
+      base,
+      { keywords: params.keywords },
+      {
+        getResume: () => parsedResume,
+        onProgress: params.onProgress
+      }
+    );
+  } catch (err) {
+    // F1 → REVOKED by user directive (2026-12-15, v0.3.8): the real feed
+    // being unreachable must NOT feed mock ATS URLs (127.0.0.1 loopback
+    // fixtures) into the apply flow — the Chrome apply agent must only ever
+    // target REAL job-posting links. Return an empty result; the caller
+    // narrates the failure (the #160 timeout path covers this).
+    const reason = String((err as Error).message ?? err);
+    console.error(`[jobpond] search failed (${reason}) — no mock fallback (user directive)`);
+    return { jobs: [], fallback: false, error: `Job service unreachable (${reason})` };
   }
-  return { jobs: rankJobs(parsedResume, jobs) };
+  return r;
 }
 
 /** Local resume + parsed profile → what the field mapper consumes. */
 function getProfileData(): ProfileData | null {
   const p = resumeStore!.get();
   if (!p) return null;
-  // Contact details come from re-running extraction over the stored text so
-  // resumes saved before contact extraction still populate name/email/phone.
-  const contact = deriveProfile(p.text);
-  const { firstName, lastName } = deriveFirstLastName({ name: contact.name });
+  // v2 QA defect 4: contacts were persisted at save time (updateContacts /
+  // deriveProfile on save) — fall back to re-running extraction over the
+  // stored text only for resumes saved before contact extraction, and write
+  // what we derived back so the stored profile carries them too.
+  let name = p.name ?? '';
+  let email = p.email ?? '';
+  let phone = p.phone ?? '';
+  if (!name || !email || !phone) {
+    const derived = deriveProfile(p.text);
+    name = name || derived.name;
+    email = email || derived.email;
+    phone = phone || derived.phone;
+    if (name || email || phone) {
+      resumeStore!.updateContacts({ name, email, phone });
+    }
+  }
+  const { firstName, lastName } = deriveFirstLastName({ name });
   return {
     title: p.title,
     skills: p.skills,
     summary: p.summary,
-    name: contact.name || undefined,
+    name: name || undefined,
     firstName,
     lastName,
-    email: contact.email || undefined,
-    phone: contact.phone || undefined,
+    email: email || undefined,
+    phone: phone || undefined,
     // slice #3 stores the original upload next to the db so the agent can
     // attach it to file inputs
-    resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined
+    resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined,
+    // Issue #185: optional cover letter — a PDF/DOCX in userData named
+    // cover-letter.* is picked up automatically when present.
+    coverLetterPath: (() => {
+      for (const ext of ['.pdf', '.docx', '.doc', '.txt']) {
+        const p = path.join(app.getPath('userData'), `cover-letter${ext}`);
+        if (fs.existsSync(p)) return p;
+      }
+      return undefined;
+    })()
   };
 }
 
 async function initStore(): Promise<void> {
   const userData = app.getPath('userData');
+  blockerRegistry = new OutstandingBlockerRegistry(userData);
   store = await ChatStore.create(path.join(userData, 'jobly.db'));
   resumeStore = await ResumeStore.create(path.join(userData, 'resume.db'));
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
   applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
+  runOutcomesFile = runOutcomesFilePath(userData);
   // Issue #23 (bugs-8): rows left 'filling'/'awaiting-review' by a previous
   // run are swept to 'failed' so they become retryable instead of stuck.
   const recovered = applyStore.recoverInterrupted();
@@ -91,30 +317,207 @@ async function initStore(): Promise<void> {
   if (swept.length > 0) {
     console.log(`apply queue: swept ${swept.length} stale loopback application(s)`);
   }
+  // Issue #240: failed/cancelled rows from a previous session are kept — the
+  // user retries or removes them in the Applications tab (guide §6/§8). No
+  // startup sweep: it erased the rows the durable ledger still reported.
   learned = await LearnedAnswerStore.create(path.join(userData, 'learned.db'));
+  settings = await SettingsStore.create(path.join(userData, 'settings.db'));
+
+  // Issue #114: email inbox watching. safeStorage encrypts app passwords at
+  // rest (DPAPI on Windows); feed lives in its own SQLite db; poll loop is
+  // read-only IMAP every 5 minutes. Classification uses streamChat — the
+  // same gateway path as chat — so email content never touches a
+  // third-party API.
+  const emailStore = await EmailStore.create(path.join(userData, 'email.db'));
+  const emailCreds = new EmailCredentialStore(userData, (await import('electron')).safeStorage);
+  emailWatcher = new EmailWatcher({
+    store: emailStore,
+    creds: emailCreds,
+    deps: {
+      fetchRecent: (config, limit) => fetchRecentMessages(config, limit),
+      classify: (email) => classifyEmail(email, (messages) => streamChat(messages as never, () => {})),
+      complete: async (messages) => streamChat(messages as never, () => {})
+    },
+    onFeedChange: (accountId) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('email:feed-updated', accountId);
+      }
+    }
+  });
+  emailWatcher.start();
+  /** Issue #102: apply progress lives in the run progress modal, NOT chat.
+   * State changes broadcast the queue (the modal's data source); no
+   * chat:status narration for apply state changes. */
+
+  // Issue #153: named-profile registry lives beside the agent's chrome-profile
+  // root; snapshot source is the user's real Chrome profile (READ-only).
+  chromeProfileRoot = path.join(userData, 'chrome-profile');
+  profileRegistry = new ProfileRegistry(
+    chromeProfileRoot,
+    path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data')
+  );
+
   agent = new ApplyAgent({
     applyStore,
+    // v2: persistent real-Chrome profile — site logins/cookies survive restarts.
+    profileDir: chromeProfileRoot,
+    // Issue #153: named-profile launch path (registry + per-run profile id).
+    profileRegistry,
+    joblyProfile: () => lastRunProfile ?? DEFAULT_PROFILE_ID,
+    // Issue #150: per-run read — toggling "Show apply browser window while
+    // applying" takes effect on the NEXT launch without a restart. Default
+    // ON (visible) when the preference was never set.
+    showBrowserPref: () => settings!.getPreference<boolean>('showApplyBrowser') !== false,
     getProfile: getProfileData,
-    learnedLookup: (q) => learned!.lookup(q),
+    // Lens fix: fuzzy lookup — the agent's question phrasing rarely matches
+    // the saved question verbatim; lookupBest falls back to token-overlap
+    // matching instead of only exact normalized matches.
+    learnedLookup: (q) => learned!.lookupBest(q),
+    // Issue #157 hook 4: company-history lookup — memory facts about the
+    // target company inform the fill/review. Sync wrapper over the async
+    // search is NOT possible; the agent's lookup is served from the local
+    // mirror + last gateway fetch (refreshMemoryCompanyCache below).
+    companyContextLookup: (company) => {
+      const facts = memoryCompanyCache.get(company.toLowerCase()) ?? [];
+      if (facts.length === 0) return null;
+      return facts.join('; ');
+    },
+    // v2 settings-wins: Settings answers beat learned answers on conflict.
+    settingsLookup: (q) => settings!.lookupAnswer(q, () => null),
+    // Locate-model split (PR #204): read per-call so a Settings change takes
+    // effect on the next model-backed call without a restart. Unset → the
+    // current single-model behavior.
+    locateModelPrefs: () => ({ locateModel: settings!.getPreference('locateModel') as string | null }),
+    // C.Q ("Commonly Asked Questions") pairs: user-entered answers for fields
+    // the AI cannot infer — precedence profile > C.Q > learned (mapForm).
+    cqLookup: (q) => settings!.lookupCqAnswer(q),
     onReview: (payload) => {
       lastReview = payload;
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
       }
+      // Full-auto: auto-approve through the normal submit path once the fill
+      // operation releases. Captcha/OTP blockers never reach onReview,
+      // unanswered required questions still pause for a human, and submitted
+      // remains reachable only from awaiting-review.
+      if (shouldAutoSubmit(settings!.getAutonomyMode(), payload)) {
+        const jobId = payload.jobId;
+        setImmediate(() => {
+          void agent!.submit(jobId, {}).catch(() => {});
+        });
+      }
     },
-    onStateChange: () => {
+    onStateChange: (jobId, state, row) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        if (!win.isDestroyed()) {
+          win.webContents.send('apply:queue', applyStore!.list());
+        }
+      }
+      // Actify replication §1.4-1: append every terminal job outcome to the
+      // durable JSONL ledger — evidence that survives a reload/kill.
+      if (row && runOutcomesFile) {
+        const outcome = outcomeForState(state, row.error, !!row.excluded);
+        if (outcome) {
+          appendRunOutcome(runOutcomesFile, {
+            jobId,
+            title: row.title,
+            company: row.company,
+            outcome,
+            reason: row.error
+          });
+        }
+      }
+      // Issue #157 hook 1: post-run reflection — one episode per terminal
+      // state (submitted/failed/cancelled/awaiting-review) summarizing what
+      // happened. Fire-and-forget; memory down never fails the run.
+      if (row && (state === 'submitted' || state === 'failed' || state === 'cancelled')) {
+        const applied = state === 'submitted' ? [{ company: row.company, title: row.title }] : [];
+        const skipped =
+          state === 'submitted'
+            ? []
+            : [{ company: row.company, reasons: state === 'cancelled' ? 'user chose not to apply' : row.error }];
+        rememberText(reflectionEpisode({ applied, skipped, corrections: [] }));
       }
       // Issue #23 (bugs-8): chain to the next queued job once the current one
       // reaches a stop state (awaiting-review / failed / submitted) — a batch
       // of approvals no longer stalls after the first job.
       agent!.processNextQueued();
+      // Issue #239: the explicit-count plan scope (plannedJobIds) is NOT
+      // cleared here. This handler runs while the agent's single-flight guard
+      // is held, and singleFlight schedules a deferred processNextQueued
+      // after the guard releases — a scope cleared here let that deferred
+      // advance see null and start unplanned rows (the 3-job plan kept
+      // processing the whole queue). The agent calls onScopeDrained instead
+      // once no planned row is queued/filling/awaiting-review.
+    },
+    onStatus: (text) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('chat:status', text);
+      }
+    },
+    onActivity: (event) => {
+      const stamped = {
+        ...event,
+        timestamp: Date.now(),
+        humanReadable: humanizeOperation(event.operation),
+        status: 'running' as const
+      };
+      activityTracker.emit(stamped);
+      // Feature 5: apply executions key by jobId — capture the per-job log.
+      if (event.executionId && !/^(chat|search)-/.test(event.executionId)) {
+        const message = sanitizeDetail(event.detail || humanizeOperation(event.operation));
+        jobLogs.append(event.executionId, event.type, message);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) {
+            win.webContents.send('apply:job-log', {
+              jobId: event.executionId,
+              entry: { ts: stamped.timestamp, kind: event.type, message }
+            });
+          }
+        }
+      }
+    },
+    // Issue #123: OTP via the user's connected IMAP account(s) — fetched
+    // read-only via the #114 stack, code extracted locally. Only the code
+    // leaves this path (into the form field), never the email content.
+    fetchOtpMessages: async (): Promise<
+      Array<{ uid: number; from: string; subject: string; date: string; body: string }>
+    > => {
+      const accounts = emailCreds.listAccounts();
+      if (accounts.length === 0) return [];
+      const first = await emailCreds.getAccount(accounts[0].id);
+      if (!first) return [];
+      const msgs = await fetchRecentMessages(
+        { host: first.host, port: first.port, user: first.user, password: first.password },
+        15
+      );
+      // fetchRecentMessages returns 200-char snippets (already derived from
+      // the body locally); OTP codes appear there. The message content goes
+      // no further than the local code extraction.
+      return msgs.map((m) => ({ ...m, body: m.snippet }));
+    },
+    onBlocker: (jobId, blocker) => {
+      // Actify replication §1.4-2: main owns the registry — persist BEFORE
+      // the broadcast so even a synchronous reload re-shows the modal.
+      blockerRegistry?.register(jobId, blocker.kind, blocker.message);
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
+      }
+    },
+    // Explicit-count plans scope the run to the planned rows (auto-advance
+    // included); null = whole queue. Issue #239: the scope is released by the
+    // agent's onScopeDrained (plan drained), NOT mid-guard in onStateChange —
+    // and a drained plan becomes an EMPTY set (nothing auto-starts) rather
+    // than null (which reads as "whole queue"). startApplyRun re-opens the
+    // scope for a fresh explicit run.
+    queueScope: () => plannedJobIds,
+    onScopeDrained: () => {
+      plannedJobIds = new Set();
     }
   });
-  // QA blocker #4: mock mode is the default when no JobPond URL is configured,
-  // so a fresh install works offline. Explicit JOBLY_JOBPOND_MOCK=0 opts out
-  // (e.g. when JOBLY_JOBPOND_URL will be injected later at runtime).
+  // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
+  // no env vars at all the fresh-install default is the production VPS via
+  // resolveJobPondUrl — never overwrite JOBLY_JOBPOND_URL outside mock mode.
   if (shouldUseMockJobPond(process.env)) {
     mockPond = await startMockJobPond();
     process.env.JOBLY_JOBPOND_URL = mockPond.url;
@@ -132,6 +535,12 @@ function createWindow(): BrowserWindow {
     width: 1100,
     height: 750,
     title: 'Jobly',
+    // Issue #184: explicit window icon — without it the taskbar entry falls
+    // back to the generic Electron icon even though the packaged exe has one.
+    // icon.png ships via extraResources; dev falls back to the repo copy.
+    icon: fs.existsSync(path.join(process.resourcesPath ?? '', 'icon.png'))
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.join(__dirname, '../../resources/icon.png'),
     webPreferences: {
       // electron-vite emits the preload as ESM (.mjs); a .js path here makes
       // Electron reject it under "type": "module" → blank window (QA bug 1)
@@ -157,21 +566,57 @@ function createWindow(): BrowserWindow {
     win.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
   installMainWindowNavGuards(win.webContents as unknown as Parameters<typeof installMainWindowNavGuards>[0]);
-  // QA blocker #2: register the main window so the apply agent can never
-  // navigate it — the agent only ever touches its own hidden BrowserWindow.
-  agent?.setForbiddenWindowIds([win.id]);
+  // QA blocker #2 (v2): the apply agent runs in a separate real-Chrome
+  // process via Playwright — it structurally cannot host a page in an
+  // Electron main window, so no forbidden-window registration is needed.
   return win;
 }
 
 function registerIpc(): void {
   if (!store) throw new Error('store not initialized');
+  // Issue #234: home of the durable failed-search snapshot (apply-state/).
+  const searchErrorStateDir = app.getPath('userData');
+  // Restart recovery: a failed search from a previous session re-shows its
+  // error + Try again in the Jobs panel instead of a bare "No jobs yet".
+  const persistedSearchError = loadPersistedSearchError(searchErrorStateDir);
+  if (persistedSearchError) lastJobs = persistedSearchError;
 
   ipcMain.handle('conversations:list', () => store!.listConversations());
   ipcMain.handle('conversations:create', (_e, title?: string) => store!.createConversation(title));
+  ipcMain.handle('conversations:delete', (_e, id: number) => {
+    store!.deleteConversation(Number(id));
+    return { ok: true };
+  });
   ipcMain.handle('conversations:load', (_e, id: number) => ({
     conversation: store!.getConversation(id),
     messages: store!.loadMessages(id)
   }));
+  ipcMain.handle('conversations:rename', (_e, id: number, title: string) => {
+    store!.renameConversation(Number(id), String(title));
+    return { ok: true };
+  });
+  ipcMain.handle('app:version', () => {
+    // Unpackaged dev runs report Electron's own version from app.getVersion();
+    // the real app version lives in package.json. The app can be launched via
+    // a direct main-file path (getAppPath() then points at out/main), so walk
+    // up from the bundle dir until a package.json is found.
+    try {
+      let dir = __dirname;
+      for (let i = 0; i < 6; i++) {
+        const pkgPath = path.join(dir, 'package.json');
+        if (fs.existsSync(pkgPath)) {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+          if (pkg.version) return pkg.version;
+        }
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    } catch {
+      // fall through to app.getVersion()
+    }
+    return app.getVersion();
+  });
 
   ipcMain.handle('resume:upload', async () => {
     const result = await dialog.showOpenDialog({
@@ -192,7 +637,10 @@ function registerIpc(): void {
     await fs.promises.copyFile(filePath, destPath);
     const profile = await parseResumeFile(filePath);
     const saved = resumeStore!.save(profile, base);
-    return { ok: true, profile: saved };
+    // v2 QA defect 4: persist the re-derived contact fields (parseResumeFile's
+    // ResumeProfile already carries them, but make the stored row authoritative).
+    resumeStore!.updateContacts({ name: profile.name, email: profile.email, phone: profile.phone });
+    return { ok: true, profile: resumeStore!.get() };
   });
 
   ipcMain.handle('resume:get', () => resumeStore!.get());
@@ -203,41 +651,244 @@ function registerIpc(): void {
   });
 
   registerJobPondHandlers(ipcMain, {
-    jobPondBaseUrl: process.env.JOBLY_JOBPOND_URL || 'http://127.0.0.1:8787',
+    jobPondBaseUrl: resolveJobPondUrl(process.env),
     getParsedResume: () => getParsedResumeLite()
   });
 
-  ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
-    // Slice #4: when the user asks for jobs, derive keywords and search
-    // JobPond; the renderer shows the results in the review modal via the
-    // 'jobs:results' event.
-    if (isJobIntent(text)) {
-      const keywords = deriveSearchKeywords(text, getParsedResumeLite());
-      lastSearchKeywords = keywords;
-      // The jobpond:search handler was registered on ipcMain below; invoke it
-      // directly through its stored handler so no renderer round-trip is needed.
-      // Errors must not look like zero results: pass the reason through so the
-      // renderer can show an error + retry instead of an empty modal.
-      const result = searchJobPond({ keywords })
-        .catch((err: unknown) => ({
-          error: err instanceof Error ? err.message : String(err)
-        }))
-        .then((r) => {
-          if ('jobs' in (r as { jobs?: unknown[] })) lastJobs = r as { jobs: unknown[] };
-          else lastJobs = null;
-          if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
-          return r;
-        });
-      void result;
+  /** Broadcast a chat status line ("Searching job feeds…") to the renderer. */
+  const sendChatStatus = (sender: Electron.WebContents, text: string): void => {
+    if (!sender.isDestroyed()) sender.send('chat:status', text);
+  };
+
+  // Move slice #4 approvals into the apply queue (idempotent per job). Shared
+  // by the plan-card preview (ask-first shows the rows before any run) and
+  // startApplyRun.
+  const enqueueApprovalsIntoQueue = (): void => {
+    for (const a of approvals!.list()) {
+      applyStore!.enqueue({
+        id: a.job_id,
+        title: a.title,
+        company: a.company,
+        url: a.url,
+        source: a.source,
+        fitScore: a.fitScore
+      });
     }
+  };
+
+  const buildCurrentPlan = (
+    mode: ReturnType<SettingsStore['getAutonomyMode']>,
+    count?: number | null
+  ): PlanCard => {
+    enqueueApprovalsIntoQueue();
+    const rows = applyStore!.queued().map((r) => ({
+      job_id: r.job_id,
+      title: r.title,
+      company: r.company,
+      fit_score: r.fitScore,
+      state: r.state,
+      excluded: r.excluded
+    }));
+    return buildPlanCard(rows, mode, { count });
+  };
+
+  ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
+    // Slice #4 + v2 item 1 + v2 QA defects 1&2: when the user asks for jobs,
+    // handleChatSend runs the search pipeline INSTEAD of the LLM (the LLM
+    // never sees the message, so it can't race the modal with a refusal) and
+    // narrates each stage as chat:status lines with small delays so they're
+    // actually visible before 'jobs:results' opens the modal.
+    const pipeline = async (input: string, onStatus: (s: string) => void) => {
+      const parsedResume = getParsedResumeLite();
+      // Bug 2: resume-match phrasings get an explicit resume-study line in
+      // chat before the search narrates; plain searches skip it.
+      if (detectJobIntent(input) === 'match') {
+        const study = resumeStudyNarration(parsedResume);
+        if (study) onStatus(study);
+      }
+      const executionId = `search-${conversationId}-${Date.now()}`;
+      const keywords = deriveSearchKeywords(input, parsedResume);
+      lastSearchKeywords = keywords;
+      const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      onStatus('Searching job feeds…');
+      emitActivity({ executionId, type: 'started', operation: 'searchJobFeeds' });
+      await delay(250);
+      // The jobpond:search handler was registered on ipcMain; call the shared
+      // searchJobPond helper directly. Errors must not look like zero results:
+      // pass the reason through so the renderer shows an error + retry.
+      const r = await searchJobPond({
+        keywords,
+        // Issue #112 defect 1: stream staged progress into the chat as each
+        // source batch lands — no minutes-long silent "Searching job feeds…".
+        onProgress: (source, countSoFar) => onStatus(progressNarration(source, countSoFar))
+      }).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message : String(err)
+      }));
+      if ('error' in (r as { error?: string })) {
+        // Issue #234: keep the failed-search state (error + kept keywords) in
+        // the snapshot 'jobs:latest' serves — panel reopen must show the
+        // error + Try again the chat copy points to, not "No jobs yet".
+        lastJobs = failedSearchSnapshot(
+          String((r as { error?: string }).error ?? 'search failed'),
+          keywords
+        );
+        persistSearchError(searchErrorStateDir, lastJobs);
+        const searchErr = String((r as { error?: string }).error ?? 'search failed');
+        // Issue #234: carry the kept keywords on the 'jobs:results' payload so
+        // the freshly-opened modal can show them too (snapshot on reopen does
+        // the same via failedSearchSnapshot).
+        (r as { keywords?: string[] }).keywords = keywords;
+        emitActivity({
+          executionId,
+          type: 'failed',
+          operation: 'searchJobFeeds',
+          detail: searchErr
+        });
+        // Issue #169/#160: a timeout must be distinguished from "no jobs
+        // found" — the spinner resets with a retryable message, not silence.
+        // User directive: no mock fallback either — the failure is surfaced,
+        // never silently replaced by fixture jobs with loopback URLs.
+        if (/timed out|took too long/i.test(searchErr)) {
+          onStatus("Couldn't reach the job service (it took too long) — try again in a moment.");
+        } else if (/unreachable/i.test(searchErr)) {
+          onStatus(`Job feed unreachable — no jobs fetched. Fix your connection and try again.`);
+        }
+        if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
+        return r as { error: string };
+      }
+      const jobs = (r as { jobs: Array<{ title?: string; fit?: { score?: number } }> }).jobs;
+      // F1: when the pipeline fell back to sample jobs, say so BEFORE the
+      // "Found N roles" line so the user knows these are not live listings.
+      if ((r as { fallback?: boolean }).fallback) {
+        onStatus('⚠️ Job feed unreachable — showing sample data');
+      }
+      if (Array.isArray(jobs) && jobs.length > 0) {
+        onStatus(`Found ${jobs.length} matching roles`);
+        emitActivity({
+          executionId,
+          type: 'tool_completed',
+          operation: 'searchJobFeeds',
+          detail: `${jobs.length} matching roles`
+        });
+        await delay(300);
+        onStatus(`Scoring ${jobs.length} jobs against your resume…`);
+        emitActivity({ executionId, type: 'tool_call', operation: 'scoreJobs' });
+        await delay(300);
+        const best = jobs.find((j) => j.fit && typeof j.fit.score === 'number');
+        if (best) {
+          onStatus(`Top match: ${best.title ?? 'untitled role'} — ${best.fit!.score}%`);
+          await delay(250);
+        }
+      }
+      emitActivity({ executionId, type: 'tool_completed', operation: 'scoreJobs' });
+      lastJobs = clearSearchError((r as { jobs: unknown[] }).jobs ?? []);
+      clearPersistedSearchError(searchErrorStateDir);
+      if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
+      return r as { jobs: unknown[] };
+    };
     return handleChatSend(store!, conversationId, text, {
       onDelta: (convId, delta) => {
         if (!e.sender.isDestroyed()) {
           e.sender.send('chat:delta', convId, delta);
         }
-      }
+      },
+      onStatus: (convId, statusText) => sendChatStatus(e.sender, statusText),
+      jobSearch: pipeline,
+      // v0.4.0: apply intent always produces a plan card. Defect-2 gating:
+      // ask-first AND guided (the default) render the card and wait for
+      // Proceed; only full-auto starts immediately (per-job submit review and
+      // the hard safety gates still apply on its own terms). An explicit
+      // count ("the 3 best-fit jobs") scopes the plan — and the run — to the
+      // top-N fit-ranked rows.
+      applyIntent: async (text: string) => {
+        const mode = settings!.getAutonomyMode();
+        const count = parseJobCount(text);
+        const plan = buildCurrentPlan(mode, count);
+        plannedJobIds = count ? new Set(plan.jobs.map((j) => j.jobId)) : null;
+        plans.set(plan.id, plan);
+        if (waitsForProceed(mode)) {
+          return {
+            ok: true,
+            started: false,
+            queued: plan.jobs.length,
+            pendingConfirmation: true,
+            plan
+          };
+        }
+        const outcome = await startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID });
+        if (outcome.ok && outcome.started) plan.status = 'started';
+        plans.set(plan.id, plan);
+        return { ...outcome, plan };
+      },
+      detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
+      // Fix 1: every chat turn (even "hi") emits activity through the tracker.
+      onActivity: (event) =>
+        activityTracker.emit({
+          ...event,
+          timestamp: Date.now(),
+          humanReadable: humanizeOperation(event.operation),
+          status: 'running'
+        }),
+      // v2 settings spec: the agent pulls experience answers from the Career
+      // history tab's structured roles.
+      context: { careerRoles: settings!.getPreference('careerRoles') ?? [] }
     });
   });
+
+  // v0.4.0 plan card: Proceed starts the run through startApplyRun; Cancel is
+  // a no-op that records a confirmation message. Both update the plan state.
+  ipcMain.handle(
+    'chat:plan',
+    async (
+      _e,
+      req?: {
+        action?: 'proceed' | 'cancel';
+        planId?: string;
+        profileId?: string;
+        conversationId?: number;
+      }
+    ) => {
+      const action = req?.action === 'cancel' ? 'cancel' : 'proceed';
+      const existing = req?.planId ? plans.get(req.planId) : undefined;
+      // A cancelled count-scoped plan releases its run scope — a later
+      // "Start applying" must work the whole queue again. Issue #239: release
+      // to the EMPTY-set drained marker, not null — null reads as "whole
+      // queue" to the auto-advance, so a cancel mid-run let it continue into
+      // unplanned rows once the planned ones drained. startApplyRun re-opens
+      // an empty scope for a fresh explicit run.
+      if (action === 'cancel') plannedJobIds = new Set();
+      if (!existing) {
+        if (action === 'cancel') {
+          return {
+            ok: true,
+            message: 'Cancelled — nothing was started.',
+            plan: null
+          };
+        }
+        const outcome = await startApplyRun({
+          profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID
+        });
+        const message = outcome.ok
+          ? outcome.started
+            ? `Started — working through ${outcome.queued ?? 0} job${outcome.queued === 1 ? '' : 's'} now.`
+            : 'Your apply queue is empty — search for jobs first?'
+          : `I couldn't start the run${outcome.error ? `: ${outcome.error}` : ''}. Try again.`;
+        return { ...outcome, message, plan: null };
+      }
+      const res = await applyPlanAction(action, existing, {
+        start: () =>
+          startApplyRun({
+            profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID
+          })
+      });
+      plans.set(res.plan.id, res.plan);
+      if (typeof req?.conversationId === 'number' && store) {
+        const assistant = store.appendMessage(req.conversationId, 'assistant', res.message);
+        return { ...res, assistant };
+      }
+      return res;
+    }
+  );
 
   ipcMain.handle('jobs:latest', () => lastJobs);
 
@@ -248,16 +899,34 @@ function registerIpc(): void {
     const keywords = lastSearchKeywords;
     const result = searchJobPond({ keywords })
       .then((r) => {
-        lastJobs = r;
+        lastJobs = 'jobs' in (r as { jobs?: unknown[] })
+          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [])
+          : lastJobs; // non-jobs payloads shouldn't wipe an error snapshot
+        if ('jobs' in (lastJobs as { jobs?: unknown[] })) {
+          clearPersistedSearchError(searchErrorStateDir);
+        }
         return r;
       })
       .catch((err: unknown) => ({
         error: err instanceof Error ? err.message : String(err)
       }))
       .then((r) => {
+        // Issue #234: a retried search that fails again keeps the failed-search
+        // snapshot (error + keywords) so panel reopen still shows Try again.
         lastJobs = 'jobs' in (r as { jobs?: unknown[] })
-          ? (r as { jobs: unknown[] })
-          : null;
+          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [])
+          : failedSearchSnapshot(
+              String((r as { error?: string }).error ?? 'search failed'),
+              keywords
+            );
+        if ('error' in (lastJobs as { error?: string })) {
+          persistSearchError(
+            searchErrorStateDir,
+            lastJobs as Parameters<typeof persistSearchError>[1]
+          );
+        } else {
+          clearPersistedSearchError(searchErrorStateDir);
+        }
         if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
         return r;
       });
@@ -281,30 +950,215 @@ function registerIpc(): void {
   });
 
   // ── Slice #5: apply-er ────────────────────────────────────────────────
-  ipcMain.handle('apply:start', async () => {
-    // Move slice #4 approvals into the apply queue (one job at a time).
-    for (const a of approvals!.list()) {
-      applyStore!.enqueue({
-        id: a.job_id,
-        title: a.title,
-        company: a.company,
-        url: a.url,
-        source: a.source
-      });
+  /**
+   * Start (or continue) the apply run. Shared by the renderer's "Start
+   * applying" button (apply:start) and the chat's apply-intent route — both
+   * must honor the same gate, profile selection, fit-ranked queueing and
+   * memory refresh. Returns the run's outcome so the chat can narrate what
+   * actually happened (never a silent announce-then-drop).
+   */
+  const startApplyRun = async (opts?: { profileId?: string }): Promise<{
+    ok: boolean; started?: boolean; queued?: number; blocked?: string[]; error?: string;
+  }> => {
+    // v2 user decision: applications are BLOCKED until required profile info
+    // (name+email) and email access exist. Skipped-onboarding users can chat
+    // freely but cannot apply — and the agent never guesses missing answers.
+    const blocked = (() => {
+      const missing: string[] = [];
+      if (!settings!.hasProfileRequirements()) missing.push('profile');
+      if (!settings!.emailConfigured()) missing.push('email');
+      return missing;
+    })();
+    if (blocked.length > 0) {
+      return { ok: false, blocked, error: 'fill in the required details first' };
     }
-    const next = applyStore!.queued()[0];
+    // Issue #153: the run's named Chrome profile (default = legacy behavior).
+    // 'default' never reaches launchForProfile; invalid ids fall back too.
+    const requested = opts?.profileId;
+    lastRunProfile =
+      typeof requested === 'string' &&
+      requested !== DEFAULT_PROFILE_ID &&
+      profileRegistry?.getProfile(requested)
+        ? requested
+        : DEFAULT_PROFILE_ID;
+    // Actify replication #4: profile-in-use pre-flight. If the designated
+    // profile's user-data-dir is locked by a live browser (Singleton* lock
+    // artifacts), block BEFORE the run starts instead of discovering it as a
+    // mid-run failure on job 1. Blocks — never kills or swaps the profile.
+    {
+      const dirs: string[] = [];
+      if (profileRegistry) {
+        dirs.push(profileRegistry.profileDir(lastRunProfile));
+        if (lastRunProfile !== DEFAULT_PROFILE_ID) {
+          const resolved = profileRegistry.resolveProfile(lastRunProfile);
+          if (resolved) dirs.push(resolved.userDataDir);
+        }
+      }
+      if (chromeProfileRoot) dirs.push(chromeProfileRoot);
+      if (dirs.length > 0 && anyProfileDirLocked(dirs)) {
+        return {
+          ok: false,
+          blocked: [PROFILE_IN_USE_BLOCK],
+          error: profileInUseMessage()
+        };
+      }
+    }
+    // Move slice #4 approvals into the apply queue (one job at a time).
+    // Issue #155: carry the approval payload's fitScore (from the
+    // deterministic ranker) so the queue processes best-fit first.
+    enqueueApprovalsIntoQueue();
+    // Issue #239: an EMPTY scope is a drained plan's "nothing may auto-start
+    // until a new run re-opens it" marker. An explicit startApplyRun call
+    // (Proceed / Start applying / a new plan) IS that new run — re-open the
+    // scope so the run works the whole queue again. A non-empty scope means
+    // the plan is still live: keep filtering.
+    if (plannedJobIds && plannedJobIds.size === 0) plannedJobIds = null;
+    const allQueued = applyStore!.queued();
+    // Explicit-count plan scope: the run works only the planned rows (in the
+    // same fit-ranked order); queued rows outside the plan stay queued.
+    const queue = plannedJobIds
+      ? allQueued.filter((r) => plannedJobIds!.has(r.job_id))
+      : allQueued;
+    const next = queue[0];
+    // Issue #157: refresh the per-company memory cache before the run so the
+    // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).
+    const companies = [...new Set(queue.map((r) => r.company))];
+    void refreshMemoryCompanyCache(companies);
     if (next) void agent!.processJob(next.job_id).catch(() => {});
-    return { ok: true, started: !!next };
+    return { ok: true, started: !!next, queued: queue.length, profileId: lastRunProfile };
+  };
+
+  ipcMain.handle('apply:start', async (_e, opts?: { profileId?: string }) =>
+    startApplyRun(opts));
+
+  // ── Issue #153: named Chrome profile registry CRUD + last-used readout ──
+  ipcMain.handle('profiles:list', () => profileRegistry?.listProfiles() ?? []);
+  ipcMain.handle('profiles:create', (_e, name: string, seedFromUserProfile: boolean) => {
+    try {
+      return { ok: true, profile: profileRegistry!.createProfile(name, { seedFromUserProfile }) };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+  ipcMain.handle('profiles:delete', (_e, id: string) => {
+    try {
+      return { ok: profileRegistry!.deleteProfile(id) };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+  ipcMain.handle('profiles:last-used', () => {
+    // Session.json is written by the agent launch path; lastRunProfile covers
+    // the in-session case. Prefer whichever is fresher (session wins if fresh).
+    return { profileId: lastRunProfile, session: readSessionSafe() };
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
 
-  ipcMain.handle('apply:submit', async (_e, jobId: string) => {
+  // Actify replication §1.4-1: the renderer recovers the last run's counts
+  // from the durable ledger on mount — a reload doesn't lose the narrative.
+  ipcMain.handle('apply:get-run-outcomes', () =>
+    runOutcomesFile ? recoverLastRunCounts(runOutcomesFile) : null
+  );
+
+  // Feature 5 (Actify replication): per-job log — read-only evidence.
+  // 'apply:get-job-log' backfills the dialog; 'apply:job-log' streams live
+  // entries while the job is active. No actions are offered from the dialog.
+  ipcMain.handle('apply:get-job-log', (_e, jobId: string) => jobLogs.tail(String(jobId ?? '')));
+
+  // Approve-inverted queue: toggle the "don't apply" flag on a queue row.
+  // Excluded rows keep their state; the agent's queued() skips them, and
+  // re-including returns the row to the working queue.
+  ipcMain.handle('apply:toggle-excluded', (_e, jobId: string, excluded: boolean) => {
+    try {
+      const row = applyStore!.setExcluded(String(jobId ?? ''), !!excluded);
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true, row };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('apply:submit', async (_e, jobId: string, answers?: Record<string, string>) => {
     // Issue #23 (bugs-7): a second submit while one is in flight is rejected
     // by the single-flight guard without clicking the form again.
+    // Issue #32 (features-6): review-panel answers for unmapped questions are
+    // filled into the live form before the submit click.
     try {
-      await agent!.submit(jobId);
+      await agent!.submit(jobId, answers ?? {});
       return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #32 (ux-1): "don't apply" — awaiting-review -> cancelled, no page
+  // interaction, excluded from retry/auto-processing (terminal state).
+  ipcMain.handle('apply:cancel', (_e, jobId: string) => {
+    try {
+      blockerRegistry?.clear(String(jobId ?? ''));
+      agent!.cancel(jobId);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #188: remove a failed/cancelled row from the queue entirely —
+  // dead rows used to clog the list forever. Terminal states only.
+  ipcMain.handle('apply:remove-row', (_e, jobId: string) => {
+    try {
+      blockerRegistry?.clear(String(jobId ?? ''));
+      applyStore!.removeRow(String(jobId ?? ''));
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #172: global stop — cancel the filling/awaiting-review rows and
+  // drop everything queued. The state machine forbids queued → cancelled
+  // (history must not be fabricated), so queued rows are excluded instead —
+  // the agent skips them and they leave the run view. Rows already terminal
+  // keep their history. Broadcasting the queue is what flips the run modal
+  // into its "run stopped" end state.
+  ipcMain.handle('apply:cancel-all', () => {
+    try {
+      const rows = applyStore!.list();
+      let n = 0;
+      for (const row of rows) {
+        if (row.state === 'filling' || row.state === 'awaiting-review') {
+          try {
+            blockerRegistry?.clear(row.job_id);
+            agent!.cancel(row.job_id);
+            n++;
+          } catch {
+            // already terminal — leave it as history
+          }
+        } else if (row.state === 'queued' && !row.excluded) {
+          applyStore!.setExcluded(row.job_id, true);
+          // Ledger: a global stop skips queued rows — reversal-style record.
+          if (runOutcomesFile) {
+            appendRunOutcome(runOutcomesFile, {
+              jobId: row.job_id,
+              title: row.title,
+              company: row.company,
+              outcome: 'skipped',
+              reason: 'run stopped by user'
+            });
+          }
+          n++;
+        }
+      }
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true, cancelled: n };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }
@@ -321,23 +1175,423 @@ function registerIpc(): void {
     }
   });
 
+  // Issue #123: user resolved a blocker modal (solved the CAPTCHA in the
+  // visible browser window / checked their inbox) — release the paused run.
+  // Actify replication §1.4-2: the resolved blocker leaves the persisted
+  // registry so a reload never re-shows it.
+  ipcMain.handle('apply:blocker-continue', (_e, jobId: string) => {
+    try {
+      blockerRegistry?.clear(String(jobId ?? ''));
+      agent!.continueJob(jobId);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Actify replication §1.4-2: after a renderer reload (or app restart) the
+  // renderer re-shows every unresolved blocker modal from this snapshot.
+  ipcMain.handle('apply:get-outstanding-blockers', () =>
+    blockerRegistry?.outstanding() ?? []
+  );
+
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
     learned!.save(question, answer);
+    // Issue #157 hook 2: learned answers also go to memory as a long-term
+    // fact (learned-answers stays the hot path). Fire-and-forget.
+    rememberText(learnedAnswerFact(String(question), String(answer)), 'fact');
+    // v8 QA D3: the remembered-answers panel only re-fetches on its refresh
+    // trigger — a chat-driven save left it stale. Broadcast so every window
+    // (panel or chat-driven save) refreshes its list.
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('apply:learned');
+    }
+    return { ok: true };
+  });
+
+  // Issue #33 features-10: view/delete remembered answers. B3: only ONE
+  // registration survives, and it broadcasts so the panel refetches.
+  ipcMain.handle('apply:learned-delete', (_e, id: number) => {
+    learned!.delete(id);
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('apply:learned');
+    }
     return { ok: true };
   });
 
   ipcMain.handle('apply:answers', () => learned!.list());
+
+  // Issue #156: learned-answers export/import (own module — additive only).
+  registerLearnedPortabilityHandlers(learned!);
+
+  // ── Round 3: agent activity ─────────────────────────────────────────────
+  // Subscribe: the invoke reply IS the current snapshot (reconnect support);
+  // further events stream over 'agent-activity:event'. The renderer only ever
+  // receives sanitized, human-readable events — no raw args, no paths.
+  ipcMain.handle('agent-activity:subscribe', () => activityTracker.snapshot());
+
+  // ── v2: Settings page + onboarding ───────────────────────────────────
+  const gateOrBlock = (): { ok: false; blocked: string[] } | null => {
+    // User decision: applications are BLOCKED until (a) profile name+email
+    // exist and (b) email access is configured. The renderer shows a
+    // "fill in the required details first" link to Settings.
+    const blocked: string[] = [];
+    if (!settings!.hasProfileRequirements()) blocked.push('profile');
+    if (!settings!.emailConfigured()) blocked.push('email');
+    if (blocked.length === 0) return null;
+    return { ok: false, blocked };
+  };
+
+  ipcMain.handle('settings:get', () => ({
+    profile: settings!.getProfile(),
+    answers: settings!.listAnswers(),
+    cqPairs: settings!.listCqPairs().map((r) => ({ id: r.id, question: r.question, answer: r.answer })),
+    emailConfigured: settings!.emailConfigured(),
+    email: settings!.getEmailConfig()
+      ? { host: settings!.getEmailConfig()!.host, port: settings!.getEmailConfig()!.port, user: settings!.getEmailConfig()!.user, hasPassword: true }
+      : null,
+    onboardingStatus: settings!.getOnboardingStatus(),
+    prefs: {
+      showApplyBrowser: settings!.getPreference('showApplyBrowser'),
+      chromeProfile: settings!.getPreference('chromeProfile'),
+      memoryGatewayUrl: settings!.getPreference('memoryGatewayUrl'),
+      memoryEnabled: settings!.getPreference('memoryEnabled'),
+      autonomyMode: settings!.getAutonomyMode(),
+      // PR #204: configurable locate/grounding model (locate-model split).
+      locateModel: settings!.getPreference('locateModel')
+    }
+  }));
+
+  ipcMain.handle('settings:setProfile', (_e, fields) => {
+    const f = (fields ?? {}) as Record<string, unknown>;
+    const clean = {
+      name: typeof f.name === 'string' ? f.name : undefined,
+      email: typeof f.email === 'string' ? f.email : undefined,
+      phone: typeof f.phone === 'string' ? f.phone : undefined,
+      location: typeof f.location === 'string' ? f.location : undefined
+    };
+    const beforeProfile = settings!.getProfile();
+    settings!.setProfile(clean);
+    // Issue #157 hook 3: profile edits become memory facts ("user's email is
+    // X") — graphiti's temporal layer supersedes the older fact. Only changed
+    // fields are captured; fire-and-forget.
+    const facts = profileCorrectionFacts(
+      beforeProfile as Record<string, unknown>,
+      clean as Record<string, unknown>
+    );
+    for (const f of facts) rememberText(f, 'fact');
+    return { ok: true, profile: settings!.getProfile() };
+  });
+
+  ipcMain.handle('settings:saveAnswer', (_e, question: string, answer: string) => {
+    settings!.saveAnswer(String(question ?? ''), String(answer ?? ''));
+    return { ok: true };
+  });
+
+  // C.Q ("Commonly Asked Questions"): user-entered Q&A for fields the AI
+  // cannot infer. Returned by settings:get as cqPairs and consulted by the
+  // agent's field mapping below profile fields, above learned answers.
+  ipcMain.handle('settings:saveCqPair', (_e, question: string, answer: string) => {
+    try {
+      settings!.saveCqPair(String(question ?? ''), String(answer ?? ''));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('settings:deleteCqPair', (_e, id: number) => {
+    settings!.deleteCqPair(Number(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:deleteAnswer', (_e, id: number) => {
+    settings!.deleteAnswer(Number(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:setEmail', (_e, config) => {
+    const c = (config ?? {}) as Record<string, unknown>;
+    const host = String(c.host ?? '').trim();
+    const port = Number(c.port ?? 993);
+    const user = String(c.user ?? '').trim();
+    const password = String(c.password ?? '').trim();
+    if (!host || !user || !password || !Number.isFinite(port) || port <= 0) {
+      return { ok: false, error: 'host, port, user and password are required' };
+    }
+    settings!.setEmailConfig({ host, port, user, password });
+    // Issue #114: the saved account also joins the inbox-watch rotation
+    // (single source of truth: the Settings form is the account manager).
+    void emailWatcher!.addAccount({ id: user, host, port, user, password });
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:clearEmail', () => {
+    const existing = settings!.getEmailConfig();
+    settings!.clearEmailConfig();
+    // Remove it from inbox watching too.
+    if (existing) void emailWatcher!.removeAccount(existing.user);
+    return { ok: true };
+  });
+
+  // ── Issue #114: email inbox watching ─────────────────────────────────
+  ipcMain.handle('email:accounts', () => emailWatcher!.listAccounts());
+
+  ipcMain.handle('email:add-account', async (_e, account) => {
+    const a = (account ?? {}) as Record<string, unknown>;
+    const host = String(a.host ?? '').trim();
+    const port = Number(a.port ?? 993);
+    const user = String(a.user ?? '').trim();
+    const password = String(a.password ?? '');
+    if (!host || !user || !password || !Number.isFinite(port) || port <= 0) {
+      return { ok: false, error: 'host, port, user and password are required' };
+    }
+    // TLS only: refuse non-993-style plaintext ports unless TLS is implied.
+    if (port !== 993 && port !== 143 && port !== 293) {
+      return { ok: false, error: 'unsupported IMAP port — use 993 (TLS)' };
+    }
+    try {
+      await emailWatcher!.addAccount({ id: user, host, port, user, password });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  ipcMain.handle('email:remove-account', async (_e, id: string) => {
+    await emailWatcher!.removeAccount(String(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('email:test-connection', async (_e, config) => {
+    const c = (config ?? {}) as Record<string, unknown>;
+    const result = await testConnection({
+      host: String(c.host ?? '').trim(),
+      port: Number(c.port ?? 993),
+      user: String(c.user ?? '').trim(),
+      password: String(c.password ?? '')
+    });
+    return result;
+  });
+
+  ipcMain.handle('email:feed', async (_e, accountId: string) => emailWatcher!.getFeed(String(accountId)));
+
+  ipcMain.handle('email:mark-seen', (_e, id: number) => {
+    void emailWatcher!.markSeen(Number(id));
+    return { ok: true };
+  });
+
+  ipcMain.handle('email:poll-now', async () => emailWatcher!.pollNow());
+
+  // Issue #154: interview scan — read-only INBOX sweep against the apply
+  // queue. Uses the settings_email config (same gate applications require),
+  // so there is zero new setup. Flips submitted rows to 'interview' only on
+  // a high-confidence signal + sender-domain match; borderline emails are
+  // returned for review, never auto-claimed.
+  ipcMain.handle('interview:scan', async () => {
+    const cfg = settings!.getEmailConfig();
+    if (!cfg) return { ok: false, error: 'email access not configured' };
+    const result = await scanInboxForInterviews({
+      config: { host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password },
+      store: applyStore!,
+      fetch: (config, limit) => fetchRecentMessages(config, limit)
+    });
+    if (result.flipped.length > 0) {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+    }
+    return { ok: !result.error, ...result };
+  });
+
+  ipcMain.handle('settings:setOnboardingStatus', (_e, status: string) => {
+    if (status !== 'completed' && status !== 'skipped') {
+      return { ok: false, error: 'invalid status' };
+    }
+    settings!.setOnboardingStatus(status);
+    return { ok: true };
+  });
+
+  // Onboarding wizard finish: seed common answers into the library.
+  ipcMain.handle('settings:seedAnswers', (_e, answers) => {
+    const list = Array.isArray(answers) ? answers : [];
+    settings!.seedOnboardingAnswers(
+      list
+        .filter((a): a is { question: string; answer: string } =>
+          !!a && typeof (a as { question?: unknown }).question === 'string' &&
+          typeof (a as { answer?: unknown }).answer === 'string')
+    );
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:setPreference', (_e, key: string, value: unknown) => {
+    if (typeof key !== 'string' || key.length === 0) return { ok: false };
+    settings!.setPreference(key, value);
+    // Issue #157: URL/toggle changes rebuild the client on the next use.
+    if (key === 'memoryGatewayUrl' || key === 'memoryEnabled') memoryClient = null;
+    // In-process hook: main-process consumers (updater) learn about
+    // preference changes without polling the store.
+    ipcMain.emit('settings:set-preference-sync', _e, key, value);
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:getPreference', (_e, key: string) => {
+    if (typeof key !== 'string' || key.length === 0) return null;
+    return settings!.getPreference(key);
+  });
+
+  ipcMain.handle('settings:resetAll', () => {
+    settings!.resetAll();
+    return { ok: true };
+  });
+
+  ipcMain.handle('apply:gate', () => gateOrBlock() ?? { ok: true });
+
+  // ── Issue #157: memory status line (Settings → Preferences) ────────────
+  ipcMain.handle('memory:status', () => {
+    const client = memoryClient ?? makeMemoryClient();
+    memoryClient = client;
+    const url = String(settings!.getPreference('memoryGatewayUrl') ?? '').trim();
+    const enabled = !!url && settings!.getPreference('memoryEnabled') !== false;
+    return {
+      enabled,
+      url,
+      lastSyncOk: client?.status.lastSyncOk ?? null,
+      lastSyncAt: client?.status.lastSyncAt ?? null,
+      localCount: client?.status.localCount ?? 0
+    };
+  });
+
+  // ── Auto-update (v0.3.3) ────────────────────────────────────────────────
+  ipcMain.handle('update:get-state', () => updateState);
+  ipcMain.handle('update:check', async () => {
+    if (!updateService) return { ok: false, error: 'updater unavailable (dev mode)' };
+    return { ok: true, state: await updateService.checkForUpdates() };
+  });
+  // User choice (v0.3.3): installing requires consent. "Restart to update"
+  // is the explicit-consent install path; "Not now" only hides the banner —
+  // the session stays on the old version and nothing is ever forced.
+  ipcMain.handle('update:install', () => {
+    if (!updateService) return { ok: false, error: 'no update ready' };
+    updateService.restartToUpdate();
+    return { ok: true };
+  });
+  ipcMain.handle('update:dismiss', () => {
+    updateService?.dismissReady();
+    return { ok: true };
+  });
+
+  // User requirement: ATS application links open in the user's real browser
+  // (Chrome) via the OS shell — never in an embedded view. shell.openExternal
+  // on Windows launches the default browser; validate to http(s) first
+  // (security: no file:// or custom-scheme links via the renderer).
+  ipcMain.handle('open-external', (_e, url: string) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, error: 'only http(s) links can be opened' };
+      }
+      void shell.openExternal(parsed.toString());
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'invalid url' };
+    }
+  });
 }
 
+// Issue #173: single-instance enforcement — a second exe launch must never
+// spawn a duplicate Jobly window. The losing instance quits before ANY init
+// (no stores, no windows, no agent); the primary brings its window to front.
+// Must run BEFORE app.whenReady() and before initStore() so the duplicate
+// never touches the databases. Chrome spawning is unaffected (separate
+// processes with their own user-data-dirs — the stop-path pkill targets
+// Chrome, not Jobly).
+enforceSingleInstance(app, () => BrowserWindow.getAllWindows());
+
 app.whenReady().then(async () => {
+  // Fix 9: hide the default Electron menu (File/Edit/View/…). Dev-only manual
+  // shortcuts keep reload + devtools usable without the default menu in prod.
+  Menu.setApplicationMenu(null);
+  if (process.env.VITE_DEV_SERVER_URL) {
+    app.on('web-contents-created', (_e, wc) => {
+      wc.beforeInputEvent((event, input) => {
+        if (input.type !== 'keyDown') return;
+        const ctrl = input.control || input.meta;
+        if (ctrl && input.shift && input.key.toLowerCase() === 'i') {
+          wc.toggleDevTools();
+          event.preventDefault();
+        } else if (ctrl && !input.shift && input.key.toLowerCase() === 'r') {
+          wc.reload();
+          event.preventDefault();
+        }
+      });
+    });
+  }
+
   await initStore();
   registerIpc();
   createWindow();
+  initUpdater();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+/**
+ * Auto-update (v0.3.3): check GitHub Releases on startup + every 4 hours,
+ * download in the background, tell the renderer ("Update ready — restart to
+ * apply"), install on quit. No-op in dev (shouldRunUpdater gate) and fully
+ * disabled by JOBLY_DISABLE_UPDATER=1. Integrity is electron-updater's job:
+ * it verifies sha512/signatures on the feed + installer before executing.
+ */
+function initUpdater(): void {
+  if (!shouldRunUpdater({ isPackaged: app.isPackaged, devServerUrl: process.env.VITE_DEV_SERVER_URL, disableFlag: process.env.JOBLY_DISABLE_UPDATER })) {
+    console.log('[updater] disabled (dev/test or JOBLY_DISABLE_UPDATER)');
+    return;
+  }
+  // electron-builder's NSIS publish config feeds electron-updater; the repo
+  // constant lives in src/main/updater.ts (engraved feed URL, gateway pattern).
+  console.log(`[updater] feed: ${buildReleasesFeedUrl()}`);
+  void import('electron-updater').then((mod) => {
+    // electron-updater is CJS and defines `autoUpdater` via
+    // Object.defineProperty(exports, 'autoUpdater', {get}) — a shape Node's
+    // CJS→ESM named-export detection cannot see. The ESM namespace therefore
+    // lacks the named export and a `{ autoUpdater }` destructure yields
+    // undefined (packaged builds crashed silently here). Read it off the
+    // default (module.exports) interop view instead.
+    const autoUpdater = (mod as { default?: { autoUpdater?: unknown } }).default?.autoUpdater;
+    if (!autoUpdater) throw new Error('electron-updater did not expose autoUpdater');
+    const updater = autoUpdater as import('electron-updater').AppUpdater;
+    updater.autoDownload = false; // the service triggers the download explicitly
+    updater.setFeedURL({ provider: 'generic', url: buildReleasesFeedUrl() });
+    updateService = new UpdateService(updater, {
+      currentVersion: app.getVersion(),
+      broadcast: (channel, payload) => {
+        if (channel === 'update:state') updateState = payload as UpdateState;
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send(channel, payload);
+        }
+      }
+    });
+    // User choice: install-on-quit follows the settings preference live
+    // (default ON). The UpdateService constructor owns the updater flag, so
+    // only the preference is read here — reads go through getPreference so a
+    // live toggle in Settings takes effect without a restart.
+    const pref = settings!.getPreference('autoInstallOnQuit');
+    updateService.setAutoInstallOnQuit(pref !== false);
+    // Keep the service in sync when the preference changes at runtime.
+    const syncInstallPref = (_e: unknown, key: string, value: unknown): void => {
+      if (key === 'autoInstallOnQuit' && updateService) {
+        updateService.setAutoInstallOnQuit(value !== false);
+      }
+    };
+    ipcMain.on('settings:set-preference-sync', syncInstallPref);
+    void updateService.checkForUpdates();
+    // Periodic re-check every 4 hours.
+    setInterval(() => void updateService?.checkForUpdates(), 4 * 60 * 60 * 1000);
+  });
+}
 
 app.on('window-all-closed', () => {
   store?.close();
@@ -345,6 +1599,7 @@ app.on('window-all-closed', () => {
   approvals?.close();
   applyStore?.close();
   learned?.close();
+  settings?.close();
   void agent?.close();
   if (mockPond) void mockPond.close();
   if (process.platform !== 'darwin') app.quit();

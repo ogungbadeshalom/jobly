@@ -75,7 +75,19 @@ The job-search backend has two modes:
 | Mode | When | Behaviour |
 |------|------|-----------|
 | **Mock** (default) | `JOBLY_JOBPOND_URL` unset (or `JOBLY_JOBPOND_MOCK=1`) | App starts a local loopback server (`src/main/mock-jobpond.ts`) serving fixture jobs and Greenhouse-style application form pages, so search *and* the apply agent work fully offline. Force off with `JOBLY_JOBPOND_MOCK=0`. |
-| **Live** | `JOBLY_JOBPOND_URL=https://<vps>:8787` | Search hits the real JobPond VPS. Fixture URLs are replaced with real ATS pages the embedded agent can load. |
+| **Live** | `JOBLY_JOBPOND_URL=http://167.233.41.251:3120` (or unset — it's the default) | Search hits the real JobPond VPS on **:3120**. Fixture URLs are replaced with real ATS pages the embedded agent can load. (:8787 is the local mock port only.) |
+
+### URL resolution and fallback chain
+
+The JobPond base URL is resolved by `resolveJobPondUrl()` (`src/main/jobpond-url.ts`), used by every JobPond caller in the main process:
+
+1. `JOBLY_JOBPOND_MOCK=1` → the local loopback mock server (`http://127.0.0.1:8787`)
+2. `JOBLY_JOBPOND_URL` set → that URL
+3. neither set → the production default: `http://167.233.41.251:3120` (the live JobPond VPS, `/healthz` for status)
+
+### Pool-mark writes
+
+`POST /pool/mark` on the VPS is an authenticated write endpoint. Set `JOBLY_POOL_MARK_TOKEN` (see `resources/jobly.env.example`) and the client sends it as `Authorization: Bearer <token>`; without a token the header is omitted and the VPS rejects the write.
 
 ## Out of scope
 
@@ -88,7 +100,25 @@ The job-search backend has two modes:
 
 ## Automation honesty
 
-The apply-er v1 makes **no attempt to evade anti-bot detection**. It drives Electron's own Chromium with a default user agent and no fingerprint masking — a site can tell it's automated. It fills Greenhouse structured application forms, pauses for your review before submitting, and stores everything (resume, learned answers, application history) locally on your machine.
+The apply-er v2 drives a **real Chrome browser** (not Electron's internal window) via `playwright-core`, so the app you watch is the same browser a human would use — real window, real fingerprint, real keyboard-driven filling.
+
+### Browser requirements and fallback chain
+
+- **Chrome** (installed) is used if present — preferred channel.
+- **Edge** (`msedge`) is the fallback if Chrome is not installed.
+- **Bundled Chromium** is the last resort; if neither Chrome nor Edge is installed, run `npx playwright install chromium` once. The chat shows a status line telling you which browser is in use.
+
+### Persistent profile
+
+The agent launches Chrome with a dedicated profile directory under the app's user-data folder (`chrome-profile`). Site **logins and cookies persist across restarts** — sign in to a job board once inside the agent's Chrome window and later applications start already authenticated.
+
+### File uploads
+
+Unlike the old Electron-window path, v2 attaches your resume to file inputs natively via Playwright's `setInputFiles` — the "file inputs must be attached natively" stub is gone.
+
+### Still no evasion
+
+The agent makes **no attempt to evade anti-bot detection**. It fills Greenhouse-style structured application forms, pauses for your review before submitting, and stores everything (resume, learned answers, application history) locally on your machine.
 
 ## Protected areas
 

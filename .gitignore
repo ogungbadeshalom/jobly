@@ -6,3 +6,10 @@ dist/
 .env
 resources/jobly.env
 scratch/
+.electron-driver/
+dist2/
+dist3/
+.qa-tmp/
+.research-tmp/
+
+.asar-verify/

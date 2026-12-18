@@ -1,13 +1,100 @@
 // JobPond HTTP client.
 //
-// Privacy contract: the search request carries ONLY search parameters
-// (keywords, location, limit). Resume text or any other user PII must never
-// be passed in or sent — this module does not even have a parameter for it.
+// Privacy contract: requests carry ONLY whitelisted search parameters
+// (keywords, location, limit; /pool/fresh also days/source). Resume text or
+// any other user PII must never be passed in or sent — this module does not
+// even have a parameter for it. See the full Dec 2026 contract on
+// fetchFreshJobs below.
 
 /**
- * Search the JobPond service for jobs.
+ * JobPond HTTP client.
  *
- * @param {string} baseUrl JobPond base URL, e.g. "https://jobpond.example.com"
+ * Dec 2026 live contract (probed against http://167.233.41.251:3120):
+ *   GET /pool/fresh?limit=&days=&source=  -> { days, count, jobs: [...] }
+ *     - `source` filters exactly, e.g. "stapply:workday", "greenhouse:anthropic"
+ *     - unfiltered results are ordered by `first_seen` desc
+ *     - when the daemon profile.json is set, jobs are sorted by `fit_score` desc
+ *     - `fit_score` is 0–1, or null when the job is unscored
+ *   GET /pool/search?q=<keywords>&limit=<n>  -> { q, mode, days, count, jobs: [...] }
+ *     - keyword/semantic search; keep for keyword-driven flows
+ *   POST /pool/mark  body { url, status: 'applied'|'skipped'|'expired' }
+ *
+ * The live pool is ~566k jobs; sources are `stapply:workday|greenhouse|icims|adp`
+ * plus per-company boards. Jobs have no `id` — one is derived from `url`.
+ * Company is derived from the "Company:" title prefix when the company field
+ * is not usable text.
+ *
+ * Privacy contract: requests carry ONLY whitelisted search parameters
+ * (keywords, location, limit, and for /pool/fresh: limit/days/source).
+ * Resume text or any other user PII must never be passed in or sent — this
+ * module does not even have a parameter for it. Server `fit_score` is a
+ * ranking HINT only; the local fit-score (src/jobpond/fit-score.js) is the
+ * real ranking and the privacy boundary.
+ *
+ * :8787 is the local mock only (see src/main/jobpond-url.ts); the live VPS
+ * listens on :3120.
+ */
+
+/**
+ * Fetch fresh jobs from /pool/fresh (Dec 2026 preferred endpoint for
+ * ranked/match flows — the VPS pre-sorts by fit when a daemon profile is set).
+ *
+ * @param {string} baseUrl JobPond base URL, e.g. "http://167.233.41.251:3120"
+ * @param {{limit?: number, days?: number, source?: string, location?: string}} [params] whitelisted search parameters only
+ * @param {typeof fetch} [fetchImpl] injectable fetch (defaults to globalThis.fetch)
+ * @returns {Promise<Array<{id: string, title: string, company: string, location: string, url: string, source: string, description: string, fit_score: number|null}>>}
+ */
+export async function fetchFreshJobs(baseUrl, params = {}, fetchImpl = globalThis.fetch) {
+  // Whitelist: build the query string explicitly so nothing extra (e.g. a
+  // resume field smuggled in via params) can leak into the request. `location`
+  // is accepted for API compatibility but is not a VPS param, so it is dropped.
+  const query = new URLSearchParams();
+  if (params.limit != null) query.set('limit', String(Number(params.limit)));
+  if (params.days != null) query.set('days', String(Number(params.days)));
+  if (typeof params.source === 'string' && params.source.length > 0) {
+    query.set('source', params.source);
+  }
+  const jobs = await jobPondRequest(baseUrl, '/pool/fresh', query, fetchImpl);
+  return jobs.map(normalizeJob).map(validateJob);
+}
+
+/**
+ * Issue #112 defect 1: fetch fresh jobs source-by-source and report staged
+ * progress after each one, so a minutes-long search shows "checking adp…
+ * 30 jobs" instead of silence. Sources that fail are skipped (partial results
+ * beat none); an empty source list falls back to one unfiltered fetch.
+ *
+ * @param {string} baseUrl JobPond base URL
+ * @param {string[]} sources e.g. ["greenhouse:a", "stapply:adp"] (empty = no filter)
+ * @param {{limit?: number, days?: number}} [params]
+ * @param {(source: string|null, countSoFar: number) => void} [onProgress]
+ * @param {typeof fetch} [fetchImpl]
+ */
+export async function fetchFreshJobsBySource(baseUrl, sources, params = {}, onProgress, fetchImpl = globalThis.fetch) {
+  const list = Array.isArray(sources) ? sources.filter((s) => typeof s === 'string' && s.length > 0) : [];
+  const jobs = [];
+  if (list.length === 0) {
+    const fetched = await fetchFreshJobs(baseUrl, params, fetchImpl);
+    onProgress?.(null, fetched.length);
+    return fetched;
+  }
+  for (const source of list) {
+    try {
+      const fetched = await fetchFreshJobs(baseUrl, { ...params, source }, fetchImpl);
+      jobs.push(...fetched);
+    } catch {
+      // one dead source must not kill the whole search — keep going
+    }
+    onProgress?.(source, jobs.length);
+  }
+  return jobs;
+}
+
+/**
+ * Search the JobPond service for jobs (keyword/semantic search — /pool/search).
+ * Prefer fetchFreshJobs for ranked/match flows.
+ *
+ * @param {string} baseUrl JobPond base URL
  * @param {{keywords?: string[], location?: string, limit?: number}} params search parameters only
  * @param {typeof fetch} [fetchImpl] injectable fetch (defaults to globalThis.fetch)
  * @returns {Promise<Array<{id: string, title: string, company: string, location: string, url: string, source: string, description: string}>>}
@@ -17,22 +104,56 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
     throw new Error('searchJobs: baseUrl must be an http(s) URL');
   }
 
-  // Whitelist: build the request body explicitly so nothing extra (e.g. a
+  // Whitelist: build the query string explicitly so nothing extra (e.g. a
   // resume field smuggled in via params) can leak into the request.
-  const body = {};
-  if (Array.isArray(params.keywords)) body.keywords = params.keywords.map(String);
-  if (params.location != null) body.location = String(params.location);
-  if (params.limit != null) body.limit = Number(params.limit);
+  const query = new URLSearchParams();
+  if (Array.isArray(params.keywords) && params.keywords.length > 0) {
+    query.set('q', params.keywords.map(String).join(' '));
+  }
+  if (params.limit != null) query.set('limit', String(Number(params.limit)));
+
+  const jobs = await jobPondRequest(baseUrl, '/pool/search', query, fetchImpl);
+  return jobs.map(normalizeJob).map(validateJob);
+}
+
+/**
+ * Issue #169/#160: every JobPond request carries a deadline. Without it a
+ * fetch that never settles kept the search spinner alive indefinitely
+ * ("Searching job feeds…" forever). 25s matches the semantic-search ceiling.
+ * The error is distinct from "no jobs found" so the UI can tell the user the
+ * service took too long (retryable) vs an empty result.
+ */
+export const JOBPOND_FETCH_TIMEOUT_MS = 25_000;
+
+/**
+ * Shared GET for /pool/search and /pool/fresh. Throws on invalid baseUrl,
+ * network failure, deadline exceeded, non-OK HTTP status, non-JSON body, or a
+ * malformed payload.
+ * @param {string} baseUrl
+ * @param {'/pool/search' | '/pool/fresh'} path
+ * @param {URLSearchParams} query
+ * @param {typeof fetch} fetchImpl
+ * @returns {Promise<object[]>}
+ */
+async function jobPondRequest(baseUrl, path, query, fetchImpl) {
+  if (typeof baseUrl !== 'string' || !/^https?:\/\//.test(baseUrl)) {
+    throw new Error(`jobPondRequest: baseUrl must be an http(s) URL`);
+  }
 
   let res;
   try {
-    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/api/jobs/search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    res = await fetchImpl(
+      `${baseUrl.replace(/\/+$/, '')}${path}?${query.toString()}`,
+      { signal: AbortSignal.timeout(JOBPOND_FETCH_TIMEOUT_MS) }
+    );
   } catch (err) {
-    throw new Error(`JobPond request failed: ${err && err.message ? err.message : err}`);
+    const msg = err && err.message ? err.message : String(err);
+    if (/aborted|timeout|timed out/i.test(msg)) {
+      throw new Error(
+        `JobPond request timed out — the job service took too long to answer (retryable)`
+      );
+    }
+    throw new Error(`JobPond request failed: ${msg}`);
   }
 
   if (!res.ok) {
@@ -50,7 +171,53 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
     throw new Error('JobPond response is malformed: expected { jobs: [...] }');
   }
 
-  return payload.jobs.map(validateJob);
+  return payload.jobs;
+}
+
+/**
+ * POST /pool/mark — notify the JobPond VPS that a job was processed.
+ * Dec 2026 contract: body is `{ url, status }` with status one of
+ * 'applied' | 'skipped' | 'expired'. Sends
+ * `Authorization: Bearer <JOBLY_POOL_MARK_TOKEN>` when the write token
+ * is configured; the VPS rejects unauthenticated pool-mark writes.
+ *
+ * @param {string} baseUrl JobPond base URL
+ * @param {{url: string, status?: 'applied'|'skipped'|'expired'}} payload mark payload (url identifies the job)
+ * @param {typeof fetch} [fetchImpl] injectable fetch (defaults to globalThis.fetch)
+ * @param {string} [token] write token (defaults to process.env.JOBLY_POOL_MARK_TOKEN)
+ * @returns {Promise<{ok: boolean, status: number}>}
+ */
+export async function markPool(baseUrl, payload, fetchImpl = globalThis.fetch, token = process.env.JOBLY_POOL_MARK_TOKEN) {
+  if (typeof baseUrl !== 'string' || !/^https?:\/\//.test(baseUrl)) {
+    throw new Error('markPool: baseUrl must be an http(s) URL');
+  }
+  if (!payload || typeof payload.url !== 'string' || payload.url.length === 0) {
+    throw new Error('markPool: payload.url is required');
+  }
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const body = JSON.stringify({
+    url: payload.url,
+    status: typeof payload.status === 'string' && payload.status.length > 0 ? payload.status : 'applied',
+  });
+
+  let res;
+  try {
+    res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/pool/mark`, {
+      method: 'POST',
+      headers,
+      body,
+    });
+  } catch (err) {
+    throw new Error(`JobPond pool/mark request failed: ${err && err.message ? err.message : err}`);
+  }
+
+  if (!res.ok) {
+    throw new Error(`JobPond pool/mark responded with HTTP ${res.status}`);
+  }
+  return { ok: true, status: res.status };
 }
 
 /**
@@ -64,6 +231,44 @@ export function assertHttpUrl(url) {
   if (typeof url !== 'string' || url.length === 0 || !/^https?:\/\//i.test(url)) {
     throw new Error(`job url must be an http(s) URL, got: ${String(url).slice(0, 80)}`);
   }
+}
+
+/**
+ * Map a raw VPS pool entry to the jobly job shape (pre-validation).
+ * @param {object} job raw /pool/fresh or /pool/search entry
+ */
+function normalizeJob(job) {
+  if (!job || typeof job !== 'object') return job;
+  // Server fit_score is a ranking hint only (0–1, null when unscored); local
+  // fit-scoring is the real rank. Pass it through untouched.
+  const fit_score = typeof job.fit_score === 'number' ? job.fit_score : null;
+  const rawTitle = typeof job.title === 'string' ? job.title : '';
+  const title = rawTitle;
+  // VPS titles look like "Company: Role" and the company field holds an HTML
+  // blob, so derive a clean company name from the title prefix.
+  const colonIdx = rawTitle.indexOf(':');
+  const derivedCompany = colonIdx > 0 ? rawTitle.slice(0, colonIdx).trim() : '';
+  const company =
+    typeof job.company === 'string' && job.company.trim().length > 0 && !/[<]/.test(job.company)
+      ? job.company.trim()
+      : derivedCompany;
+  // No id on the wire: derive a stable one from the job URL.
+  const id =
+    typeof job.url === 'string' && job.url.length > 0
+      ? job.url
+      : typeof job.first_seen === 'number'
+        ? `pool:${job.first_seen}:${rawTitle}`
+        : rawTitle;
+  return {
+    id,
+    title,
+    company,
+    location: job.location,
+    url: job.url,
+    source: job.source,
+    description: job.description,
+    fit_score,
+  };
 }
 
 function validateJob(job) {
@@ -86,5 +291,6 @@ function validateJob(job) {
     // location/description so search keeps working when the feed drops it.
     source: typeof job.source === 'string' && job.source.length > 0 ? job.source : 'unknown',
     description: typeof job.description === 'string' ? job.description : '',
+    fit_score: typeof job.fit_score === 'number' ? job.fit_score : null,
   };
 }

@@ -1,4 +1,4 @@
-import { LLM_BASE_URL, LLM_MODEL, getApiKey } from './config';
+import { resolveLlmGatewayUrl, LLM_MODEL, getApiKey, isDirectDevMode } from './config';
 import { setDefaultAutoSelectFamily } from 'node:net';
 
 /**
@@ -51,28 +51,50 @@ export function parseSseChunk(buffer: string): { deltas: string[]; rest: string 
  * Stream a chat completion from the hard-coded endpoint.
  * Calls onDelta for each token delta; resolves with the full text.
  */
+/**
+ * v0.3.1 gateway model: the client talks to the user's VPS gateway (engraved
+ * default, OpenAI-compatible shape — base URL already includes /v1). The
+ * gateway injects Authorization server-side; the app sends NO credentials
+ * unless direct-dev mode (overridden gateway URL + explicit key) is active.
+ */
 export async function streamChat(
   messages: ChatMessage[],
   onDelta: (delta: string) => void,
   fetchImpl: typeof fetch = fetch
 ): Promise<string> {
-  const apiKey = getApiKey();
-  const res = await fetchImpl(`${LLM_BASE_URL}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model: LLM_MODEL,
-      messages,
-      stream: true
-    })
-  });
+  const gateway = resolveLlmGatewayUrl();
+  const directDev = isDirectDevMode();
+  const apiKey = directDev ? getApiKey() : undefined;
+  let res: Response;
+  try {
+    res = await fetchImpl(`${gateway}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {})
+      },
+      body: JSON.stringify({
+        model: LLM_MODEL,
+        messages,
+        stream: true
+      })
+    });
+  } catch (err) {
+    // Node fetch surfaces DNS/socket failures as bare "TypeError: fetch failed"
+    // with the real cause hidden inside error.cause. Re-brand it so chat.ts's
+    // graceful-gateway narration can match and the user never sees a raw
+    // "fetch failed" dump (fix 6).
+    const cause = (err as { cause?: unknown })?.cause;
+    const detail = cause instanceof Error ? ` (${cause.message})` : '';
+    throw new Error(`AI gateway unreachable — network request failed${detail}`);
+  }
 
   if (!res.ok) {
+    if (res.status === 429) {
+      throw new Error('AI gateway busy (429) — rate limited, retry shortly');
+    }
     const body = await res.text().catch(() => '');
-    throw new Error(`LLM request failed (${res.status}): ${body}`);
+    throw new Error(`LLM gateway request failed (${res.status}): ${body}`);
   }
   if (!res.body) {
     throw new Error('LLM response has no body');

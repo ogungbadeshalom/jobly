@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Mockup 3 — Jobs modal: backdrop, hit targets, count-on-button</title><style>
+:root{--bg:#101113;--surface:#16181b;--accent:#6e79f4;--text:#e6e8ee;--muted:#8b90a0;--border:#262930}
+html[data-theme=light]{--bg:#f7f8fa;--surface:#fff;--text:#1a1c22;--muted:#5c6270;--border:#e3e5ea}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+/* dim + blur backdrop */
+.backdrop{position:fixed;inset:0;background:rgba(6,7,9,.55);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:32px}
+html[data-theme=light] .backdrop{background:rgba(40,44,55,.35)}
+.modal{width:620px;max-height:80vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden}
+.toggle{position:fixed;top:16px;right:16px;z-index:3;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+.mhead{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border)}
+.mhead h2{margin:0;font-size:16px}
+.mhead .hint{font-size:12px;color:var(--muted)}
+.selectall{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);cursor:pointer}
+.list{overflow:auto;padding:8px 12px}
+.job{display:flex;gap:12px;padding:13px 12px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.job:hover{background:var(--bg)}
+.job.sel{background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-color:color-mix(in srgb,var(--accent) 40%,var(--border))}
+.cb{width:18px;height:18px;border:1.5px solid var(--muted);border-radius:5px;flex:none;margin-top:2px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px}
+.job.sel .cb{background:var(--accent);border-color:var(--accent)}
+.job .t{font-weight:600}
+.job .m{font-size:12.5px;color:var(--muted);margin:2px 0 5px}
+.why{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:11.5px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:2px 8px;color:var(--muted)}
+.match{margin-left:auto;flex:none;font-size:12px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:999px;padding:4px 10px;align-self:flex-start}
+.mfoot{display:flex;justify-content:space-between;align-items:center;padding:13px 20px;border-top:1px solid var(--border)}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
+.btn[disabled]{opacity:.4;cursor:default}
+</style></head><body>
+<button class="toggle" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='light'?'':'light'">◐ Theme</button>
+<div class="backdrop">
+  <div class="modal">
+    <div class="mhead">
+      <h2>Jobs found for you <span class="hint">· best match first</span></h2>
+      <label class="selectall"><span class="cb" style="width:15px;height:15px"></span>Select all</label>
+    </div>
+    <div class="list" onclick="event.target.closest('.job').classList.toggle('sel')">
+      <div class="job sel"><span class="cb">✓</span><div><div class="t">Backend Software Engineer, TypeScript / Node.js</div><div class="m">Jobot · New York, NY · linkedin</div><div class="why"><span class="chip">typescript</span><span class="chip">node.js</span><span class="chip">rest</span></div></div><span class="match">17% match</span></div>
+      <div class="job"><span class="cb"></span><div><div class="t">Senior Software Engineer, Typescript</div><div class="m">Oscar · California, US · linkedin</div><div class="why"><span class="chip">typescript</span><span class="chip">engineer</span></div></div><span class="match">15% match</span></div>
+      <div class="job"><span class="cb"></span><div><div class="t">Senior Full Stack Software Engineer</div><div class="m">BEL USA LLC · Miami, FL · linkedin</div><div class="why"><span class="chip">react</span><span class="chip">node.js</span></div></div><span class="match">14% match</span></div>
+    </div>
+    <div class="mfoot"><span class="hint">Esc to close · click rows to select</span><button class="btn">Approve 1 application</button></div>
+  </div>
+</div>
+</body></html>
