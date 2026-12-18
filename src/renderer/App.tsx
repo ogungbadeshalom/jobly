@@ -157,6 +157,9 @@ export default function App(): React.ReactElement {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
+  /** Issue #234: keywords kept from the failed search — shown on the panel's
+   * error state so "I kept your keywords" points at real, visible state. */
+  const [jobsErrorKeywords, setJobsErrorKeywords] = useState<string[]>([]);
   // v2 item 2: pipeline narration ("Searching job feeds…") shown inline in the
   // chat before the modal opens.
   const [statusLines, setStatusLines] = useState<string[]>([]);
@@ -417,11 +420,15 @@ export default function App(): React.ReactElement {
   // the panel with the latest fetched jobs even after it was closed.
   const openJobsPanel = async () => {
     try {
-      const latest = (await window.jobly.getLatestJobs()) as { jobs?: Job[]; error?: string } | null;
+      const latest = (await window.jobly.getLatestJobs()) as
+        | { jobs?: Job[]; error?: string; keywords?: string[] }
+        | null;
       setJobsError(latest?.error ?? null);
+      setJobsErrorKeywords(latest?.keywords ?? []);
       setJobs(latest?.jobs ?? []);
     } catch {
       setJobs([]);
+      setJobsErrorKeywords([]);
     }
     setJobsOpen(true);
   };
@@ -629,9 +636,12 @@ export default function App(): React.ReactElement {
       setStatusLines([]);
       if (r?.error) {
         setJobsError(r.error);
+        // Issue #234: the failure payload carries the kept keywords.
+        setJobsErrorKeywords(r.keywords ?? []);
         setJobs([]);
       } else {
         setJobsError(null);
+        setJobsErrorKeywords([]);
         setJobs(r?.jobs ?? []);
         // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
         // default) — no approve step.
@@ -1315,12 +1325,14 @@ export default function App(): React.ReactElement {
         jobs={jobs}
         busy={jobsBusy}
         searchError={jobsError}
+        searchKeywords={jobsErrorKeywords}
         queue={applyQueue}
         onClose={() => setJobsOpen(false)}
         onToggleExcluded={toggleExcluded}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);
+          setJobsErrorKeywords([]);
           await window.jobly.retryJobSearch();
         }}
       />
