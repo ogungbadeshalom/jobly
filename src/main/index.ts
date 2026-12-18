@@ -452,19 +452,13 @@ async function initStore(): Promise<void> {
       // reaches a stop state (awaiting-review / failed / submitted) — a batch
       // of approvals no longer stalls after the first job.
       agent!.processNextQueued();
-      // Explicit-count plan scope ends when the plan drains: once no planned
-      // row is queued, filling or awaiting review, later state changes must
-      // not auto-start unplanned rows (a bare processNextQueued would).
-      if (plannedJobIds) {
-        const stillActive = applyStore!
-          .list()
-          .some(
-            (r) =>
-              plannedJobIds!.has(r.job_id) &&
-              (r.state === 'queued' || r.state === 'filling' || r.state === 'awaiting-review')
-          );
-        if (!stillActive) plannedJobIds = null;
-      }
+      // Issue #239: the explicit-count plan scope (plannedJobIds) is NOT
+      // cleared here. This handler runs while the agent's single-flight guard
+      // is held, and singleFlight schedules a deferred processNextQueued
+      // after the guard releases — a scope cleared here let that deferred
+      // advance see null and start unplanned rows (the 3-job plan kept
+      // processing the whole queue). The agent calls onScopeDrained instead
+      // once no planned row is queued/filling/awaiting-review.
     },
     onStatus: (text) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -521,8 +515,15 @@ async function initStore(): Promise<void> {
       }
     },
     // Explicit-count plans scope the run to the planned rows (auto-advance
-    // included); null = whole queue.
-    queueScope: () => plannedJobIds
+    // included); null = whole queue. Issue #239: the scope is released by the
+    // agent's onScopeDrained (plan drained), NOT mid-guard in onStateChange —
+    // and a drained plan becomes an EMPTY set (nothing auto-starts) rather
+    // than null (which reads as "whole queue"). startApplyRun re-opens the
+    // scope for a fresh explicit run.
+    queueScope: () => plannedJobIds,
+    onScopeDrained: () => {
+      plannedJobIds = new Set();
+    }
   });
   // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
   // no env vars at all the fresh-install default is the production VPS via
@@ -842,8 +843,12 @@ function registerIpc(): void {
       const action = req?.action === 'cancel' ? 'cancel' : 'proceed';
       const existing = req?.planId ? plans.get(req.planId) : undefined;
       // A cancelled count-scoped plan releases its run scope — a later
-      // "Start applying" must work the whole queue again.
-      if (action === 'cancel') plannedJobIds = null;
+      // "Start applying" must work the whole queue again. Issue #239: release
+      // to the EMPTY-set drained marker, not null — null reads as "whole
+      // queue" to the auto-advance, so a cancel mid-run let it continue into
+      // unplanned rows once the planned ones drained. startApplyRun re-opens
+      // an empty scope for a fresh explicit run.
+      if (action === 'cancel') plannedJobIds = new Set();
       if (!existing) {
         if (action === 'cancel') {
           return {
@@ -976,6 +981,12 @@ function registerIpc(): void {
     // Issue #155: carry the approval payload's fitScore (from the
     // deterministic ranker) so the queue processes best-fit first.
     enqueueApprovalsIntoQueue();
+    // Issue #239: an EMPTY scope is a drained plan's "nothing may auto-start
+    // until a new run re-opens it" marker. An explicit startApplyRun call
+    // (Proceed / Start applying / a new plan) IS that new run — re-open the
+    // scope so the run works the whole queue again. A non-empty scope means
+    // the plan is still live: keep filtering.
+    if (plannedJobIds && plannedJobIds.size === 0) plannedJobIds = null;
     const allQueued = applyStore!.queued();
     // Explicit-count plan scope: the run works only the planned rows (in the
     // same fit-ranked order); queued rows outside the plan stay queued.

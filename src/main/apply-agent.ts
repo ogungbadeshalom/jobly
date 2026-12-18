@@ -781,9 +781,20 @@ export interface AgentDeps {
    * Explicit-count plans ("apply to the 3 best-fit jobs"): when non-null,
    * queue pickup (processNextQueued) only processes these job ids — the run
    * is scoped to the planned rows. Null/absent = whole queue (default).
-   * A function so a new plan re-scopes the ongoing run.
+   * An EMPTY set = a drained plan: nothing may auto-start until a new run
+   * re-opens the scope. A function so a new plan re-scopes the ongoing run.
    */
   queueScope?: () => Set<string> | null;
+  /**
+   * Issue #239: called when a scoped lookup finds no planned row in an
+   * active state — the explicit-count plan has drained. The shell must mark
+   * the scope drained HERE (e.g. swap it for an empty set), not clear it in
+   * onStateChange: singleFlight schedules a deferred processNextQueued after
+   * the guard releases, and a scope cleared to null mid-guard let that
+   * deferred advance see "whole queue" and pick up unplanned rows — the
+   * 3-job plan kept processing the entire queue.
+   */
+  onScopeDrained?: () => void;
 }
 
 /** Default Chrome user-data dir to snapshot (per-user profile). */
@@ -2015,9 +2026,29 @@ export class ApplyAgent {
   processNextQueued(): void {
     if (this.isBusy()) return;
     // Explicit-count plan scope: skip rows outside the planned set (they stay
-    // queued; a later unscoped run picks them up).
+    // queued; a later unscoped run picks them up). No planned row left in an
+    // active state (queued/filling/awaiting-review) = the plan drained: tell
+    // the shell to release the scope INSTEAD of falling through to the whole
+    // queue (issue #239 — a drain-clear in the shell's onStateChange ran
+    // mid-guard, so the deferred auto-advance that fired after the guard
+    // released saw a null scope and started unplanned rows).
     const scope = this.deps.queueScope?.() ?? null;
+    if (scope) {
+      const stillActive = this.deps.applyStore
+        .list()
+        .some(
+          (r) =>
+            scope.has(r.job_id) &&
+            (r.state === 'queued' || r.state === 'filling' || r.state === 'awaiting-review')
+        );
+      if (!stillActive) {
+        this.deps.onScopeDrained?.();
+        return;
+      }
+    }
     const next = this.deps.applyStore.queued().find((r) => !scope || scope.has(r.job_id));
     if (next) void this.processJob(next.job_id).catch(() => {});
+    // (Empty-set scope: the find above returns nothing — the drained plan
+    // blocks auto-pickup until the shell re-opens the scope.)
   }
 }
