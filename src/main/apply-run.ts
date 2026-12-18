@@ -73,9 +73,17 @@ const STAGE_FOR_STATE: Record<string, RunStage> = {
 export function deriveRunView(
   rows: ApplicationRow[],
   /** Issue #187: jobId → the review payload's unanswered-required labels. */
-  unansweredByJob?: Map<string, string[]>
+  unansweredByJob?: Map<string, string[]>,
+  /**
+   * Explicit-count plan scope (#239 follow-up): when present and non-empty,
+   * the run view derives from the planned rows only — the modal's "N of M"
+   * and summary count the plan, not the whole queue.
+   */
+  planScope?: Set<string> | null
 ): RunView {
-  const items = rows
+  const scoped =
+    planScope && planScope.size > 0 ? rows.filter((r) => planScope.has(r.job_id)) : rows;
+  const items = scoped
     .filter((r) => !r.excluded && r.state !== 'cancelled')
     .map((r) => ({
       jobId: r.job_id,
@@ -84,7 +92,7 @@ export function deriveRunView(
       state: r.state as QueueState,
       error: r.error
     }));
-  const applicable = rows.filter((r) => !r.excluded);
+  const applicable = scoped.filter((r) => !r.excluded);
   const anyActive = applicable.some((r) => ACTIVE_STATES.includes(r.state as QueueState));
   const anyTerminal = applicable.some((r) => TERMINAL_STATES.includes(r.state as QueueState));
   const anyPending = applicable.some((r) => r.state === 'queued');
