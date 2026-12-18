@@ -111,7 +111,9 @@ export function JobsModal({ open, jobs, busy, searchError, queue, onClose, onTog
                   <span className="job-queue-status">
                     {!!row.excluded ? (
                       <>
-                        <span className="apply-state state-excluded">Excluded</span>
+                        {/* Issue #242: chip wording matches the chat/guide
+                            vocabulary ("Don't apply"), not "Excluded". */}
+                        <span className="apply-state state-excluded">Don&apos;t apply</span>
                         <button
                           className="apply-reinclude"
                           onClick={() => onToggleExcluded(job.id, false)}

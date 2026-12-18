@@ -150,7 +150,9 @@ describe('ApplyPanel exclude UI', () => {
     expect(onToggleExcluded).toHaveBeenCalledWith('j1', true);
   });
 
-  it('excluded rows render with an "Excluded" state label and a Re-include control calling onToggleExcluded(jobId, false)', () => {
+  // Issue #242: unified wording — chip reads "Don't apply" (the state
+  // vocabulary the chat and user guide use), not "Excluded".
+  it('excluded rows render a "Don\'t apply" state label and a Re-include control calling onToggleExcluded(jobId, false)', () => {
     const onToggleExcluded = vi.fn();
     render(
       <ApplyPanel
@@ -162,7 +164,8 @@ describe('ApplyPanel exclude UI', () => {
         onToggleExcluded={onToggleExcluded}
       />
     );
-    expect(screen.getByText(/excluded/i)).toBeTruthy();
+    expect(screen.getByText("Don't apply")).toBeTruthy();
+    expect(screen.queryByText(/excluded/i)).toBeNull();
     const btn = screen.getByRole('button', { name: /re-include/i }) as HTMLButtonElement;
     fireEvent.click(btn);
     expect(onToggleExcluded).toHaveBeenCalledWith('j1', false);

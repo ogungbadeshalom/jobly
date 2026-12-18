@@ -586,7 +586,9 @@ function ApplyRow({
           )}
           {onToggleExcluded && !!row.excluded && (
             <>
-              <span className="apply-state state-excluded">Excluded</span>
+              {/* Issue #242: chip wording matches the chat/guide vocabulary
+                  ("Don't apply"), not internal jargon ("Excluded"). */}
+              <span className="apply-state state-excluded">Don&apos;t apply</span>
               <button
                 className="apply-reinclude"
                 onClick={() => onToggleExcluded(row.job_id, false)}

@@ -79,10 +79,16 @@ describe('JobsModal', () => {
     expect(onToggleExcluded).toHaveBeenCalledWith('j1', true);
   });
 
-  it('excluded rows show Excluded status with a Re-include toggle', () => {
+  // Issue #242: unified wording — the chat says 'Don't apply', so the panel
+  // state chip must too (no 'Excluded' vocabulary anywhere).
+  it('excluded rows show the "Don\'t apply" state with a Re-include toggle', () => {
     const onToggleExcluded = vi.fn();
     setup({ queue: [{ job_id: 'j1', excluded: 0 }, { job_id: 'j2', excluded: 1 }], onToggleExcluded });
-    expect(screen.getByText('Excluded')).toBeTruthy();
+    // The state chip (not the row's "Don't apply" button on j1) reads
+    // "Don't apply" — the chip is the span.apply-state element.
+    const chip = document.querySelector<HTMLSpanElement>('.job-queue-status .apply-state.state-excluded');
+    expect(chip?.textContent).toBe("Don't apply");
+    expect(screen.queryByText('Excluded')).toBeNull();
     const buttons = screen.getAllByRole('button', { name: /re-include/i });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);
