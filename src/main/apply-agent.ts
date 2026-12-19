@@ -1017,6 +1017,18 @@ export class ApplyAgent {
   private cancelRequested = new Set<string>();
 
   /**
+   * Issue #260 (BUG-2): hard run-stop latch. The shell's cancel-all arms it
+   * BEFORE cancelling rows; processNextQueued() refuses every auto-pickup
+   * while set — including the deferred advance singleFlight schedules after
+   * the guard releases. Without it, agent.cancel() fires onStateChange → the
+   * shell's chain call starts the next queued row before the sweep has
+   * excluded it: the stop re-started applying by itself and relaunched the
+   * browser. Cleared ONLY by an explicit user restart (startApplyRun /
+   * apply:retry) — a stopped queue stays stopped.
+   */
+  private runStopped = false;
+
+  /**
    * Run `task` under the single-flight guard. If another operation is in
    * flight, the caller waits for it to settle and then refuses (no page
    * interaction happens). The guard is set synchronously BEFORE the task
@@ -1073,6 +1085,19 @@ export class ApplyAgent {
   /** True while a submit/processJob is in flight (used by processNextQueued). */
   isBusy(): boolean {
     return this.inFlight !== null;
+  }
+
+  /**
+   * Issue #260: run-stop latch control. `stopRun()` arms the latch so the
+   * auto-advance can never re-launch a stopped run; `resumeRun()` clears it
+   * for an explicit user restart (startApplyRun / apply:retry) ONLY.
+   */
+  stopRun(): void {
+    this.runStopped = true;
+  }
+
+  resumeRun(): void {
+    this.runStopped = false;
   }
 
   constructor(deps: AgentDeps) {
@@ -2025,6 +2050,11 @@ export class ApplyAgent {
    */
   processNextQueued(): void {
     if (this.isBusy()) return;
+    // Issue #260: the run was stopped by the user — the auto-advance must not
+    // resurrect it (this call also fires from the deferred advance singleFlight
+    // schedules after the guard releases, which is exactly how the stopped run
+    // used to resume on its own).
+    if (this.runStopped) return;
     // Explicit-count plan scope: skip rows outside the planned set (they stay
     // queued; a later unscoped run picks them up). No planned row left in an
     // active state (queued/filling/awaiting-review) = the plan drained: tell
