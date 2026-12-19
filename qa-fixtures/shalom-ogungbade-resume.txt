@@ -1,0 +1,26 @@
+Shalom Ogungbade
+Senior Software Engineer
+Lagos, Nigeria | shalom.ogungbade@example.com | +234 801 234 5678
+
+SUMMARY
+Senior software engineer with 7 years of experience building web
+applications with TypeScript, React, Node.js and PostgreSQL. Comfortable
+across the stack: REST APIs, GraphQL, SQL databases, and cloud deploys on
+AWS. Led teams of 4 engineers, practiced agile and scrum.
+
+SKILLS
+TypeScript, JavaScript, React, Node.js, Express, PostgreSQL, SQL, GraphQL,
+REST, Docker, AWS, Git, Jest, Vitest, Playwright, CI/CD, Agile, Scrum
+
+EXPERIENCE
+Senior Software Engineer, Acme Corp (2021-2026)
+- Built backend services in Node.js and TypeScript serving 2M requests/day
+- Led migration from monolith to microservices on AWS (Docker, ECS)
+- Mentored 4 junior engineers; ran code review and CI/CD pipelines
+
+Software Engineer, Globex Ltd (2019-2021)
+- Built React dashboards with Redux and Tailwind
+- Wrote SQL migrations and optimized PostgreSQL queries
+
+EDUCATION
+B.Sc. Computer Science, University of Lagos (2019)
