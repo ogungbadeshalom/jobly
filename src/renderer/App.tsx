@@ -76,6 +76,15 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   plan?: PlanCardModel;
+  /**
+   * Issue #283 D3: live-view identity. Rows the renderer APPENDED locally
+   * (the streaming turn's user row + its assistant row) carry a unique
+   * streaming key; rows loaded from the db don't (keyed by index instead).
+   * The flush writes into the row whose streamKey === the active turn's key,
+   * never "the last assistant row" — that's what merged consecutive replies
+   * into one bubble whenever a late delta raced the next turn.
+   */
+  streamKey?: string;
 }
 
 // Chat layout redesign: small muted action row under each assistant reply
@@ -176,6 +185,15 @@ export default function App(): React.ReactElement {
   // the 20 default.
   const [applyPageSize, setApplyPageSize] = useState<number>(20);
   const applyFillingRef = useRef<Set<string>>(new Set());
+  // Issue #283 D3: key of the turn whose stream is currently live. The delta
+  // flush writes into that turn's own assistant row (matched by streamKey);
+  // null = no live turn, so late deltas from a finished stream are dropped
+  // instead of merging into the next reply's bubble.
+  const streamingTurnRef = useRef<string | null>(null);
+  // Issue #283 D3: the buffer is created per activeId (effect below); send()
+  // resets it at turn start so a new turn never inherits the previous turn's
+  // accumulated stream text.
+  const deltaBufferRef = useRef<CoalescedDeltaBuffer | null>(null);
   // Issue #102: run progress modal — replaces per-step chat narration.
   const [runDismissed, setRunDismissed] = useState(false);
   // Issue #172: minimized = hidden while the run continues; the floating
@@ -743,19 +761,32 @@ export default function App(): React.ReactElement {
     });
     // Issue #183: coalesce streaming deltas — flush at most once per
     // animation frame, and always flush on stream end.
+    // Issue #283 D3: the flush writes into the ACTIVE TURN's own row
+    // (matched by streamKey) — never "the last assistant row". A late delta
+    // from a finished turn (IPC dispatch after the sendMessage reply) is
+    // dropped: its turn key no longer matches, so it can't merge this turn's
+    // text into the next reply's bubble.
     const deltaBuffer = new CoalescedDeltaBuffer((content) => {
+      const key = streamingTurnRef.current;
+      if (key === null) return; // turn finalized — late deltas are dropped
       setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        if (last?.role === 'assistant') {
-          return [...prev.slice(0, -1), { role: 'assistant', content }];
+        // Only this turn's ASSISTANT row carries the stream text (the user
+        // row shares the turn key; it must never be rewritten).
+        if (!prev.some((m) => m.streamKey === key && m.role === 'assistant')) {
+          // The turn's assistant row isn't there yet (or was replaced) —
+          // append it so the stream has a stable target.
+          return [...prev, { role: 'assistant', content, streamKey: key }];
         }
-        return [...prev, { role: 'assistant', content }];
+        return prev.map((m) =>
+          m.streamKey === key && m.role === 'assistant' ? { ...m, content } : m
+        );
       });
     });
     const unsub = window.jobly.onDelta((convId, delta) => {
       if (convId !== activeId) return;
       deltaBuffer.push(delta);
     });
+    deltaBufferRef.current = deltaBuffer;
     const unsubStatus = window.jobly.onChatStatus((text) => {
       setStatusLines((prev) => [...prev, text]);
     });
@@ -807,6 +838,7 @@ export default function App(): React.ReactElement {
     });
     return () => {
       deltaBuffer.dispose();
+      if (deltaBufferRef.current === deltaBuffer) deltaBufferRef.current = null;
       unsub();
       unsubJobs();
       unsubQueue();
@@ -847,7 +879,16 @@ export default function App(): React.ReactElement {
     if (!text || streaming) return;
     setInput('');
     setStreaming(true);
-    setMessages((prev) => [...prev, { role: 'user', content: text }]);
+    // Issue #283 D3: each turn owns its rows via a unique streamKey — the
+    // delta flush targets THIS turn's assistant row only, and the buffer's
+    // accumulated text resets so turn 2's flushes never carry turn 1's text.
+    const turnKey = `turn-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    streamingTurnRef.current = turnKey;
+    deltaBufferRef.current?.reset();
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user' as const, content: text, streamKey: turnKey }
+    ]);
 
     try {
       let convId = activeId;
@@ -861,17 +902,19 @@ export default function App(): React.ReactElement {
         assistant: { content: string };
         plan?: PlanCardModel | null;
       };
-      // replace streamed text with the persisted final message
+      // replace streamed text with the persisted final message — keyed to
+      // this turn's assistant row; UPSERT, because the finalize can win the
+      // race against the first rAF flush (no streamed row exists yet — #283 D3)
       setMessages((prev) => {
-        const withPlan = plan ? { role: 'assistant' as const, content: assistant.content, plan } : null;
-        const last = prev[prev.length - 1];
-        if (last?.role === 'assistant') {
-          return [...prev.slice(0, -1), withPlan ?? { role: 'assistant', content: assistant.content }];
+        const withPlan = plan
+          ? { role: 'assistant' as const, content: assistant.content, plan, streamKey: turnKey }
+          : { role: 'assistant' as const, content: assistant.content, streamKey: turnKey };
+        if (prev.some((m) => m.streamKey === turnKey && m.role === 'assistant')) {
+          return prev.map((m) =>
+            m.streamKey === turnKey && m.role === 'assistant' ? withPlan : m
+          );
         }
-        return [
-          ...prev,
-          withPlan ?? { role: 'assistant' as const, content: assistant.content }
-        ];
+        return [...prev, withPlan];
       });
       await refreshConversations();
     } catch (err) {
@@ -880,6 +923,8 @@ export default function App(): React.ReactElement {
         { role: 'assistant', content: `Error: ${(err as Error).message}` }
       ]);
     } finally {
+      // Turn finalized: late deltas from this stream are dropped from here on.
+      streamingTurnRef.current = null;
       setStreaming(false);
     }
   };

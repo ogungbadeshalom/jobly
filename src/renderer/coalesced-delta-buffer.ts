@@ -53,6 +53,23 @@ export class CoalescedDeltaBuffer {
     this.flushPending();
   }
 
+  /**
+   * Issue #283 D3: start a NEW turn's stream — clear the pending and
+   * accumulated text so the next flush delivers only the new turn's deltas.
+   * Without this, turn 2's flushes carry turn 1's accumulated text too, and
+   * the live view merges consecutive replies into one bubble. Any rAF-scheduled
+   * flush of the old turn is cancelled; flushed content is strictly monotonic
+   * WITHIN a turn.
+   */
+  reset(): void {
+    this.pending = '';
+    this.accumulated = '';
+    if (this.frame !== null) {
+      this.cancel(this.frame);
+      this.frame = null;
+    }
+  }
+
   private flushPending(): void {
     if (this.pending.length === 0) return;
     this.pending = '';
