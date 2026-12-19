@@ -152,8 +152,9 @@ test('searchJobs accepts jobs with missing, null, or empty source (issue #259)',
       assert.equal(job.source, 'unknown', 'missing source must fall back to "unknown"');
     }
     // Required fields are still validated strictly — only source is relaxed.
+    // (normalizeJob derives id from url, so omit title to stay past that check.)
     const stillBroken = await startMockJobPond({
-      body: JSON.stringify({ jobs: [{ id: 'x', source: 'greenhouse' }] }),
+      body: JSON.stringify({ jobs: [{ url: 'https://ats.example/x', source: 'greenhouse' }] }),
     });
     try {
       await assert.rejects(() => searchJobs(stillBroken.url, {}), /missing string field "title"/);
