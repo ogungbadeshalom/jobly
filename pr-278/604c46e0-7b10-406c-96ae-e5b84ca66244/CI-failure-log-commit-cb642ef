@@ -1,0 +1,563 @@
+﻿test	Run tests	﻿2026-12-19T15:31:19.7616145Z ##[group]Run npm test --if-present
+test	Run tests	2026-12-19T15:31:19.7616695Z ^[[36;1mnpm test --if-present^[[0m
+test	Run tests	2026-12-19T15:31:19.7629306Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+test	Run tests	2026-12-19T15:31:19.7629790Z ##[endgroup]
+test	Run tests	2026-12-19T15:31:20.3099816Z 
+test	Run tests	2026-12-19T15:31:20.3101314Z > jobly@0.4.2 test
+test	Run tests	2026-12-19T15:31:20.3102384Z > node --test "test/*.test.js" && vitest run
+test	Run tests	2026-12-19T15:31:20.3102758Z 
+test	Run tests	2026-12-19T15:31:20.4026128Z TAP version 13
+test	Run tests	2026-12-19T15:31:20.5415989Z # Subtest: searchJobs GETs /pool/search with only search parameters (privacy)
+test	Run tests	2026-12-19T15:31:20.5425199Z ok 1 - searchJobs GETs /pool/search with only search parameters (privacy)
+test	Run tests	2026-12-19T15:31:20.5426146Z   ---
+test	Run tests	2026-12-19T15:31:20.5426614Z   duration_ms: 39.088
+test	Run tests	2026-12-19T15:31:20.5427057Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5427457Z   ...
+test	Run tests	2026-12-19T15:31:20.5500972Z # Subtest: searchJobs returns validated jobs from the mock server
+test	Run tests	2026-12-19T15:31:20.5502368Z ok 2 - searchJobs returns validated jobs from the mock server
+test	Run tests	2026-12-19T15:31:20.5503358Z   ---
+test	Run tests	2026-12-19T15:31:20.5504188Z   duration_ms: 9.7131
+test	Run tests	2026-12-19T15:31:20.5504665Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5505049Z   ...
+test	Run tests	2026-12-19T15:31:20.5584654Z # Subtest: searchJobs normalizes real VPS pool entries (no id, HTML company, "Company: Role" title)
+test	Run tests	2026-12-19T15:31:20.5587128Z ok 3 - searchJobs normalizes real VPS pool entries (no id, HTML company, "Company: Role" title)
+test	Run tests	2026-12-19T15:31:20.5589323Z   ---
+test	Run tests	2026-12-19T15:31:20.5589972Z   duration_ms: 7.4489
+test	Run tests	2026-12-19T15:31:20.5590612Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5591096Z   ...
+test	Run tests	2026-12-19T15:31:20.5634190Z # Subtest: searchJobs throws on HTTP error
+test	Run tests	2026-12-19T15:31:20.5636316Z ok 4 - searchJobs throws on HTTP error
+test	Run tests	2026-12-19T15:31:20.5636979Z   ---
+test	Run tests	2026-12-19T15:31:20.5638078Z   duration_ms: 5.8017
+test	Run tests	2026-12-19T15:31:20.5638926Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5639559Z   ...
+test	Run tests	2026-12-19T15:31:20.5789823Z # Subtest: searchJobs throws on malformed responses
+test	Run tests	2026-12-19T15:31:20.5792760Z ok 5 - searchJobs throws on malformed responses
+test	Run tests	2026-12-19T15:31:20.5794804Z   ---
+test	Run tests	2026-12-19T15:31:20.5795882Z   duration_ms: 13.9436
+test	Run tests	2026-12-19T15:31:20.5796610Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5797111Z   ...
+test	Run tests	2026-12-19T15:31:20.5844510Z # Subtest: fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy)
+test	Run tests	2026-12-19T15:31:20.5852386Z ok 6 - fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy)
+test	Run tests	2026-12-19T15:31:20.5854114Z   ---
+test	Run tests	2026-12-19T15:31:20.5854678Z   duration_ms: 4.9958
+test	Run tests	2026-12-19T15:31:20.5855205Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5855684Z   ...
+test	Run tests	2026-12-19T15:31:20.5958788Z # Subtest: fetchFreshJobs passes fit_score through (Dec 2026 contract)
+test	Run tests	2026-12-19T15:31:20.5959884Z ok 7 - fetchFreshJobs passes fit_score through (Dec 2026 contract)
+test	Run tests	2026-12-19T15:31:20.5960760Z   ---
+test	Run tests	2026-12-19T15:31:20.5961255Z   duration_ms: 10.5923
+test	Run tests	2026-12-19T15:31:20.5961765Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.5962271Z   ...
+test	Run tests	2026-12-19T15:31:20.6130783Z # Subtest: searchJobs accepts jobs with missing, null, or empty source (issue \#259)
+test	Run tests	2026-12-19T15:31:20.6133662Z ok 8 - searchJobs accepts jobs with missing, null, or empty source (issue \#259)
+test	Run tests	2026-12-19T15:31:20.6135493Z   ---
+test	Run tests	2026-12-19T15:31:20.6136818Z   duration_ms: 15.9993
+test	Run tests	2026-12-19T15:31:20.6137484Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6138096Z   ...
+test	Run tests	2026-12-19T15:31:20.6138873Z # Subtest: fit_score from the server is a hint, never a substitute for local scoring
+test	Run tests	2026-12-19T15:31:20.6139949Z ok 9 - fit_score from the server is a hint, never a substitute for local scoring
+test	Run tests	2026-12-19T15:31:20.6140487Z   ---
+test	Run tests	2026-12-19T15:31:20.6140777Z   duration_ms: 2.5722
+test	Run tests	2026-12-19T15:31:20.6141188Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6141514Z   ...
+test	Run tests	2026-12-19T15:31:20.6234047Z # Subtest: markPool sends {url, status} per the Dec 2026 contract
+test	Run tests	2026-12-19T15:31:20.6239481Z ok 10 - markPool sends {url, status} per the Dec 2026 contract
+test	Run tests	2026-12-19T15:31:20.6240767Z   ---
+test	Run tests	2026-12-19T15:31:20.6241309Z   duration_ms: 8.557
+test	Run tests	2026-12-19T15:31:20.6245970Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6257308Z   ...
+test	Run tests	2026-12-19T15:31:20.6283830Z # Subtest: searchJobs rejects an invalid baseUrl
+test	Run tests	2026-12-19T15:31:20.6286989Z ok 11 - searchJobs rejects an invalid baseUrl
+test	Run tests	2026-12-19T15:31:20.6287594Z   ---
+test	Run tests	2026-12-19T15:31:20.6288078Z   duration_ms: 0.3481
+test	Run tests	2026-12-19T15:31:20.6288514Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6289078Z   ...
+test	Run tests	2026-12-19T15:31:20.6290200Z # Subtest: resumeKeywords extracts tokens from title, skills and summary
+test	Run tests	2026-12-19T15:31:20.6291073Z ok 12 - resumeKeywords extracts tokens from title, skills and summary
+test	Run tests	2026-12-19T15:31:20.6291525Z   ---
+test	Run tests	2026-12-19T15:31:20.6291821Z   duration_ms: 0.2575
+test	Run tests	2026-12-19T15:31:20.6292192Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6292477Z   ...
+test	Run tests	2026-12-19T15:31:20.6292885Z # Subtest: scoreJob ranks a matching job far above an unrelated one
+test	Run tests	2026-12-19T15:31:20.6293465Z ok 13 - scoreJob ranks a matching job far above an unrelated one
+test	Run tests	2026-12-19T15:31:20.6296248Z   ---
+test	Run tests	2026-12-19T15:31:20.6296657Z   duration_ms: 0.4683
+test	Run tests	2026-12-19T15:31:20.6297105Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6297391Z   ...
+test	Run tests	2026-12-19T15:31:20.6297762Z # Subtest: scoreJob gives a title-match bonus
+test	Run tests	2026-12-19T15:31:20.6298280Z ok 14 - scoreJob gives a title-match bonus
+test	Run tests	2026-12-19T15:31:20.6298784Z   ---
+test	Run tests	2026-12-19T15:31:20.6299062Z   duration_ms: 0.2351
+test	Run tests	2026-12-19T15:31:20.6299471Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6299883Z   ...
+test	Run tests	2026-12-19T15:31:20.6300286Z # Subtest: rankJobs sorts descending and attaches fit
+test	Run tests	2026-12-19T15:31:20.6301264Z ok 15 - rankJobs sorts descending and attaches fit
+test	Run tests	2026-12-19T15:31:20.6301770Z   ---
+test	Run tests	2026-12-19T15:31:20.6302038Z   duration_ms: 0.246
+test	Run tests	2026-12-19T15:31:20.6302513Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6302811Z   ...
+test	Run tests	2026-12-19T15:31:20.6303196Z # Subtest: rankJobs rejects a non-array
+test	Run tests	2026-12-19T15:31:20.6303747Z ok 16 - rankJobs rejects a non-array
+test	Run tests	2026-12-19T15:31:20.6304167Z   ---
+test	Run tests	2026-12-19T15:31:20.6304548Z   duration_ms: 0.1904
+test	Run tests	2026-12-19T15:31:20.6305497Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6305984Z   ...
+test	Run tests	2026-12-19T15:31:20.6356613Z # Subtest: registerJobPondHandlers exposes jobpond:search and scores against injected resume
+test	Run tests	2026-12-19T15:31:20.6361940Z ok 17 - registerJobPondHandlers exposes jobpond:search and scores against injected resume
+test	Run tests	2026-12-19T15:31:20.6362760Z   ---
+test	Run tests	2026-12-19T15:31:20.6363118Z   duration_ms: 13.9113
+test	Run tests	2026-12-19T15:31:20.6363440Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6363729Z   ...
+test	Run tests	2026-12-19T15:31:20.6387723Z # Subtest: jobpond:search returns unscored jobs when no resume is parsed yet
+test	Run tests	2026-12-19T15:31:20.6389005Z ok 18 - jobpond:search returns unscored jobs when no resume is parsed yet
+test	Run tests	2026-12-19T15:31:20.6391106Z   ---
+test	Run tests	2026-12-19T15:31:20.6391702Z   duration_ms: 3.8524
+test	Run tests	2026-12-19T15:31:20.6392142Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6392510Z   ...
+test	Run tests	2026-12-19T15:31:20.6393180Z # Subtest: registerJobPondHandlers validates its arguments
+test	Run tests	2026-12-19T15:31:20.6394072Z ok 19 - registerJobPondHandlers validates its arguments
+test	Run tests	2026-12-19T15:31:20.6395109Z   ---
+test	Run tests	2026-12-19T15:31:20.6395546Z   duration_ms: 0.357
+test	Run tests	2026-12-19T15:31:20.6396549Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6397004Z   ...
+test	Run tests	2026-12-19T15:31:20.6537275Z # Subtest: sidebar chat list has themed webkit scrollbar rules
+test	Run tests	2026-12-19T15:31:20.6538624Z ok 20 - sidebar chat list has themed webkit scrollbar rules
+test	Run tests	2026-12-19T15:31:20.6539615Z   ---
+test	Run tests	2026-12-19T15:31:20.6540073Z   duration_ms: 2.2036
+test	Run tests	2026-12-19T15:31:20.6540607Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6541063Z   ...
+test	Run tests	2026-12-19T15:31:20.6541718Z # Subtest: scrollbar thumbs are rounded and use themed tokens
+test	Run tests	2026-12-19T15:31:20.6542589Z ok 21 - scrollbar thumbs are rounded and use themed tokens
+test	Run tests	2026-12-19T15:31:20.6543212Z   ---
+test	Run tests	2026-12-19T15:31:20.6543614Z   duration_ms: 0.2657
+test	Run tests	2026-12-19T15:31:20.6544158Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6544587Z   ...
+test	Run tests	2026-12-19T15:31:20.6545204Z # Subtest: scrollbar is thin (overlay feel), not chunky
+test	Run tests	2026-12-19T15:31:20.6546016Z ok 22 - scrollbar is thin (overlay feel), not chunky
+test	Run tests	2026-12-19T15:31:20.6547990Z   ---
+test	Run tests	2026-12-19T15:31:20.6548468Z   duration_ms: 0.279
+test	Run tests	2026-12-19T15:31:20.6548845Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6549228Z   ...
+test	Run tests	2026-12-19T15:31:20.6549844Z # Subtest: main chat transcript area matches sidebar scrollbar styling
+test	Run tests	2026-12-19T15:31:20.6550619Z ok 23 - main chat transcript area matches sidebar scrollbar styling
+test	Run tests	2026-12-19T15:31:20.6551250Z   ---
+test	Run tests	2026-12-19T15:31:20.6551673Z   duration_ms: 0.5448
+test	Run tests	2026-12-19T15:31:20.6552029Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6552372Z   ...
+test	Run tests	2026-12-19T15:31:20.6552956Z # Subtest: light theme gets a visible thumb color (not only dark-tuned literal)
+test	Run tests	2026-12-19T15:31:20.6554180Z ok 24 - light theme gets a visible thumb color (not only dark-tuned literal)
+test	Run tests	2026-12-19T15:31:20.6554895Z   ---
+test	Run tests	2026-12-19T15:31:20.6555244Z   duration_ms: 0.4333
+test	Run tests	2026-12-19T15:31:20.6555665Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6556057Z   ...
+test	Run tests	2026-12-19T15:31:20.6556814Z # Subtest: Analytics tab sits in the sidebar tab strip, not the bottom stack
+test	Run tests	2026-12-19T15:31:20.6557794Z ok 25 - Analytics tab sits in the sidebar tab strip, not the bottom stack
+test	Run tests	2026-12-19T15:31:20.6558555Z   ---
+test	Run tests	2026-12-19T15:31:20.6558945Z   duration_ms: 1.0834
+test	Run tests	2026-12-19T15:31:20.6559372Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6559817Z   ...
+test	Run tests	2026-12-19T15:31:20.6560661Z # Subtest: header row: logo+search left, New chat+collapse right, tab strip below the row
+test	Run tests	2026-12-19T15:31:20.6561977Z ok 26 - header row: logo+search left, New chat+collapse right, tab strip below the row
+test	Run tests	2026-12-19T15:31:20.6562727Z   ---
+test	Run tests	2026-12-19T15:31:20.6563129Z   duration_ms: 0.9379
+test	Run tests	2026-12-19T15:31:20.6563612Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6564012Z   ...
+test	Run tests	2026-12-19T15:31:20.6564786Z # Subtest: header row order: New chat first, then collapse toggle (live-review swap)
+test	Run tests	2026-12-19T15:31:20.6565900Z ok 27 - header row order: New chat first, then collapse toggle (live-review swap)
+test	Run tests	2026-12-19T15:31:20.6566533Z   ---
+test	Run tests	2026-12-19T15:31:20.6568180Z   duration_ms: 0.8592
+test	Run tests	2026-12-19T15:31:20.6568651Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6569072Z   ...
+test	Run tests	2026-12-19T15:31:20.6569848Z # Subtest: Analytics dashboard has a Chat history section listing conversations
+test	Run tests	2026-12-19T15:31:20.6570869Z ok 28 - Analytics dashboard has a Chat history section listing conversations
+test	Run tests	2026-12-19T15:31:20.6571592Z   ---
+test	Run tests	2026-12-19T15:31:20.6572000Z   duration_ms: 1.2827
+test	Run tests	2026-12-19T15:31:20.6572471Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6572878Z   ...
+test	Run tests	2026-12-19T15:31:20.6573582Z # Subtest: hover kebab on chat rows shares the right-click context menu actions
+test	Run tests	2026-12-19T15:31:20.6574747Z ok 29 - hover kebab on chat rows shares the right-click context menu actions
+test	Run tests	2026-12-19T15:31:20.6575247Z   ---
+test	Run tests	2026-12-19T15:31:20.6575537Z   duration_ms: 1.3749
+test	Run tests	2026-12-19T15:31:20.6575831Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6576138Z   ...
+test	Run tests	2026-12-19T15:31:20.6576614Z # Subtest: Analytics tab is a first-class nav item (sized, visible label, focus outline)
+test	Run tests	2026-12-19T15:31:20.6577282Z ok 30 - Analytics tab is a first-class nav item (sized, visible label, focus outline)
+test	Run tests	2026-12-19T15:31:20.6577750Z   ---
+test	Run tests	2026-12-19T15:31:20.6578020Z   duration_ms: 1.9319
+test	Run tests	2026-12-19T15:31:20.6578297Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6578636Z   ...
+test	Run tests	2026-12-19T15:31:20.6579119Z # Subtest: empty state: logo above text, no "Jobly" in the headline, typewriter cycles phrases
+test	Run tests	2026-12-19T15:31:20.6579831Z ok 31 - empty state: logo above text, no "Jobly" in the headline, typewriter cycles phrases
+test	Run tests	2026-12-19T15:31:20.6580294Z   ---
+test	Run tests	2026-12-19T15:31:20.6580544Z   duration_ms: 0.7951
+test	Run tests	2026-12-19T15:31:20.6580910Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6581190Z   ...
+test	Run tests	2026-12-19T15:31:20.6581601Z # Subtest: composer Send is an icon button inside the input container
+test	Run tests	2026-12-19T15:31:20.6582145Z ok 32 - composer Send is an icon button inside the input container
+test	Run tests	2026-12-19T15:31:20.6582531Z   ---
+test	Run tests	2026-12-19T15:31:20.6582869Z   duration_ms: 0.8016
+test	Run tests	2026-12-19T15:31:20.6583205Z   type: 'test'
+test	Run tests	2026-12-19T15:31:20.6583487Z   ...
+test	Run tests	2026-12-19T15:31:20.6584021Z 1..32
+test	Run tests	2026-12-19T15:31:20.6584268Z # tests 32
+test	Run tests	2026-12-19T15:31:20.6584562Z # suites 0
+test	Run tests	2026-12-19T15:31:20.6584850Z # pass 32
+test	Run tests	2026-12-19T15:31:20.6585253Z # fail 0
+test	Run tests	2026-12-19T15:31:20.6585532Z # cancelled 0
+test	Run tests	2026-12-19T15:31:20.6585801Z # skipped 0
+test	Run tests	2026-12-19T15:31:20.6586092Z # todo 0
+test	Run tests	2026-12-19T15:31:20.6586372Z # duration_ms 275.7248
+test	Run tests	2026-12-19T15:31:21.2102559Z 
+test	Run tests	2026-12-19T15:31:21.2105170Z ^[[1m^[[7m^[[36m RUN ^[[39m^[[27m^[[22m ^[[36mv2.1.9 ^[[39m^[[90mD:/a/jobly/jobly^[[39m
+test	Run tests	2026-12-19T15:31:21.7849850Z ^[[2m3:31:21 PM^[[22m ^[[33m^[[1m[vite]^[[22m^[[39m ^[[33mwarning: ^[[33mDuplicate member "ensureFitScoreColumn" in class body^[[33m
+test	Run tests	2026-12-19T15:31:21.7850443Z 
+test	Run tests	2026-12-19T15:31:21.7851014Z 261|     * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+test	Run tests	2026-12-19T15:31:21.7851501Z 262|     */
+test	Run tests	2026-12-19T15:31:21.7851862Z 263|    private ensureFitScoreColumn(): void {
+test	Run tests	2026-12-19T15:31:21.7852273Z    |            ^
+test	Run tests	2026-12-19T15:31:21.7852896Z 264|      const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+test	Run tests	2026-12-19T15:31:21.7853555Z 265|      if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+test	Run tests	2026-12-19T15:31:21.7854022Z ^[[39m
+test	Run tests	2026-12-19T15:31:21.7854377Z   Plugin: ^[[35mvite:esbuild^[[39m
+test	Run tests	2026-12-19T15:31:21.7854884Z   File: ^[[36mD:/a/jobly/jobly/src/main/apply-queue.ts^[[39m
+test	Run tests	2026-12-19T15:31:22.2559077Z  ^[[32m✓^[[39m tests/v2-qa-defects.test.ts ^[[2m(^[[22m^[[2m17 tests^[[22m^[[2m)^[[22m^[[90m 212^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:22.5841699Z  ^[[32m✓^[[39m tests/wipe-all.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[33m 361^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:22.7055776Z  ^[[32m✓^[[39m tests/apply-otp.test.ts ^[[2m(^[[22m^[[2m34 tests^[[22m^[[2m)^[[22m^[[90m 29^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:23.1850073Z  ^[[32m✓^[[39m tests/updater.test.ts ^[[2m(^[[22m^[[2m30 tests^[[22m^[[2m)^[[22m^[[90m 174^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:23.3439501Z ^[[90mstderr^[[2m | tests/apply-safety.test.ts^[[2m > ^[[22m^[[2mv12 QA blockers^[[2m > ^[[22m^[[2mmarks the row failed and narrates when navigation times out (D1)
+test	Run tests	2026-12-19T15:31:23.3441700Z  ^[[32m✓^[[39m tests/apply-safety.test.ts ^[[2m(^[[22m^[[2m18 tests^[[22m^[[2m)^[[22m^[[33m 515^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:23.3501022Z ^[[22m^[[39m[apply-agent] job j1: navigation timed out after 0s (page never settled)
+test	Run tests	2026-12-19T15:31:23.3517203Z 
+test	Run tests	2026-12-19T15:31:23.3522130Z ^[[90mstderr^[[2m | tests/apply-safety.test.ts^[[2m > ^[[22m^[[2mv2 — Playwright real-Chrome migration^[[2m > ^[[22m^[[2mrefuses non-http job urls before any navigation
+test	Run tests	2026-12-19T15:31:23.3558175Z ^[[22m^[[39m[apply-agent] job j1: job url must be an http(s) URL, got: file:///etc/passwd
+test	Run tests	2026-12-19T15:31:23.3571221Z 
+test	Run tests	2026-12-19T15:31:24.0932451Z  ^[[32m✓^[[39m tests/apply-queue.test.ts ^[[2m(^[[22m^[[2m18 tests^[[22m^[[2m)^[[22m^[[33m 319^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:24.5048665Z  ^[[32m✓^[[39m tests/apply-otp-agent.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 224^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:24.5377330Z  ^[[32m✓^[[39m tests/polish-round.test.ts ^[[2m(^[[22m^[[2m22 tests^[[22m^[[2m)^[[22m^[[90m 125^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:24.8769215Z  ^[[32m✓^[[39m tests/memory.test.ts ^[[2m(^[[22m^[[2m15 tests^[[22m^[[2m)^[[22m^[[90m 44^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:25.0132588Z  ^[[32m✓^[[39m tests/learned-portability.test.ts ^[[2m(^[[22m^[[2m14 tests^[[22m^[[2m)^[[22m^[[90m 142^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:25.0323700Z  ^[[31m❯^[[39m tests/issue-260-queue-stop-sticks.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m | ^[[22m^[[31m1 failed^[[39m^[[2m)^[[22m^[[33m 1065^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:25.0328389Z    ^[[33m^[[2m✓^[[22m^[[39m issue #260 — a stopped queue must stay stopped^[[2m > ^[[22mstopping while parked at awaiting-review does NOT auto-start the next queued job ^[[33m760^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:25.0331427Z ^[[31m   ^[[31m×^[[31m issue #260 — a stopped queue must stay stopped^[[2m > ^[[22mthe real cancel-all IPC handler arms the latch before the sweep (source contract)^[[90m 9^[[2mms^[[22m^[[31m^[[39m
+test	Run tests	2026-12-19T15:31:25.0333049Z ^[[31m     → expected -1 to be greater than -1^[[39m
+test	Run tests	2026-12-19T15:31:25.5034776Z  ^[[32m✓^[[39m tests/agent-activity.test.ts ^[[2m(^[[22m^[[2m19 tests^[[22m^[[2m)^[[22m^[[90m 17^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:26.0069414Z  ^[[32m✓^[[39m tests/profile-launch.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 56^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:26.2044709Z ^[[90mstderr^[[2m | tests/v8-qa-defects.test.ts^[[2m > ^[[22m^[[2mv8 QA D2 — apply relaunches after the browser context dies^[[2m > ^[[22m^[[2mrecovers when the cached context was closed externally (Chrome killed)
+test	Run tests	2026-12-19T15:31:26.2053802Z ^[[22m^[[39m[apply-agent] browser context died — relaunching: Target page, context or browser has been closed
+test	Run tests	2026-12-19T15:31:26.2054647Z 
+test	Run tests	2026-12-19T15:31:26.2459335Z ^[[90mstderr^[[2m | tests/v8-qa-defects.test.ts^[[2m > ^[[22m^[[2mv8 QA D2 — apply relaunches after the browser context dies^[[2m > ^[[22m^[[2mrecords the launch failure on the row (shown in the run modal) instead of swallowing it
+test	Run tests	2026-12-19T15:31:26.2533123Z ^[[22m^[[39m[apply-agent] browser context died — relaunching: Target page, context or browser has been closed
+test	Run tests	2026-12-19T15:31:26.2570358Z [apply-agent] job v8j1 failed: Target page, context or browser has been closed
+test	Run tests	2026-12-19T15:31:26.2618592Z 
+test	Run tests	2026-12-19T15:31:26.5213380Z  ^[[32m✓^[[39m tests/security-boundaries.test.ts ^[[2m(^[[22m^[[2m16 tests^[[22m^[[2m)^[[22m^[[90m 120^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:26.6056267Z  ^[[32m✓^[[39m tests/tier2-cache-tier3.test.ts ^[[2m(^[[22m^[[2m19 tests^[[22m^[[2m)^[[22m^[[90m 13^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:27.1621144Z  ^[[32m✓^[[39m tests/queue-management-chat.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 215^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:28.2236310Z  ^[[32m✓^[[39m tests/streaming-scrub-cost.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[33m 1390^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:28.2238031Z    ^[[33m^[[2m✓^[[22m^[[39m IncrementalPrivacyScrubber (BUG-3)^[[2m > ^[[22mper-delta scrub cost is bounded (not O(n) over the accumulated text) ^[[33m1134^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:28.6684981Z  ^[[32m✓^[[39m tests/settings-store.test.ts ^[[2m(^[[22m^[[2m17 tests^[[22m^[[2m)^[[22m^[[90m 167^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:29.5080157Z  ^[[32m✓^[[39m tests/memory-hooks.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 94^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:29.7187168Z ^[[90mstderr^[[2m | tests/v8-qa-defects.test.ts^[[2m > ^[[22m^[[2mv8 QA D1 — pdfjs loads in the packaged main process^[[2m > ^[[22m^[[2mparses a real PDF end-to-end via the module boundary the main process uses
+test	Run tests	2026-12-19T15:31:29.7189699Z  ^[[32m✓^[[39m tests/v8-qa-defects.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[33m 3660^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:29.7191036Z ^[[22m^[[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+test	Run tests	2026-12-19T15:31:29.7194895Z 
+test	Run tests	2026-12-19T15:31:29.7196397Z    ^[[33m^[[2m✓^[[22m^[[39m v8 QA D1 — pdfjs loads in the packaged main process^[[2m > ^[[22mparses a real PDF end-to-end via the module boundary the main process uses ^[[33m3515^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:29.7199680Z ^[[90mstderr^[[2m | tests/v8-qa-defects.test.ts^[[2m > ^[[22m^[[2mv8 QA D1 — pdfjs loads in the packaged main process^[[2m > ^[[22m^[[2mthrows a descriptive error for a corrupt PDF (surfaceable to the renderer)
+test	Run tests	2026-12-19T15:31:29.7201458Z ^[[22m^[[39mWarning: Indexing all PDF objects
+test	Run tests	2026-12-19T15:31:29.7201926Z 
+test	Run tests	2026-12-19T15:31:29.7985172Z  ^[[32m✓^[[39m tests/run-report.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[90m 8^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:30.0556516Z  ^[[32m✓^[[39m tests/field-matcher.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[90m 16^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:30.2634889Z  ^[[32m✓^[[39m tests/apply-plan-scope.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 2277^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:30.2645388Z    ^[[33m^[[2m✓^[[22m^[[39m issue #239 — explicit-count plan scope must survive the plan drain^[[2m > ^[[22ma drained 3-job plan does NOT let the deferred auto-advance start unplanned rows ^[[33m2251^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:30.8419282Z  ^[[32m✓^[[39m tests/chat-privacy-guard.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 186^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:30.9099379Z  ^[[32m✓^[[39m tests/interview-scan.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 203^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:30.9776015Z  ^[[32m✓^[[39m tests/qa-blockers.test.ts ^[[2m(^[[22m^[[2m17 tests^[[22m^[[2m | ^[[22m^[[33m1 skipped^[[39m^[[2m)^[[22m^[[90m 67^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:31.2791298Z  ^[[32m✓^[[39m tests/search-uses-query-terms.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 46^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:31.5421913Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mtestConnection surfaces auth failure without throwing
+test	Run tests	2026-12-19T15:31:31.5425148Z  ^[[32m✓^[[39m tests/email-imap.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[90m 16^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:31.5428690Z ^[[22m^[[39m[email-imap] test connection failed: NO [AUTHENTICATIONFAILED] Invalid credentials
+test	Run tests	2026-12-19T15:31:31.5500737Z 
+test	Run tests	2026-12-19T15:31:31.5503458Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mtranslates imapflow NO/BAD "Command failed" errors into a user-fixable message
+test	Run tests	2026-12-19T15:31:31.5533387Z ^[[22m^[[39m[email-imap] test connection failed: [AUTHENTICATIONFAILED] Invalid credentials (failure)
+test	Run tests	2026-12-19T15:31:31.5561572Z 
+test	Run tests	2026-12-19T15:31:31.5563905Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mtranslates DNS failures into a user-fixable message
+test	Run tests	2026-12-19T15:31:31.5622182Z ^[[22m^[[39m[email-imap] test connection failed: getaddrinfo ENOTFOUND imap.gmial.com
+test	Run tests	2026-12-19T15:31:31.5630867Z 
+test	Run tests	2026-12-19T15:31:31.5645505Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mtranslates connection-refused failures into a user-fixable message
+test	Run tests	2026-12-19T15:31:31.5650725Z ^[[22m^[[39m[email-imap] test connection failed: connect ECONNREFUSED 127.0.0.1:993
+test	Run tests	2026-12-19T15:31:31.5678849Z 
+test	Run tests	2026-12-19T15:31:31.5691042Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mtranslates connection timeouts into a user-fixable message
+test	Run tests	2026-12-19T15:31:31.5699380Z ^[[22m^[[39m[email-imap] test connection failed: Failed to establish connection in required time
+test	Run tests	2026-12-19T15:31:31.5700954Z 
+test	Run tests	2026-12-19T15:31:31.5703211Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mtranslates TLS certificate failures into a user-fixable message
+test	Run tests	2026-12-19T15:31:31.5704852Z ^[[22m^[[39m[email-imap] test connection failed: unable to verify the first certificate
+test	Run tests	2026-12-19T15:31:31.5705748Z 
+test	Run tests	2026-12-19T15:31:31.5706864Z ^[[90mstderr^[[2m | tests/email-imap.test.ts^[[2m > ^[[22m^[[2mIMAP client (read-only)^[[2m > ^[[22m^[[2mkeeps the raw server detail available for the log
+test	Run tests	2026-12-19T15:31:31.5708464Z ^[[22m^[[39m[email-imap] test connection failed: [AUTHENTICATIONFAILED] Invalid credentials (failure)
+test	Run tests	2026-12-19T15:31:31.5709248Z 
+test	Run tests	2026-12-19T15:31:32.0891876Z  ^[[32m✓^[[39m tests/lens-fixes.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[90m 167^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:32.2707836Z  ^[[32m✓^[[39m tests/resume-attach-failure.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 127^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:32.5109540Z  ^[[32m✓^[[39m tests/field-mapping.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[90m 21^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:32.6640247Z  ^[[32m✓^[[39m tests/apply-run.test.ts ^[[2m(^[[22m^[[2m13 tests^[[22m^[[2m)^[[22m^[[90m 10^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:32.8164330Z  ^[[32m✓^[[39m tests/queue-management-intent.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 17^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:32.9607492Z  ^[[32m✓^[[39m tests/job-intelligence-calibration.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[90m 10^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:33.0265051Z  ^[[32m✓^[[39m tests/apply-cdp.test.ts ^[[2m(^[[22m^[[2m15 tests^[[22m^[[2m)^[[22m^[[33m 506^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:33.0266489Z    ^[[33m^[[2m✓^[[22m^[[39m B1 — apply agent attaches to a real browser over CDP^[[2m > ^[[22mwaitForCdpEndpoint returns false for a dead endpoint instead of hanging ^[[33m478^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:33.1853741Z  ^[[32m✓^[[39m tests/gateway-model.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 67^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:33.6537630Z  ^[[32m✓^[[39m tests/single-instance.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 14^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:33.7079452Z  ^[[32m✓^[[39m tests/chat-never-announces-then-stops.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 190^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:34.0331068Z  ^[[32m✓^[[39m tests/apply-plan.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 14^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:34.1770598Z  ^[[32m✓^[[39m tests/profile-registry.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 109^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:34.2795575Z  ^[[32m✓^[[39m tests/issue-240-failed-rows-restart.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 193^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:34.6236832Z  ^[[32m✓^[[39m tests/locate-cache.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 6^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:34.8915501Z  ^[[2m^[[90m↓^[[39m^[[22m tests/provenance.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m | ^[[22m^[[33m10 skipped^[[39m^[[2m)^[[22m
+test	Run tests	2026-12-19T15:31:35.1771397Z  ^[[32m✓^[[39m tests/queue-manage.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:35.6064563Z  ^[[32m✓^[[39m tests/learned-answers.test.ts ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[90m 134^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:35.6302754Z  ^[[32m✓^[[39m tests/formless-scrape.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 260^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:35.9643683Z  ^[[32m✓^[[39m tests/form-readiness.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 1542^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:35.9768605Z    ^[[33m^[[2m✓^[[22m^[[39m issue #104 — form-readiness wait (selector-based, not DCL)^[[2m > ^[[22mwaits for the form to appear after DCL and reports success ^[[33m456^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:35.9775699Z    ^[[33m^[[2m✓^[[22m^[[39m issue #104 — form-readiness wait (selector-based, not DCL)^[[2m > ^[[22mfails with the user-facing message when the form never appears ^[[33m467^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:35.9849556Z    ^[[33m^[[2m✓^[[22m^[[39m issue #104 — form-readiness wait (selector-based, not DCL)^[[2m > ^[[22mreports the field-less edge: form present but controls render later ^[[33m461^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:36.4730723Z  ^[[32m✓^[[39m tests/apply-intent-stall.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 130^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:36.7616579Z  ^[[32m✓^[[39m tests/cover-only-resume-skip.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[90m 98^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:36.8279299Z  ^[[32m✓^[[39m tests/interview-detect.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[90m 9^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:37.3281263Z  ^[[32m✓^[[39m tests/guided-plan-gate.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 192^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:37.3481091Z  ^[[32m✓^[[39m tests/phone-corruption.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 128^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:37.4477779Z  ^[[32m✓^[[39m tests/apply-hop.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[33m 421^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:37.7294693Z  ^[[32m✓^[[39m tests/intent-router.test.ts ^[[2m(^[[22m^[[2m23 tests^[[22m^[[2m)^[[22m^[[90m 25^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:38.5051717Z  ^[[32m✓^[[39m tests/form-frame-fill.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:38.6558872Z  ^[[32m✓^[[39m tests/tier0-recipe-fill.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[90m 90^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:38.9095314Z  ^[[32m✓^[[39m tests/apply-run-outcomes.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 22^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:39.2348245Z  ^[[32m✓^[[39m tests/db.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 163^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:39.2526171Z  ^[[32m✓^[[39m tests/b2-b6-f1.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:39.5270146Z  ^[[32m✓^[[39m tests/updater-audit.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:39.6817195Z  ^[[32m✓^[[39m tests/email-watch.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 122^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:39.8514602Z  ^[[32m✓^[[39m tests/apply-blockers.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 29^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:39.9682814Z  ^[[32m✓^[[39m tests/search-progress.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 8^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:40.1504947Z  ^[[32m✓^[[39m tests/email-credentials.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 24^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:40.4703202Z  ^[[32m✓^[[39m tests/job-intelligence-fresh-intent.test.ts ^[[2m(^[[22m^[[2m17 tests^[[22m^[[2m)^[[22m^[[90m 20^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:40.7882523Z  ^[[32m✓^[[39m tests/apply-input-scoping.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 14^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:40.8886550Z  ^[[32m✓^[[39m tests/apply-pagination.test.ts ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[90m 139^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:40.9607585Z  ^[[32m✓^[[39m tests/unanswered-required-agent.test.ts ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 2147^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:40.9610711Z    ^[[33m^[[2m✓^[[22m^[[39m issue #187 — review payload + narration carry unanswered required fields^[[2m > ^[[22mpayload.unansweredRequired lists the required miss; the mapped email is not counted ^[[33m2146^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:41.1497301Z  ^[[32m✓^[[39m tests/job-intelligence-sweep-pipeline.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 13^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:41.2459697Z  ^[[32m✓^[[39m tests/unanswered-required.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 8^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:41.4979986Z  ^[[32m✓^[[39m tests/startup-stale-failure-sweep.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 175^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:41.8786952Z  ^[[32m✓^[[39m tests/chat-activity-every-turn.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 134^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:41.9282084Z  ^[[32m✓^[[39m tests/apply-groups.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:42.3258424Z ^[[90mstderr^[[2m | tests/resume-store.test.ts^[[2m > ^[[22m^[[2mfile parsing fixtures^[[2m > ^[[22m^[[2mextracts text from a real PDF via pdfjs-dist
+test	Run tests	2026-12-19T15:31:42.3261005Z ^[[22m^[[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+test	Run tests	2026-12-19T15:31:42.3261970Z 
+test	Run tests	2026-12-19T15:31:42.3549676Z  ^[[32m✓^[[39m tests/resume-store.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 244^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:42.4706322Z  ^[[32m✓^[[39m tests/job-intelligence-chat-flow.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 122^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:42.8743052Z  ^[[32m✓^[[39m tests/plan-count.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[90m 16^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:42.9687256Z  ^[[32m✓^[[39m tests/email-store.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 178^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:42.9930522Z ^[[90mstderr^[[2m | tests/resume-ipc.test.ts^[[2m > ^[[22m^[[2mresume IPC wiring contract^[[2m > ^[[22m^[[2mparses a PDF fixture end-to-end into a storable profile
+test	Run tests	2026-12-19T15:31:42.9933703Z ^[[22m^[[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+test	Run tests	2026-12-19T15:31:42.9934879Z 
+test	Run tests	2026-12-19T15:31:43.0422742Z ^[[90mstderr^[[2m | tests/resume-ipc.test.ts^[[2m > ^[[22m^[[2mresume IPC wiring contract^[[2m > ^[[22m^[[2mgetParsedResume dep returns the profile fields jobpond scoring needs
+test	Run tests	2026-12-19T15:31:43.0425002Z  ^[[32m✓^[[39m tests/resume-ipc.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 110^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:43.0426946Z ^[[22m^[[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+test	Run tests	2026-12-19T15:31:43.0440518Z 
+test	Run tests	2026-12-19T15:31:43.4889622Z  ^[[32m✓^[[39m tests/chat.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 211^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:43.4939203Z  ^[[32m✓^[[39m tests/chat-plan.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 129^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:43.7054267Z  ^[[32m✓^[[39m tests/settings-ipc.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 150^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:43.9324187Z  ^[[32m✓^[[39m tests/locate-cache-agent.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:44.0076071Z  ^[[32m✓^[[39m tests/email-watcher-lifecycle.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 103^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:44.1069490Z  ^[[32m✓^[[39m tests/intent-router-gaps.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 22^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:44.5522069Z  ^[[32m✓^[[39m tests/empty-reply-fallback.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 224^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:44.5530120Z  ^[[32m✓^[[39m tests/approvals.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 204^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:44.6013038Z  ^[[32m✓^[[39m tests/job-intelligence-fresh-sweep.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 8^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:44.9176423Z  ^[[32m✓^[[39m tests/resume-parse.test.ts ^[[2m(^[[22m^[[2m10 tests^[[22m^[[2m)^[[22m^[[90m 23^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:45.0052316Z  ^[[32m✓^[[39m tests/jobs-error-reopen-main.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 9^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:45.3743021Z  ^[[32m✓^[[39m tests/profile-preflight.test.ts ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 14^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:45.6959167Z  ^[[32m✓^[[39m tests/profile-session.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 16^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:45.9083781Z  ^[[32m✓^[[39m tests/b1-profile-lock.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 6^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.0486720Z  ^[[32m✓^[[39m tests/sidebar-width.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.2296717Z  ^[[32m✓^[[39m tests/form-iframe.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 291^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.4114216Z  ^[[32m✓^[[39m tests/autonomy.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 128^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.4161373Z  ^[[32m✓^[[39m tests/friendly-failure.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.6783155Z  ^[[32m✓^[[39m tests/job-search.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 12^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.7650248Z  ^[[32m✓^[[39m tests/packaged-bugs.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:46.9213808Z  ^[[32m✓^[[39m tests/updater-esm-interop.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 146^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.0346514Z  ^[[32m✓^[[39m tests/email-classify.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.1348496Z  ^[[32m✓^[[39m tests/apply-job-logs.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 8^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.3496696Z  ^[[32m✓^[[39m tests/job-intelligence-seen-store.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 22^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.4075243Z  ^[[32m✓^[[39m tests/fit-tag-quality.test.ts ^[[2m(^[[22m^[[2m15 tests^[[22m^[[2m)^[[22m^[[90m 11^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.4957884Z  ^[[32m✓^[[39m tests/llm.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.6962721Z  ^[[32m✓^[[39m tests/career-context.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 6^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.7822699Z  ^[[32m✓^[[39m tests/resume-match-intent.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 18^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:47.8538541Z  ^[[32m✓^[[39m tests/visual-qa-round.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 5^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.0335508Z  ^[[32m✓^[[39m tests/window-icon.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 5^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.1314022Z  ^[[32m✓^[[39m tests/locate-model.test.ts ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 5^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.1891554Z  ^[[32m✓^[[39m tests/modal-dimensions.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 5^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.3935441Z  ^[[32m✓^[[39m tests/updater-publish-config.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 7^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.5167624Z  ^[[32m✓^[[39m tests/search-progress-pipeline.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 6^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.5290484Z  ^[[32m✓^[[39m tests/ui-round3-fixes.test.ts ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 4^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:48.7481964Z  ^[[32m✓^[[39m tests/jobpond-url.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 5^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:51.1939139Z  ^[[32m✓^[[39m tests/apply-panel-tab.test.tsx ^[[2m(^[[22m^[[2m22 tests^[[22m^[[2m)^[[22m^[[33m 789^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:52.5246947Z ^[[90mstderr^[[2m | tests/ui-round2.test.tsx^[[2m > ^[[22m^[[2manalytics button wiring^[[2m > ^[[22m^[[2mclicking Analytics opens the analytics view, not Settings
+test	Run tests	2026-12-19T15:31:52.5248110Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:31:52.5248491Z 
+test	Run tests	2026-12-19T15:31:52.5248927Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:31:52.5249575Z     at li
+test	Run tests	2026-12-19T15:31:52.5249931Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:31:52.5250265Z 
+test	Run tests	2026-12-19T15:31:52.5898471Z  ^[[32m✓^[[39m tests/settings-modal.test.tsx ^[[2m(^[[22m^[[2m17 tests^[[22m^[[2m)^[[22m^[[33m 1493^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:52.9043453Z  ^[[32m✓^[[39m tests/ui-round2.test.tsx ^[[2m(^[[22m^[[2m19 tests^[[22m^[[2m)^[[22m^[[33m 1790^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:54.4706312Z  ^[[32m✓^[[39m tests/cq-settings.test.ts ^[[2m(^[[22m^[[2m15 tests^[[22m^[[2m)^[[22m^[[33m 709^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:55.1970878Z ^[[90mstderr^[[2m | tests/run-modal-lifecycle-172.test.tsx^[[2m > ^[[22m^[[2mPart A1: minimize + floating indicator (issue #172)^[[2m > ^[[22m^[[2mminimize hides the modal but the run keeps its state; the indicator shows live progress and re-opens on click
+test	Run tests	2026-12-19T15:31:55.1973847Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:31:55.1974484Z 
+test	Run tests	2026-12-19T15:31:55.1975259Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:31:55.1976679Z     at li
+test	Run tests	2026-12-19T15:31:55.1977292Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:31:55.1977961Z 
+test	Run tests	2026-12-19T15:31:55.9937047Z  ^[[32m✓^[[39m tests/run-modal-lifecycle-172.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[33m 1132^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:55.9940012Z    ^[[33m^[[2m✓^[[22m^[[39m Part A1: minimize + floating indicator (issue #172)^[[2m > ^[[22mminimize hides the modal but the run keeps its state; the indicator shows live progress and re-opens on click ^[[33m477^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:56.0981973Z  ^[[32m✓^[[39m tests/fix6-defects.test.tsx ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[33m 969^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:56.0983923Z    ^[[33m^[[2m✓^[[22m^[[39m analytics dashboard^[[2m > ^[[22mrenders success-rate + status metric cards, 14-day activity and sessions from the queue ^[[33m401^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:56.5950308Z  ^[[32m✓^[[39m tests/form-extractor.test.ts ^[[2m(^[[22m^[[2m18 tests^[[22m^[[2m)^[[22m^[[90m 238^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:58.0560074Z  ^[[32m✓^[[39m tests/agent-activity-ui.test.tsx ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[90m 236^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:58.8361476Z  ^[[32m✓^[[39m tests/apply-job-log-dialog.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 382^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:31:59.3978131Z  ^[[32m✓^[[39m tests/sidebar-composer-round.test.tsx ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[33m 1328^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:00.4393393Z  ^[[32m✓^[[39m tests/apply-panel.test.tsx ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[90m 216^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:00.7786908Z ^[[2m3:32:00 PM^[[22m ^[[33m^[[1m[vite]^[[22m^[[39m ^[[33mwarning: ^[[33mDuplicate member "ensureFitScoreColumn" in class body^[[33m
+test	Run tests	2026-12-19T15:32:00.7788752Z 261|     * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+test	Run tests	2026-12-19T15:32:00.7789711Z 262|     */
+test	Run tests	2026-12-19T15:32:00.7790408Z 263|    private ensureFitScoreColumn(): void {
+test	Run tests	2026-12-19T15:32:00.7791100Z    |            ^
+test	Run tests	2026-12-19T15:32:00.7792003Z 264|      const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+test	Run tests	2026-12-19T15:32:00.7793571Z 265|      if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+test	Run tests	2026-12-19T15:32:00.7794476Z ^[[39m
+test	Run tests	2026-12-19T15:32:00.7795199Z   Plugin: ^[[35mvite:esbuild^[[39m
+test	Run tests	2026-12-19T15:32:00.7796107Z   File: ^[[36mD:/a/jobly/jobly/src/main/apply-queue.ts^[[39m
+test	Run tests	2026-12-19T15:32:01.2283740Z  ^[[32m✓^[[39m tests/apply-approve-inverted.test.tsx ^[[2m(^[[22m^[[2m11 tests^[[22m^[[2m)^[[22m^[[33m 389^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:02.0558999Z ^[[90mstderr^[[2m | tests/applications-tab.test.tsx^[[2m > ^[[22m^[[2mApplications tab in the sidebar tab strip^[[2m > ^[[22m^[[2mselecting Applications shows the queue in the main pane and hides the chat composer
+test	Run tests	2026-12-19T15:32:02.0742698Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:32:02.0744190Z 
+test	Run tests	2026-12-19T15:32:02.0745030Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:32:02.0746051Z     at li
+test	Run tests	2026-12-19T15:32:02.0746763Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:32:02.0747459Z 
+test	Run tests	2026-12-19T15:32:02.6781190Z  ^[[32m✓^[[39m tests/applications-tab.test.tsx ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[33m 1097^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:03.0554086Z ^[[90mstderr^[[2m | tests/apply-pagination-app.test.tsx^[[2m > ^[[22m^[[2mApplications tab numbered pagination (App wiring)^[[2m > ^[[22m^[[2mrenders numbered page controls at the bottom of an over-size section
+test	Run tests	2026-12-19T15:32:03.0555961Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:32:03.0556539Z 
+test	Run tests	2026-12-19T15:32:03.0557230Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:32:03.0557995Z     at li
+test	Run tests	2026-12-19T15:32:03.0558523Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:32:03.0559118Z 
+test	Run tests	2026-12-19T15:32:03.8194411Z  ^[[32m✓^[[39m tests/apply-pagination-app.test.tsx ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[33m 1118^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:03.8208216Z    ^[[33m^[[2m✓^[[22m^[[39m Applications tab numbered pagination (App wiring)^[[2m > ^[[22mrenders numbered page controls at the bottom of an over-size section ^[[33m532^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:04.3626404Z  ^[[32m✓^[[39m tests/chat-layout-plain-assistant.test.tsx ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[33m 810^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:04.3628748Z    ^[[33m^[[2m✓^[[22m^[[39m chat layout: plain assistant text^[[2m > ^[[22massistant message container has no bubble class and no bubble styling ^[[33m312^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:05.4807475Z  ^[[32m✓^[[39m tests/typing-media-change.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 363^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:06.2712970Z  ^[[32m✓^[[39m tests/editorial-round.test.tsx ^[[2m(^[[22m^[[2m12 tests^[[22m^[[2m)^[[22m^[[90m 235^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:06.4902152Z  ^[[32m✓^[[39m tests/apply-fit-ranking.test.ts ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 204^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:07.2826240Z  ^[[32m✓^[[39m tests/ats-resolver.test.ts ^[[2m(^[[22m^[[2m13 tests^[[22m^[[2m)^[[22m^[[90m 16^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:08.3069812Z  ^[[32m✓^[[39m tests/streaming-frame-coalesce.test.tsx ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[90m 38^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:09.1858735Z  ^[[32m✓^[[39m tests/ui-fixes-round2.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 833^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:09.1862082Z    ^[[33m^[[2m✓^[[22m^[[39m fix 2: analytics + settings close on outside click and Esc^[[2m > ^[[22manalytics: outside click closes ^[[33m413^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:09.9369575Z  ^[[32m✓^[[39m tests/update-choice-ui.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 558^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:10.9572285Z  ^[[32m✓^[[39m tests/accessibility.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[33m 662^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:10.9574755Z    ^[[33m^[[2m✓^[[22m^[[39m ux-5: keyboard navigation and labels^[[2m > ^[[22msidebar conversation items are focusable buttons with aria-current ^[[33m500^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:11.2402425Z  ^[[32m✓^[[39m tests/run-progress-modal.test.tsx ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 152^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:12.2845561Z ^[[90mstderr^[[2m | tests/apply-panel-collapsed.test.tsx^[[2m > ^[[22m^[[2mApplications tab visibility^[[2m > ^[[22m^[[2mqueued-only queue updates do NOT switch away from Chat
+test	Run tests	2026-12-19T15:32:12.2847583Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:32:12.2848169Z 
+test	Run tests	2026-12-19T15:32:12.2848884Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:32:12.2849741Z     at li
+test	Run tests	2026-12-19T15:32:12.2850385Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:32:12.2851049Z 
+test	Run tests	2026-12-19T15:32:12.7672481Z  ^[[32m✓^[[39m tests/apply-panel-collapsed.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[33m 760^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:13.1083462Z  ^[[32m✓^[[39m tests/review-pause-repro-panel.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 253^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:13.9986363Z  ^[[32m✓^[[39m tests/silent-failures.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[33m 812^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:13.9988535Z    ^[[33m^[[2m✓^[[22m^[[39m bugs-9: JobPond search failure surfaces in the jobs modal^[[2m > ^[[22mApp marks the search as failed when jobs:results carries an error ^[[33m465^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:14.9658760Z  ^[[32m✓^[[39m tests/profile-picker-ui.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[90m 200^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:15.6473671Z  ^[[32m✓^[[39m tests/responsive-sidebar.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[33m 467^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:16.1766382Z  ^[[32m✓^[[39m tests/failed-row-remove.test.ts ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 233^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:17.8279924Z  ^[[32m✓^[[39m tests/sidebar-resize.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[33m 681^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:18.2245478Z  ^[[32m✓^[[39m tests/jobs-modal.test.tsx ^[[2m(^[[22m^[[2m7 tests^[[22m^[[2m)^[[22m^[[90m 246^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:18.3272019Z  ^[[32m✓^[[39m tests/destructive-confirm.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[33m 546^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:19.8750632Z  ^[[32m✓^[[39m tests/cover-letter.test.ts ^[[2m(^[[22m^[[2m9 tests^[[22m^[[2m)^[[22m^[[90m 13^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:20.2133612Z  ^[[32m✓^[[39m tests/job-intelligence-ui.test.tsx ^[[2m(^[[22m^[[2m8 tests^[[22m^[[2m)^[[22m^[[90m 142^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:20.7815384Z  ^[[32m✓^[[39m tests/v8-qa-remembered-refresh.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 853^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:20.7817524Z    ^[[33m^[[2m✓^[[22m^[[39m v8 QA D3 + issue #148 — remembered answers refresh after a learn^[[2m > ^[[22mre-fetches learned answers when the apply:learned event fires ^[[33m527^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:22.6351143Z  ^[[32m✓^[[39m tests/jobs-error-reopen.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 619^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:22.6378943Z    ^[[33m^[[2m✓^[[22m^[[39m issue #234: failed-search state survives panel reopen^[[2m > ^[[22mclicking "Jobs for you" after a failed search shows the error + Try again (not "No jobs yet") ^[[33m355^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:22.8962407Z  ^[[32m✓^[[39m tests/jobs-auto-enqueue.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[33m 565^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:22.8964473Z    ^[[33m^[[2m✓^[[22m^[[39m V14-1: search results auto-enqueue^[[2m > ^[[22menqueues every fetched job as soon as results arrive ^[[33m308^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:23.2818896Z  ^[[32m✓^[[39m tests/chat-status.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 352^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:23.2820660Z    ^[[33m^[[2m✓^[[22m^[[39m chat status transcript^[[2m > ^[[22mrenders status lines inline and opens the modal only after results ^[[33m340^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:25.2595694Z ^[[90mstderr^[[2m | tests/consent-no-autostart.test.tsx^[[2m > ^[[22m^[[2mconsent: search never auto-starts applying^[[2m > ^[[22m^[[2mclicking "Start applying" is the trigger that starts processing
+test	Run tests	2026-12-19T15:32:25.2699496Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:32:25.2764349Z 
+test	Run tests	2026-12-19T15:32:25.2775010Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:32:25.2776340Z     at li
+test	Run tests	2026-12-19T15:32:25.2777035Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:32:25.2777733Z 
+test	Run tests	2026-12-19T15:32:25.3105114Z  ^[[32m✓^[[39m tests/consent-no-autostart.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 644^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:25.5360254Z  ^[[32m✓^[[39m tests/update-banner.test.tsx ^[[2m(^[[22m^[[2m6 tests^[[22m^[[2m)^[[22m^[[33m 653^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:25.5362270Z    ^[[33m^[[2m✓^[[22m^[[39m update banner actions (App)^[[2m > ^[[22mshows "Restart to update" and "Not now" buttons when an update is ready ^[[33m307^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:26.0775209Z  ^[[32m✓^[[39m tests/wipe-all-confirm.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[33m 648^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:26.0779101Z    ^[[33m^[[2m✓^[[22m^[[39m #264 complete reset — confirmation states exactly what is removed^[[2m > ^[[22marmed label enumerates chats, apply history, resume, profile, learned answers, email, preferences, logs — and what is kept ^[[33m309^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:27.4439518Z  ^[[32m✓^[[39m tests/plan-card.test.tsx ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 200^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:27.8953500Z  ^[[32m✓^[[39m tests/typing-reduced-motion-cycle.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 335^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:28.4613140Z ^[[90mstderr^[[2m | tests/apply-run-modal-lifecycle.test.tsx^[[2m > ^[[22m^[[2mrun progress modal lifecycle (issue #102)^[[2m > ^[[22m^[[2mopens the modal on a filling transition and chat receives no apply lines
+test	Run tests	2026-12-19T15:32:28.4645119Z ^[[22m^[[39mWarning: Each child in a list should have a unique "key" prop.
+test	Run tests	2026-12-19T15:32:28.4647204Z 
+test	Run tests	2026-12-19T15:32:28.4648855Z Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+test	Run tests	2026-12-19T15:32:28.4651565Z     at li
+test	Run tests	2026-12-19T15:32:28.4656571Z     at App (D:\a\jobly\jobly\src\renderer\App.tsx:162:67)
+test	Run tests	2026-12-19T15:32:28.4657320Z 
+test	Run tests	2026-12-19T15:32:28.6227500Z  ^[[32m✓^[[39m tests/apply-run-modal-lifecycle.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 462^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:28.6233882Z    ^[[33m^[[2m✓^[[22m^[[39m run progress modal lifecycle (issue #102)^[[2m > ^[[22mopens the modal on a filling transition and chat receives no apply lines ^[[33m322^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:30.0195414Z  ^[[32m✓^[[39m tests/sidebar-collapse-placement.test.tsx ^[[2m(^[[22m^[[2m5 tests^[[22m^[[2m)^[[22m^[[33m 518^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:30.6607909Z  ^[[32m✓^[[39m tests/wipe-all-app-clear.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 666^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:30.6609811Z    ^[[33m^[[2m✓^[[22m^[[39m #264 onWired onWiped callback contract^[[2m > ^[[22mcalls onWiped exactly once after the wipe resolves ^[[33m378^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:31.2075843Z  ^[[32m✓^[[39m tests/activity-reset-new-chat.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 413^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:31.2112102Z    ^[[33m^[[2m✓^[[22m^[[39m activity resets on chat switch (bug 2)^[[2m > ^[[22mclears the activity list when the user starts a new chat ^[[33m406^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:32.2159656Z  ^[[32m✓^[[39m tests/search-timeout.test.ts ^[[2m(^[[22m^[[2m4 tests^[[22m^[[2m)^[[22m^[[90m 16^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:32.6376032Z  ^[[32m✓^[[39m tests/autonomy-settings.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[33m 428^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:33.7113022Z  ^[[32m✓^[[39m tests/chat-resume-removal.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[33m 618^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:33.7114797Z    ^[[33m^[[2m✓^[[22m^[[39m chat UI: resume section removed^[[2m > ^[[22mmain chat sidebar renders no resume card, upload button or skill chips ^[[33m501^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:34.6212681Z  ^[[32m✓^[[39m tests/chat-history-sidebar.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 281^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:35.4671817Z  ^[[32m✓^[[39m tests/apply-target-guard.test.ts ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 5^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:36.4604201Z  ^[[32m✓^[[39m tests/remembered-dock.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 28^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:37.0376066Z  ^[[32m✓^[[39m tests/typing-normal-motion-cycle.test.tsx ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 2305^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:37.0377941Z    ^[[33m^[[2m✓^[[22m^[[39m empty-state headline normal-motion cycle (#121)^[[2m > ^[[22mcycles through all phrases repeatedly in normal motion ^[[33m2303^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:37.0535484Z  ^[[32m✓^[[39m tests/composer-responsive.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 3^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:38.3202359Z  ^[[32m✓^[[39m tests/lens-fixes-ui.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 132^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:38.8685887Z  ^[[32m✓^[[39m tests/interview-badge.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 59^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:38.9575128Z  ^[[32m✓^[[39m tests/apply-start-button-label.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 113^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:40.7111775Z  ^[[32m✓^[[39m tests/cancelled-row-remove.test.tsx ^[[2m(^[[22m^[[2m3 tests^[[22m^[[2m)^[[22m^[[90m 61^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:40.8352911Z  ^[[32m✓^[[39m tests/modal-composer-input.test.tsx ^[[2m(^[[22m^[[2m1 test^[[22m^[[2m)^[[22m^[[33m 393^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:40.8354901Z    ^[[33m^[[2m✓^[[22m^[[39m composer input while a modal is open (issue #112 defect 3)^[[2m > ^[[22mvisibly blocks the composer while the Settings modal is open (no silent discard) ^[[33m391^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:41.1535927Z  ^[[32m✓^[[39m tests/sidebar-icons.test.tsx ^[[2m(^[[22m^[[2m2 tests^[[22m^[[2m)^[[22m^[[90m 206^[[2mms^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:41.1862099Z 
+test	Run tests	2026-12-19T15:32:41.1893193Z ^[[31m⎯⎯⎯⎯⎯⎯⎯^[[1m^[[7m Failed Tests 1 ^[[27m^[[22m⎯⎯⎯⎯⎯⎯⎯^[[39m
+test	Run tests	2026-12-19T15:32:41.1893816Z 
+test	Run tests	2026-12-19T15:32:41.1895990Z ^[[31m^[[1m^[[7m FAIL ^[[27m^[[22m^[[39m tests/issue-260-queue-stop-sticks.test.ts^[[2m > ^[[22missue #260 — a stopped queue must stay stopped^[[2m > ^[[22mthe real cancel-all IPC handler arms the latch before the sweep (source contract)
+test	Run tests	2026-12-19T15:32:41.1918229Z ^[[31m^[[1mAssertionError^[[22m: expected -1 to be greater than -1^[[39m
+test	Run tests	2026-12-19T15:32:41.1919696Z ^[[36m ^[[2m❯^[[22m tests/issue-260-queue-stop-sticks.test.ts:^[[2m231:49^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:41.2047956Z     ^[[90m229| ^[[39m    ^[[35mconst^[[39m src ^[[33m=^[[39m ^[[34mreadFileSync^[[39m(^[[34mjoin^[[39m(__dirname^[[33m,^[[39m ^[[32m'..'^[[39m^[[33m,^[[39m ^[[32m'src'^[[39m^[[33m,^[[39m ^[[32m'main'^[[39m^[[33m,^[[39m ^[[32m'ind^[[39m…
+test	Run tests	2026-12-19T15:32:41.2050642Z     ^[[90m230| ^[[39m    ^[[35mconst^[[39m handler ^[[33m=^[[39m src^[[33m.^[[39m^[[34mslice^[[39m(src^[[33m.^[[39m^[[34mindexOf^[[39m(^[[32m"'apply:cancel-all'"^[[39m))^[[33m;^[[39m
+test	Run tests	2026-12-19T15:32:41.2052679Z     ^[[90m231| ^[[39m    ^[[34mexpect^[[39m(handler^[[33m.^[[39m^[[34mindexOf^[[39m(^[[32m'agent!.stopRun()'^[[39m))^[[33m.^[[39m^[[34mtoBeGreaterThan^[[39m(^[[33m-^[[39m^[[34m1^[[39m)^[[33m;^[[39m
+test	Run tests	2026-12-19T15:32:41.2054097Z     ^[[90m   | ^[[39m                                                ^[[31m^^[[39m
+test	Run tests	2026-12-19T15:32:41.2055079Z     ^[[90m232| ^[[39m    ^[[90m// The latch must be armed BEFORE the first agent.cancel/setExclud^[[39m…
+test	Run tests	2026-12-19T15:32:41.2056187Z     ^[[90m233| ^[[39m    ^[[90m// inside the handler — the sweep order is the bug.^[[39m
+test	Run tests	2026-12-19T15:32:41.2056683Z 
+test	Run tests	2026-12-19T15:32:41.2057151Z ^[[31m^[[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯^[[22m^[[39m
+test	Run tests	2026-12-19T15:32:41.2057542Z 
+test	Run tests	2026-12-19T15:32:41.2063334Z ^[[2m Test Files ^[[22m ^[[1m^[[31m1 failed^[[39m^[[22m^[[2m | ^[[22m^[[1m^[[32m174 passed^[[39m^[[22m^[[2m | ^[[22m^[[33m1 skipped^[[39m^[[90m (176)^[[39m
+test	Run tests	2026-12-19T15:32:41.2068184Z ^[[2m      Tests ^[[22m ^[[1m^[[31m1 failed^[[39m^[[22m^[[2m | ^[[22m^[[1m^[[32m1305 passed^[[39m^[[22m^[[2m | ^[[22m^[[33m11 skipped^[[39m^[[90m (1317)^[[39m
+test	Run tests	2026-12-19T15:32:41.2069357Z ^[[2m   Start at ^[[22m 15:31:21
+test	Run tests	2026-12-19T15:32:41.2074042Z ^[[2m   Duration ^[[22m 79.98s^[[2m (transform 3.65s, setup 0ms, collect 46.70s, tests 53.50s, environment 78.83s, prepare 20.30s)^[[22m
+test	Run tests	2026-12-19T15:32:41.2075246Z 
+test	Run tests	2026-12-19T15:32:41.2102773Z 
+test	Run tests	2026-12-19T15:32:41.2146716Z ##[error]AssertionError: expected -1 to be greater than -1
+test	Run tests	 ❯ tests/issue-260-queue-stop-sticks.test.ts:231:49
+test	Run tests	
+test	Run tests	
+test	Run tests	2026-12-19T15:32:41.3473093Z ##[error]Process completed with exit code 1.
