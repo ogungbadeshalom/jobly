@@ -9,6 +9,7 @@ scratch/
 .electron-driver/
 dist2/
 dist3/
+dist-fresh/
 .qa-tmp/
 .research-tmp/
 
