@@ -11,6 +11,24 @@ const JOB_INTENT = /\b(find|search|look(ing)?\s+for|show|get|got|any|apply|need|
 // also plain "find me software engineering roles" style without a verb:
 const JOB_INTENT2 = /\b(jobs?|roles?|positions?|openings?)\b/i;
 
+/**
+ * Issue #265: management phrasings that merely CONTAIN a job noun must not
+ * trip the legacy boolean — "GET rid of the jobs in the queue" matched
+ * JOB_INTENT ("get" is a search-listed verb) and routed a queue-wipe into
+ * the search pipeline, which auto-enqueues every fetched job (the reported
+ * "queues MORE jobs"). Keep the verb lists in sync with the queue-management
+ * verbs in intent-router.ts: any management verb + job noun is never a
+ * search.
+ */
+const MANAGEMENT_GUARD = /\b(wipe|wiped|clear|cleared|clearing|empty|emptied|purge|purged|flush|flushed|halt|abort|kill|pause|stop|cancel|re-?include|un-?exclude|remove|removed?|deleted?|deleting|get\s+rid\s+of)\b[^.?!]*\b(jobs?|roles?|positions?|openings?|queues?|applications?|runs?|rows?)\b/i;
+const MANAGEMENT_GUARD2 = /\b(jobs?|roles?|positions?|openings?|queues?|applications?|rows?)\b[^.?!]*\b(wipe|wiped|clear|cleared|cleared|empty|emptied|purged|flushed|reset|stopped|halted|removed|gone)\b/i;
+
+/** True when the message is a queue-management ask, not a job search. */
+export function isQueueManagementMessage(message: string): boolean {
+  if (typeof message !== 'string') return false;
+  return MANAGEMENT_GUARD.test(message) || MANAGEMENT_GUARD2.test(message);
+}
+
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'you', 'your', 'our', 'are', 'will', 'that',
   'this', 'from', 'have', 'has', 'was', 'not', 'but', 'all', 'who', 'any',
@@ -32,6 +50,9 @@ export interface ParsedResumeLite {
 /** True when the chat message looks like a request to find jobs. */
 export function isJobIntent(message: string): boolean {
   if (typeof message !== 'string') return false;
+  // Issue #265: a management verb aimed at the queue is never a search —
+  // checked before the broad JOB_INTENT patterns that match "get … jobs".
+  if (isQueueManagementMessage(message)) return false;
   return JOB_INTENT.test(message) || (JOB_INTENT2.test(message) && /\b(find|search|looking|show|any|got|get)\b/i.test(message));
 }
 

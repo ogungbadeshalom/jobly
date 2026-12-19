@@ -75,7 +75,7 @@ Replace the boolean collapse with a real dispatch. Specific handlers (main proce
 | `match` | pipeline + resume-study line | keep |
 | `apply` | **falls through to search** | new `applyHandler`: parse scope (count/selector/specific company), plan card → on confirm: enqueue + `apply:start` |
 | `apply-status` | none | new: "where are my applications?" → reply from `apply:queue` rows ("Acme: filled, awaiting your review") |
-| `queue-manage` | none | new: "skip Acme" / "retry Globex" / "stop everything" → `toggle-excluded` / `retry` / `cancel-all` with confirmation for destructive ones |
+| `queue-manage` | v0.4.x (#265): "wipe/clear queues", "stop the run", "remove failed jobs", "re-include excluded" → `QueueManager` (`queue-manage.ts`) via the panel's own actions; destructive wipes arm-and-confirm (#189 pattern) | keep; "skip Acme" / "retry Globex" per-row selection is still future work |
 | `review-submit` | none | new: "submit the Acme application" → routes through the same review payload flow as the panel button (never a shortcut past the gate) |
 
 Implementation shape (respects the existing architecture): `chat.ts` keeps one entry point; the `jobSearch` handler slot becomes `intentHandlers: Partial<Record<JobIntent, PipelineFn>>`. `index.ts` registers each handler. The LLM path stays as fallback for chat that matches no intent. `detectIntent` boolean is deleted; `chat.ts` switches on `detectJobIntent(t)` directly.
