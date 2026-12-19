@@ -242,6 +242,11 @@ export function ApplyPanel({
   }
 
   const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
+  // Issue #244: the all-excluded dead-end — every queued row carries the
+  // "don't apply" flag, so nothing is startable yet the button still said
+  // "N in queue" with no explanation. Detect that state and say the way out.
+  const excludedCount = queue.filter((r) => r.excluded).length;
+  const allExcluded = !canStart && excludedCount > 0;
 
   const learn = async (q: { id: string; label: string }) => {
     const answer = answers[q.id];
@@ -340,12 +345,33 @@ export function ApplyPanel({
               ▾
             </button>
           )}
-          <button className="apply-start" onClick={onStart} disabled={!canStart}>
+          <button
+            className="apply-start"
+            onClick={onStart}
+            disabled={!canStart}
+            aria-describedby={allExcluded ? 'apply-start-hint' : undefined}
+          >
             {/* Issue #112 defect 2: "Nothing queued" was wrong whenever rows
                 existed but none were startable (all failed/awaiting-review/
                 submitted). The label now reflects the actual queue. */}
-            {canStart ? 'Start applying' : queue.length === 0 ? 'Nothing queued' : `${queue.length} in queue`}
+            {/* Issue #244: an all-excluded queue is a dead-end — count the
+                startable jobs (0) instead of implying the whole queue counts,
+                and show the hint that names the way out. Other non-startable
+                states (failed/awaiting-review) keep the N-in-queue label:
+                their rows already explain themselves. */}
+            {canStart
+              ? 'Start applying'
+              : queue.length === 0
+                ? 'Nothing queued'
+                : allExcluded
+                  ? '0 startable'
+                  : `${queue.length} in queue`}
           </button>
+          {allExcluded && (
+            <p className="apply-start-hint" id="apply-start-hint" data-testid="apply-start-hint">
+              Every queued job is marked "Don't apply" — re-include some jobs to start applying.
+            </p>
+          )}
         </div>
       </div>
       <ul className="apply-queue">
