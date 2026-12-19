@@ -1,0 +1,45 @@
+﻿=== BEFORE FIX (verified on clean tree at start of session; both gates threw) ===
+node --test test/jobpond.test.js -> ✖ searchJobs accepts jobs with missing, null, or empty source (issue #259): Error: JobPond response is malformed: job missing string field "source" at validateJob (src/jobpond/client.js:280)
+npx vitest run tests/security-boundaries.test.ts -> FAIL validateApprovalJob: Error: jobs:approve: missing or non-string field "source" at validateApprovalJob (src/main/approvals.ts:26)
+
+=== AFTER FIX: node --test test/jobpond.test.js ===
+✔ searchJobs GETs /pool/search with only search parameters (privacy) (114.5229ms)
+✔ searchJobs returns validated jobs from the mock server (21.7561ms)
+✔ searchJobs normalizes real VPS pool entries (no id, HTML company, "Company: Role" title) (24.7939ms)
+✔ searchJobs throws on HTTP error (12.6582ms)
+✔ searchJobs throws on malformed responses (27.2694ms)
+✔ fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy) (9.4691ms)
+✔ fetchFreshJobs passes fit_score through (Dec 2026 contract) (10.5753ms)
+✔ searchJobs accepts jobs with missing, null, or empty source (issue #259) (25.3299ms)
+✔ fit_score from the server is a hint, never a substitute for local scoring (1.5662ms)
+✔ markPool sends {url, status} per the Dec 2026 contract (11.836ms)
+✔ searchJobs rejects an invalid baseUrl (0.7234ms)
+✔ resumeKeywords extracts tokens from title, skills and summary (0.3765ms)
+✔ scoreJob ranks a matching job far above an unrelated one (0.3552ms)
+✔ scoreJob gives a title-match bonus (0.1945ms)
+✔ rankJobs sorts descending and attaches fit (0.3235ms)
+✔ rankJobs rejects a non-array (0.2255ms)
+✔ registerJobPondHandlers exposes jobpond:search and scores against injected resume (13.6751ms)
+✔ jobpond:search returns unscored jobs when no resume is parsed yet (9.2796ms)
+✔ registerJobPondHandlers validates its arguments (0.5665ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 613.7845
+
+=== AFTER FIX: npx vitest run tests/security-boundaries.test.ts ===
+
+ RUN  v2.1.9 C:/Users/NEW USER/.codeden/wt/jobly-codeden/894f3e71
+
+ ✓ tests/security-boundaries.test.ts (16 tests) 186ms
+
+ Test Files  1 passed (1)
+      Tests  16 passed (16)
+   Start at  14:17:16
+   Duration  1.12s (transform 130ms, setup 0ms, collect 105ms, tests 186ms, environment 0ms, prepare 197ms)
+
+
