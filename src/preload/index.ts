@@ -143,6 +143,12 @@ const api = {
   getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
   // Issue #157: memory gateway status line (Settings → Preferences).
   getMemoryStatus: () => ipcRenderer.invoke('memory:status'),
+  // Issue #264: single-click complete reset — wipes ALL chat + user/application
+  // data (chats, apply queue + history, resume, profile, learned answers,
+  // email accounts + access, preferences, local run logs). The renderer shows
+  // exactly this list in the confirm before calling it.
+  wipeAllData: () => ipcRenderer.invoke('settings:wipeAll'),
+  // Legacy channel — now delegates to the same full wipe.
   resetSettings: () => ipcRenderer.invoke('settings:resetAll'),
   checkApplyGate: () => ipcRenderer.invoke('apply:gate'),
   // Round 3: agent activity — subscribe returns the current snapshot, then

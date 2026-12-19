@@ -66,6 +66,9 @@ export default function SettingsModal(props: {
   open: boolean;
   onClose: () => void;
   initialTab?: string;
+  /** Issue #264: fired after a confirmed complete reset so App clears the
+   * active chat pane, sidebar, jobs panel and apply-queue views. */
+  onWiped?: () => void;
 }): React.ReactElement | null {
   const { open, onClose, initialTab } = props;
   const [settings, setSettings] = useState<SettingsView | null>(null);
@@ -183,9 +186,14 @@ export default function SettingsModal(props: {
   };
 
   const resetAll = async () => {
-    await window.jobly.resetSettings();
-    flash('All settings data reset');
+    const res = (await window.jobly.wipeAllData()) as { ok: boolean; error?: string };
+    if (!res?.ok) {
+      flash(res?.error ? `Could not wipe: ${res.error}` : 'Could not wipe — try again');
+      return;
+    }
+    flash('Everything wiped — all chats and user data removed');
     await reload();
+    props.onWiped?.();
   };
 
   const exportLearned = async () => {
@@ -638,7 +646,9 @@ export default function SettingsModal(props: {
                     }
                   }}
                 >
-                  {armedAction === 'reset' ? 'Confirm — erase ALL settings data?' : 'Reset all data'}
+                  {armedAction === 'reset'
+                    ? 'Confirm — wipe ALL chats and user data? Removes: all chats, the apply queue and application history, your resume, profile and saved answers, learned answers, email accounts and access, preferences, and local run logs. Kept: the Chrome automation profile and its site logins. Click again to wipe everything.'
+                    : 'Reset all data'}
                 </button>
               </div>
             )}

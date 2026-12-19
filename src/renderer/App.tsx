@@ -1621,6 +1621,21 @@ export default function App(): React.ReactElement {
           setModalOpen(false);
           void refreshGate();
         }}
+        onWiped={() => {
+          // Issue #264: the main process just emptied every store — reset the
+          // renderer views that mirror that data (chat pane, sidebar, jobs,
+          // apply queue, run state) instead of showing ghosts.
+          setActiveId(null);
+          setMessages([]);
+          setConversations([]);
+          setJobs([]);
+          setJobsError(null);
+          setJobsErrorKeywords([]);
+          setApplyQueue([]);
+          setPlanScope(null);
+          setUnansweredByJob(new Map());
+          void refreshGate();
+        }}
       />
       {onboarding === 'wizard' && (
         <OnboardingWizard

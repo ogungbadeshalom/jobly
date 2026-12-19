@@ -174,6 +174,12 @@ export class ApprovalStore {
     this.flush();
   }
 
+  /** Issue #264 complete reset: drop every approval. */
+  clearAll(): void {
+    this.db.run('DELETE FROM approvals');
+    this.flush();
+  }
+
   close(): void {
     this.flush();
     this.db.close();

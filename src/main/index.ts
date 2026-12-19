@@ -62,6 +62,7 @@ import {
   learnedAnswerFact,
   profileCorrectionFacts
 } from './memory';
+import { wipeAllUserData } from './wipe-all';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
 import { enforceSingleInstance } from './single-instance';
@@ -96,6 +97,9 @@ let updateService: UpdateService | null = null;
 let memoryClient: MemoryClient | null = null;
 let updateState: UpdateState = { status: 'idle' };
 let emailWatcher: EmailWatcher | null = null;
+/** Issue #264: kept at module scope so the complete-reset wipe can reach them. */
+let emailStore: EmailStore | null = null;
+let emailCreds: EmailCredentialStore | null = null;
 /** Issue #153: named Chrome profile registry + the profile the last apply
  * run used (session.json readout for Settings). */
 let profileRegistry: ProfileRegistry | null = null;
@@ -380,8 +384,8 @@ async function initStore(): Promise<void> {
   // read-only IMAP every 5 minutes. Classification uses streamChat — the
   // same gateway path as chat — so email content never touches a
   // third-party API.
-  const emailStore = await EmailStore.create(path.join(userData, 'email.db'));
-  const emailCreds = new EmailCredentialStore(userData, (await import('electron')).safeStorage);
+  emailStore = await EmailStore.create(path.join(userData, 'email.db'));
+  emailCreds = new EmailCredentialStore(userData, (await import('electron')).safeStorage);
   emailWatcher = new EmailWatcher({
     store: emailStore,
     creds: emailCreds,
@@ -1593,10 +1597,47 @@ function registerIpc(): void {
     return settings!.getPreference(key);
   });
 
-  ipcMain.handle('settings:resetAll', () => {
-    settings!.resetAll();
-    return { ok: true };
-  });
+  // Issue #264: single-click complete reset. The old "reset all data"
+  // (settings.db only) becomes a TRUE full wipe: chats, apply queue +
+  // history, approvals, learned answers, resume, email feed + credentials,
+  // settings, apply-state/memory files. Shared by both IPC channels so no
+  // stale surface survives.
+  const runWipeAll = async (): Promise<{ ok: boolean; cancelled?: number; error?: string }> => {
+    try {
+      const result = await wipeAllUserData({
+        chat: store!,
+        apply: applyStore!,
+        approvals: approvals!,
+        learned: learned!,
+        settings: settings!,
+        resume: resumeStore!,
+        email: emailStore!,
+        creds: emailCreds!,
+        blockerRegistry,
+        // Same cancel rule as apply:cancel-all (issue #172): cancel the live
+        // run row; the log append is best-effort.
+        cancelRunning: (jobId) => {
+          agent!.cancel(jobId);
+        },
+        userDataDir: app.getPath('userData')
+      });
+      // Renderer-visible in-memory state: jobs panel, review modal, plan
+      // cards, per-company memory cache all reset to empty.
+      lastJobs = null;
+      lastReview = null;
+      plans.clear();
+      memoryCompanyCache.clear();
+      memoryClient?.resetLocal();
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true, cancelled: result.cancelled };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  };
+  ipcMain.handle('settings:wipeAll', () => runWipeAll());
+  ipcMain.handle('settings:resetAll', () => runWipeAll());
 
   ipcMain.handle('apply:gate', () => gateOrBlock() ?? { ok: true });
 

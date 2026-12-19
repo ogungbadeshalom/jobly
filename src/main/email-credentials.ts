@@ -124,4 +124,13 @@ export class EmailCredentialStore {
   async removeAccount(id: string): Promise<void> {
     this.save(this.load().filter((a) => a.id !== id));
   }
+
+  /**
+   * Issue #264 complete reset: drop every stored credential. The file stays
+   * as an empty JSON array (same 0600 mode) — never deleted-then-broken.
+   */
+  clearAll(): void {
+    this.cache = [];
+    this.save([]);
+  }
 }
