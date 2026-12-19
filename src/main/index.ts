@@ -727,7 +727,11 @@ function registerIpc(): void {
         company: a.company,
         url: a.url,
         source: a.source,
-        fitScore: a.fitScore
+        // Issue #282 D2: ApprovalRow carries the snake_case column `fit_score`
+        // (there is no `fitScore` on the row — that read was undefined at
+        // runtime and enqueued EVERY approval as unscored, so plan cards fell
+        // back to arrival order instead of best-fit).
+        fitScore: a.fit_score
       });
     }
   };
@@ -1077,6 +1081,10 @@ function registerIpc(): void {
   ipcMain.handle('jobs:approve', (_e, job) => {
     // security-2 (issue #25): the renderer is the less-trusted boundary —
     // validate the payload before persisting; only known fields survive.
+    // Issue #282 D2: validateApprovalJob now round-trips its own flattened
+    // output (fitScore/matchedKeywords), so this single gate validation keeps
+    // the fit data through approve()'s internal re-validation instead of
+    // nulling it (the QA-observed fit_score null in approvals.db).
     approvals!.approve(validateApprovalJob(job));
     return { ok: true };
   });
