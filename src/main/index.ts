@@ -15,6 +15,12 @@ import { isJobIntent, deriveSearchKeywords, ParsedResumeLite } from './job-searc
 import { installMainWindowNavGuards } from './window-guards';
 import { startMockJobPond, shouldUseMockJobPond, MockJobPond } from './mock-jobpond';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
+import {
+  UpdateService,
+  buildReleasesFeedUrl,
+  shouldRunUpdater,
+  type UpdateState
+} from './updater';
 
 let store: ChatStore | null = null;
 let resumeStore: ResumeStore | null = null;
@@ -26,6 +32,8 @@ let mockPond: MockJobPond | null = null;
 let lastJobs: { jobs: unknown[] } | null = null;
 let lastReview: ReviewPayload | null = null;
 let lastSearchKeywords: string[] | null = null;
+let updateService: UpdateService | null = null;
+let updateState: UpdateState = { status: 'idle' };
 
 /** The locally parsed resume feeds both slice #3 IPC and slice #4 ranking. */
 function getParsedResumeLite(): ParsedResumeLite | null {
@@ -327,12 +335,32 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:answers', () => learned!.list());
+
+  // ── Auto-update (BUG-4 port) ────────────────────────────────────────────
+  ipcMain.handle('update:get-state', () => updateState);
+  ipcMain.handle('update:check', async () => {
+    if (!updateService) return { ok: false, error: 'updater unavailable (dev mode)' };
+    return { ok: true, state: await updateService.checkForUpdates() };
+  });
+  // User choice: installing requires consent. "Restart to update" is the
+  // explicit-consent install path; "Not now" only hides the banner — the
+  // session stays on the old version and nothing is ever forced.
+  ipcMain.handle('update:install', () => {
+    if (!updateService) return { ok: false, error: 'no update ready' };
+    updateService.restartToUpdate();
+    return { ok: true };
+  });
+  ipcMain.handle('update:dismiss', () => {
+    updateService?.dismissReady();
+    return { ok: true };
+  });
 }
 
 app.whenReady().then(async () => {
   await initStore();
   registerIpc();
   createWindow();
+  initUpdater();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -349,3 +377,51 @@ app.on('window-all-closed', () => {
   if (mockPond) void mockPond.close();
   if (process.platform !== 'darwin') app.quit();
 });
+
+/**
+ * Auto-update (BUG-4 port from the release line): check GitHub Releases on
+ * startup + every 4 hours, download in the background, tell the renderer
+ * ("Update ready — restart to apply"), install on quit via
+ * autoInstallOnAppQuit (consent default ON). No-op in dev (shouldRunUpdater
+ * gate) and fully disabled by JOBLY_DISABLE_UPDATER=1. Integrity is
+ * electron-updater's job: it verifies sha512 on the feed + installer before
+ * executing.
+ */
+function initUpdater(): void {
+  if (
+    !shouldRunUpdater({
+      isPackaged: app.isPackaged,
+      devServerUrl: process.env.VITE_DEV_SERVER_URL,
+      disableFlag: process.env.JOBLY_DISABLE_UPDATER
+    })
+  ) {
+    console.log('[updater] disabled (dev/test or JOBLY_DISABLE_UPDATER)');
+    return;
+  }
+  console.log(`[updater] feed: ${buildReleasesFeedUrl()}`);
+  void import('electron-updater').then((mod) => {
+    // electron-updater is CJS and defines `autoUpdater` via
+    // Object.defineProperty(exports, 'autoUpdater', {get}) — a shape Node's
+    // CJS→ESM named-export detection cannot see. The ESM namespace therefore
+    // lacks the named export and a `{ autoUpdater }` destructure yields
+    // undefined (packaged builds crashed silently here). Read it off the
+    // default (module.exports) interop view instead.
+    const autoUpdater = (mod as { default?: { autoUpdater?: unknown } }).default?.autoUpdater;
+    if (!autoUpdater) throw new Error('electron-updater did not expose autoUpdater');
+    const updater = autoUpdater as import('electron-updater').AppUpdater;
+    updater.autoDownload = false; // the service triggers the download explicitly
+    updater.setFeedURL({ provider: 'generic', url: buildReleasesFeedUrl() });
+    updateService = new UpdateService(updater, {
+      currentVersion: app.getVersion(),
+      broadcast: (channel, payload) => {
+        if (channel === 'update:state') updateState = payload as UpdateState;
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send(channel, payload);
+        }
+      }
+    });
+    void updateService.checkForUpdates();
+    // Periodic re-check every 4 hours.
+    setInterval(() => void updateService?.checkForUpdates(), 4 * 60 * 60 * 1000);
+  });
+}

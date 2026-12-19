@@ -49,6 +49,11 @@ export default function App(): React.ReactElement {
   // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
   // Submit button so a second click cannot race the first.
   const [submitting, setSubmitting] = useState(false);
+  // Auto-update (BUG-4 port): 'ready' shows the "Update ready" banner. User
+  // choice: installing requires consent — "Restart to update" installs now,
+  // "Not now" only hides the banner for this session (never forces).
+  const [updateReady, setUpdateReady] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   const refreshConversations = async () => {
@@ -117,6 +122,45 @@ export default function App(): React.ReactElement {
 
   const learnAnswer = async (question: string, answer: string) => {
     await window.jobly.learnAnswer(question, answer);
+  };
+
+  // ── Auto-update (BUG-4 port) ───────────────────────────────────────────
+  useEffect(() => {
+    let disposed = false;
+    window.jobly
+      .getUpdateState?.()
+      .then((s) => {
+        if (!disposed && (s as { status?: string } | null)?.status === 'ready') {
+          setUpdateReady(true);
+        }
+      })
+      .catch(() => {});
+    const off = window.jobly.onUpdateState?.((s) => {
+      if ((s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
+    });
+    const offDismiss = window.jobly.onDismissUpdate?.(() => setUpdateDismissed(true));
+    return () => {
+      disposed = true;
+      off?.();
+      offDismiss?.();
+    };
+  }, []);
+
+  const restartToUpdate = async (): Promise<void> => {
+    try {
+      await window.jobly.installUpdate?.();
+    } catch {
+      // dismissal is best-effort; the main process drives the install
+    }
+  };
+  const notNowUpdate = async (): Promise<void> => {
+    setUpdateDismissed(true);
+    try {
+      await window.jobly.dismissUpdate?.();
+      // dismissal is best-effort; the local state already hides the banner
+    } catch {
+      // ignore
+    }
   };
 
   useEffect(() => {
@@ -255,6 +299,17 @@ export default function App(): React.ReactElement {
         </div>
       </aside>
       <main className="chat">
+        {updateReady && !updateDismissed && (
+          <div className="update-banner" role="status" data-testid="update-banner">
+            <span>Update ready — restart Jobly to apply it.</span>
+            <button className="update-link" onClick={() => void restartToUpdate()} data-testid="update-restart-btn">
+              Restart to update
+            </button>
+            <button className="update-link" onClick={() => void notNowUpdate()} data-testid="update-dismiss-btn">
+              Not now
+            </button>
+          </div>
+        )}
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
             <div className="empty">Chat with Jobly to get started.</div>

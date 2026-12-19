@@ -28,7 +28,13 @@ const baseApi: Api = {
   startApply: () => Promise.resolve({ ok: true, started: false }),
   submitApplication: () => Promise.resolve({ ok: true }),
   retryApplication: () => Promise.resolve({ ok: true }),
-  learnAnswer: () => Promise.resolve({ ok: true })
+  learnAnswer: () => Promise.resolve({ ok: true }),
+  // auto-update (BUG-4 port): banner hidden by default in tests
+  getUpdateState: () => Promise.resolve({ status: 'idle' }),
+  onUpdateState: () => () => {},
+  onDismissUpdate: () => () => {},
+  installUpdate: () => Promise.resolve({ ok: true }),
+  dismissUpdate: () => Promise.resolve({ ok: true })
 };
 
 let overrides: Api = {};

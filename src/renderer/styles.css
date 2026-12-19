@@ -101,6 +101,18 @@ body {
 .composer button:hover { background: #7d87f6; }
 .composer button:disabled { opacity: 0.5; cursor: default; }
 
+/* ── Update banner (auto-update, BUG-4 port) ─────────────────────────── */
+.update-banner {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  background: var(--accent-soft); border-bottom: 1px solid var(--border);
+  font-size: 13px; color: var(--text);
+}
+.update-link {
+  background: none; border: none; color: var(--accent); cursor: pointer;
+  font-size: 13px; font-weight: 500; padding: 0;
+}
+.update-link:hover { text-decoration: underline; }
+
 /* ── Jobs modal ──────────────────────────────────────────────────────── */
 .jobs-overlay {
   position: fixed; inset: 0; background: rgba(8, 9, 10, 0.7);

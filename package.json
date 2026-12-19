@@ -45,16 +45,23 @@
           ]
         }
       ],
-      "icon": "resources/icon.ico"
+      "icon": "resources/icon.ico",
+      "artifactName": "jobly.Setup.${version}.exe"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
       "allowToChangeInstallationDirectory": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "ogungbadeshalom",
+      "repo": "jobly"
     }
   },
   "license": "MIT",
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "mammoth": "^1.13.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
