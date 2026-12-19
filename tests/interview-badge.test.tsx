@@ -44,6 +44,10 @@ describe('interview badge (issue #154)', () => {
   });
 
   it('the interview state has its own CSS color (not var(--success))', () => {
-    expect(css).toMatch(/\.apply-state\.state-interview\s*{\s*color:\s*#818cf8/);
+    // Issue #280 G4: the literal #818cf8 became the --interview token
+    // (theme-dependent: #818cf8 dark / #5c63e0 light for contrast on white).
+    expect(css).toMatch(/\.apply-state\.state-interview\s*{\s*color:\s*var\(--interview\)/);
+    expect(css).toMatch(/--interview:\s*#818cf8/);   // dark theme keeps the indigo
+    expect(css).toMatch(/--interview:\s*#5c63e0/);   // light theme darkens it
   });
 });
