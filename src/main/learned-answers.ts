@@ -146,6 +146,12 @@ export class LearnedAnswerStore {
     this.flush();
   }
 
+  /** Issue #264 complete reset: drop every learned answer. */
+  clearAll(): void {
+    this.db.run('DELETE FROM learned_answers');
+    this.flush();
+  }
+
   close(): void {
     this.flush();
     this.db.close();

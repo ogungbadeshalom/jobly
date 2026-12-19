@@ -383,6 +383,17 @@ export class ApplyStore {
     ).map(mapRow);
   }
 
+  /**
+   * Issue #264 complete reset: drop every row in every state — queued,
+   * filling, awaiting-review, submitted (history), failed, cancelled. The
+   * wipe flow cancels live runs BEFORE calling this. Schema stays intact;
+   * enqueue works again afterwards.
+   */
+  clearAll(): void {
+    this.db.run('DELETE FROM applications');
+    this.flush();
+  }
+
   getByJobId(jobId: string): ApplicationRow | undefined {
     const r = this.all<RawRow>('SELECT * FROM applications WHERE job_id = ?', [jobId])[0];
     return r ? mapRow(r) : undefined;

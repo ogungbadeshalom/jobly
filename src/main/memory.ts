@@ -224,4 +224,17 @@ export class MemoryClient {
       return [];
     }
   }
+
+  /**
+   * Issue #264 complete reset: drop the local fallback file and reset the
+   * local-entry counter. Best-effort — a missing file is already reset.
+   */
+  resetLocal(): void {
+    try {
+      fs.rmSync(this.localFile(), { force: true });
+    } catch {
+      // nothing to clear
+    }
+    this.status.localCount = 0;
+  }
 }

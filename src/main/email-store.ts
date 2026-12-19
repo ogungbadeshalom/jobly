@@ -134,6 +134,12 @@ export class EmailStore {
     this.flush();
   }
 
+  /** Issue #264 complete reset: drop every feed row and reset the UID watermark. */
+  clearAll(): void {
+    this.db.run('DELETE FROM email_feed');
+    this.flush();
+  }
+
   close(): void {
     this.flush();
     this.db.close();
