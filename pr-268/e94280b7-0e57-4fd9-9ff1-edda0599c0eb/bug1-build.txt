@@ -1,0 +1,27 @@
+> npm run build
+> electron-vite build
+
+vite v7.3.8 building ssr environment for production...
+transforming...
+[plugin vite:esbuild] src/main/apply-queue.ts: [33mDuplicate member "ensureFitScoreColumn" in class body[39m  (pre-existing warning)
+✓ 60 modules transformed.
+out/main/fit-score-Cua9uGKp.js   3.55 kB
+out/main/index.js               271.29 kB
+✓ built in 8.20s
+vite v7.3.8 building ssr environment for production...
+✓ 1 modules transformed.
+out/preload/index.mjs   9.57 kB
+✓ built in 234ms
+vite v7.3.8 building client environment for production...
+✓ 171 modules transformed.
+out/renderer/index.html                   0.62 kB
+out/renderer/assets/index-DjUlCFZk.css   68.88 kB
+out/renderer/assets/index-BARAjcx4.js   749.15 kB
+✓ built in 9.02s
+
+PROVENANCE GREP on out/main/index.js (the fix is in the built bundle):
+1134:      throw new Error(`JobPond response is malformed: job missing string field "${field}"`);
+1148:    source: typeof job.source === "string" && job.source.length > 0 ? job.source : "unknown",
+1182:    source: typeof j.source === "string" && j.source.length > 0 ? j.source : "unknown",
+
+BUILD GREEN — no errors (only pre-existing warnings).

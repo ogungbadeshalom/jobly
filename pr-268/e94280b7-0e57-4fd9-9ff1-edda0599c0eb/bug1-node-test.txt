@@ -1,0 +1,44 @@
+
+> jobly@0.4.2 test:node
+> node --test "test/*.test.js"
+
+✔ searchJobs GETs /pool/search with only search parameters (privacy) (208.9024ms)
+✔ searchJobs returns validated jobs from the mock server (21.063ms)
+✔ searchJobs normalizes real VPS pool entries (no id, HTML company, "Company: Role" title) (20.4893ms)
+✔ searchJobs throws on HTTP error (13.8909ms)
+✔ searchJobs accepts jobs with empty-string source (issue #268 BUG-1, live VPS shape 2026-12-19) (19.2998ms)
+✔ searchJobs throws on malformed responses (97.8969ms)
+✔ fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy) (38.476ms)
+✔ fetchFreshJobs passes fit_score through (Dec 2026 contract) (13.2969ms)
+✔ fit_score from the server is a hint, never a substitute for local scoring (2.5766ms)
+✔ markPool sends {url, status} per the Dec 2026 contract (15.5788ms)
+✔ searchJobs rejects an invalid baseUrl (0.5554ms)
+✔ resumeKeywords extracts tokens from title, skills and summary (0.3333ms)
+✔ scoreJob ranks a matching job far above an unrelated one (0.3808ms)
+✔ scoreJob gives a title-match bonus (0.4111ms)
+✔ rankJobs sorts descending and attaches fit (6.0965ms)
+✔ rankJobs rejects a non-array (0.4308ms)
+✔ registerJobPondHandlers exposes jobpond:search and scores against injected resume (22.2825ms)
+✔ jobpond:search returns unscored jobs when no resume is parsed yet (10.909ms)
+✔ registerJobPondHandlers validates its arguments (0.6665ms)
+✔ sidebar chat list has themed webkit scrollbar rules (7.0765ms)
+✔ scrollbar thumbs are rounded and use themed tokens (0.669ms)
+✔ scrollbar is thin (overlay feel), not chunky (0.7101ms)
+✔ main chat transcript area matches sidebar scrollbar styling (0.5029ms)
+✔ light theme gets a visible thumb color (not only dark-tuned literal) (0.611ms)
+✔ Analytics tab sits in the sidebar tab strip, not the bottom stack (1.3423ms)
+✔ header row: logo+search left, New chat+collapse right, tab strip below the row (9.3895ms)
+✔ header row order: New chat first, then collapse toggle (live-review swap) (1.3052ms)
+✔ Analytics dashboard has a Chat history section listing conversations (1.27ms)
+✔ hover kebab on chat rows shares the right-click context menu actions (14.3576ms)
+✔ Analytics tab is a first-class nav item (sized, visible label, focus outline) (1.491ms)
+✔ empty state: logo above text, no "Jobly" in the headline, typewriter cycles phrases (2.648ms)
+✔ composer Send is an icon button inside the input container (1.4037ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 996.7601

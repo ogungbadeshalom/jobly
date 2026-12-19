@@ -1,0 +1,444 @@
+
+> jobly@0.4.2 test:vitest
+> vitest run
+
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mC:/Users/NEW USER/.codeden/wt/jobly-codeden/e94280b7[39m
+
+ [32m✓[39m tests/apply-otp.test.ts [2m([22m[2m34 tests[22m[2m)[22m[90m 50[2mms[22m[39m
+[2m1:11:37 PM[22m [33m[1m[vite][22m[39m [33mwarning: [33mDuplicate member "ensureFitScoreColumn" in class body[33m
+261|     * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+262|     */
+263|    private ensureFitScoreColumn(): void {
+   |            ^
+264|      const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+265|      if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+[39m
+  Plugin: [35mvite:esbuild[39m
+  File: [36mC:/Users/NEW USER/.codeden/wt/jobly-codeden/e94280b7/src/main/apply-queue.ts[39m
+ [32m✓[39m tests/v2-qa-defects.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 1083[2mms[22m[39m
+   [33m[2m✓[22m[39m defect 1: job intent never reaches the LLM[2m > [22m"find me software engineering roles" runs the pipeline with ZERO LLM calls [33m523[2mms[22m[39m
+ [32m✓[39m tests/updater.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 968[2mms[22m[39m
+   [33m[2m✓[22m[39m autoInstallOnQuit preference persistence (settings store)[2m > [22mdefaults to ON when the preference is unset [33m835[2mms[22m[39m
+[90mstderr[2m | tests/apply-safety.test.ts[2m > [22m[2mv12 QA blockers[2m > [22m[2mmarks the row failed and narrates when navigation times out (D1)
+[22m[39m[apply-agent] job j1: navigation timed out after 0s (page never settled)
+
+[90mstderr[2m | tests/apply-safety.test.ts[2m > [22m[2mv2 — Playwright real-Chrome migration[2m > [22m[2mrefuses non-http job urls before any navigation
+[22m[39m[apply-agent] job j1: job url must be an http(s) URL, got: file:///etc/passwd
+
+ [32m✓[39m tests/apply-safety.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 1737[2mms[22m[39m
+   [33m[2m✓[22m[39m bug 1 — double-submit race[2m > [22mclicks the real form only once when Submit is clicked twice rapidly [33m314[2mms[22m[39m
+ [32m✓[39m tests/apply-queue.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 1453[2mms[22m[39m
+   [33m[2m✓[22m[39m apply queue state machine[2m > [22mrecovery-marked rows stay in the queue and stay retryable [33m564[2mms[22m[39m
+ [32m✓[39m tests/apply-otp-agent.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 716[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #123 — OTP blocker wiring in ApplyAgent[2m > [22mdetects the OTP field, polls the inbox and fills the code [33m419[2mms[22m[39m
+ [32m✓[39m tests/memory.test.ts [2m([22m[2m15 tests[22m[2m)[22m[90m 75[2mms[22m[39m
+ [32m✓[39m tests/polish-round.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 736[2mms[22m[39m
+   [33m[2m✓[22m[39m apply retry (failed -> queued)[2m > [22mresets a failed application to queued [33m580[2mms[22m[39m
+ [32m✓[39m tests/learned-portability.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 851[2mms[22m[39m
+   [33m[2m✓[22m[39m export[2m > [22mdumps normalized question + answer (+ source domain when present) [33m458[2mms[22m[39m
+ [32m✓[39m tests/security-boundaries.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 486[2mms[22m[39m
+ [32m✓[39m tests/profile-launch.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 189[2mms[22m[39m
+[90mstderr[2m | tests/v8-qa-defects.test.ts[2m > [22m[2mv8 QA D2 — apply relaunches after the browser context dies[2m > [22m[2mrecovers when the cached context was closed externally (Chrome killed)
+[22m[39m[apply-agent] browser context died — relaunching: Target page, context or browser has been closed
+
+[90mstderr[2m | tests/v8-qa-defects.test.ts[2m > [22m[2mv8 QA D2 — apply relaunches after the browser context dies[2m > [22m[2mrecords the launch failure on the row (shown in the run modal) instead of swallowing it
+[22m[39m[apply-agent] browser context died — relaunching: Target page, context or browser has been closed
+[apply-agent] job v8j1 failed: Target page, context or browser has been closed
+
+ [32m✓[39m tests/agent-activity.test.ts [2m([22m[2m19 tests[22m[2m)[22m[90m 30[2mms[22m[39m
+[90mstderr[2m | tests/v8-qa-defects.test.ts[2m > [22m[2mv8 QA D1 — pdfjs loads in the packaged main process[2m > [22m[2mparses a real PDF end-to-end via the module boundary the main process uses
+[22m[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+
+[90mstderr[2m | tests/v8-qa-defects.test.ts[2m > [22m[2mv8 QA D1 — pdfjs loads in the packaged main process[2m > [22m[2mthrows a descriptive error for a corrupt PDF (surfaceable to the renderer)
+[22m[39mWarning: Indexing all PDF objects
+
+ [32m✓[39m tests/v8-qa-defects.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 2072[2mms[22m[39m
+   [33m[2m✓[22m[39m v8 QA D2 — apply relaunches after the browser context dies[2m > [22mrecovers when the cached context was closed externally (Chrome killed) [33m304[2mms[22m[39m
+   [33m[2m✓[22m[39m v8 QA D1 — pdfjs loads in the packaged main process[2m > [22mparses a real PDF end-to-end via the module boundary the main process uses [33m1681[2mms[22m[39m
+ [32m✓[39m tests/tier2-cache-tier3.test.ts [2m([22m[2m19 tests[22m[2m)[22m[90m 36[2mms[22m[39m
+ [32m✓[39m tests/queue-management-chat.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 1123[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #265 — chat routes management verbs to the queue manager[2m > [22mCan you wipe the queues in the applications panel? → queue manager, never search/apply [33m397[2mms[22m[39m
+ [32m✓[39m tests/settings-store.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 813[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsStore profile[2m > [22mreturns an empty profile on a fresh db [33m401[2mms[22m[39m
+ [32m✓[39m tests/apply-plan-scope.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 2551[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #239 — explicit-count plan scope must survive the plan drain[2m > [22ma drained 3-job plan does NOT let the deferred auto-advance start unplanned rows [33m2464[2mms[22m[39m
+ [32m✓[39m tests/streaming-scrub-cost.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 8486[2mms[22m[39m
+   [33m[2m✓[22m[39m IncrementalPrivacyScrubber (BUG-3)[2m > [22mtotal emission is byte-identical to the one-shot scrub [33m494[2mms[22m[39m
+   [33m[2m✓[22m[39m IncrementalPrivacyScrubber (BUG-3)[2m > [22mholds back a blocklist match straddling the emission boundary [33m1133[2mms[22m[39m
+   [33m[2m✓[22m[39m IncrementalPrivacyScrubber (BUG-3)[2m > [22mper-delta scrub cost is bounded (not O(n) over the accumulated text) [33m6840[2mms[22m[39m
+ [32m✓[39m tests/memory-hooks.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 857[2mms[22m[39m
+   [33m[2m✓[22m[39m hook 4 — company-history lookup before the fill[2m > [22mcompanyContextLookup is called with the row company and its return reaches the Tier-2 answer pool [33m538[2mms[22m[39m
+ [32m✓[39m tests/run-report.test.ts [2m([22m[2m12 tests[22m[2m)[22m[90m 22[2mms[22m[39m
+ [32m✓[39m tests/field-matcher.test.ts [2m([22m[2m11 tests[22m[2m)[22m[90m 40[2mms[22m[39m
+ [32m✓[39m tests/chat-privacy-guard.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 356[2mms[22m[39m
+ [32m✓[39m tests/qa-blockers.test.ts [2m([22m[2m17 tests[22m[2m)[22m[90m 179[2mms[22m[39m
+ [32m✓[39m tests/interview-scan.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 444[2mms[22m[39m
+   [33m[2m✓[22m[39m scanInboxForInterviews[2m > [22mcatches the 3 interview emails and ignores the 3 noise emails (real IMAP fixture) [33m309[2mms[22m[39m
+ [32m✓[39m tests/search-uses-query-terms.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 45[2mms[22m[39m
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mtestConnection surfaces auth failure without throwing
+[22m[39m[email-imap] test connection failed: NO [AUTHENTICATIONFAILED] Invalid credentials
+
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mtranslates imapflow NO/BAD "Command failed" errors into a user-fixable message
+[22m[39m[email-imap] test connection failed: [AUTHENTICATIONFAILED] Invalid credentials (failure)
+
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mtranslates DNS failures into a user-fixable message
+[22m[39m[email-imap] test connection failed: getaddrinfo ENOTFOUND imap.gmial.com
+
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mtranslates connection-refused failures into a user-fixable message
+[22m[39m[email-imap] test connection failed: connect ECONNREFUSED 127.0.0.1:993
+
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mtranslates connection timeouts into a user-fixable message
+[22m[39m[email-imap] test connection failed: Failed to establish connection in required time
+
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mtranslates TLS certificate failures into a user-fixable message
+[22m[39m[email-imap] test connection failed: unable to verify the first certificate
+
+[90mstderr[2m | tests/email-imap.test.ts[2m > [22m[2mIMAP client (read-only)[2m > [22m[2mkeeps the raw server detail available for the log
+[22m[39m[email-imap] test connection failed: [AUTHENTICATIONFAILED] Invalid credentials (failure)
+
+ [32m✓[39m tests/email-imap.test.ts [2m([22m[2m11 tests[22m[2m)[22m[90m 26[2mms[22m[39m
+ [32m✓[39m tests/resume-attach-failure.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 469[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #186 — resume attach failure is loud[2m > [22mprofile HAS a resume but no file input accepts it → job fails with resume-not-attached [33m326[2mms[22m[39m
+ [32m✓[39m tests/lens-fixes.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 696[2mms[22m[39m
+   [33m[2m✓[22m[39m lens fix a: enqueue does not resurrect terminal rows[2m > [22mkeeps a submitted row submitted on re-approval [33m354[2mms[22m[39m
+ [32m✓[39m tests/apply-cdp.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 647[2mms[22m[39m
+   [33m[2m✓[22m[39m B1 — apply agent attaches to a real browser over CDP[2m > [22mwaitForCdpEndpoint returns false for a dead endpoint instead of hanging [33m592[2mms[22m[39m
+ [32m✓[39m tests/field-mapping.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 19[2mms[22m[39m
+ [32m✓[39m tests/apply-run.test.ts [2m([22m[2m13 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m✓[39m tests/queue-management-intent.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 32[2mms[22m[39m
+ [32m✓[39m tests/gateway-model.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 150[2mms[22m[39m
+ [32m✓[39m tests/chat-never-announces-then-stops.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 554[2mms[22m[39m
+ [32m✓[39m tests/single-instance.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 25[2mms[22m[39m
+ [32m✓[39m tests/profile-registry.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 197[2mms[22m[39m
+ [32m✓[39m tests/apply-plan.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 24[2mms[22m[39m
+ [32m✓[39m tests/issue-240-failed-rows-restart.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 473[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #240: failed rows survive restart[2m > [22mkeeps failed rows (with their error reason) after quit + relaunch [33m340[2mms[22m[39m
+ [32m✓[39m tests/locate-cache.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m✓[39m tests/form-readiness.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 1620[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #104 — form-readiness wait (selector-based, not DCL)[2m > [22mwaits for the form to appear after DCL and reports success [33m514[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #104 — form-readiness wait (selector-based, not DCL)[2m > [22mfails with the user-facing message when the form never appears [33m467[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #104 — form-readiness wait (selector-based, not DCL)[2m > [22mreports the field-less edge: form present but controls render later [33m474[2mms[22m[39m
+ [32m✓[39m tests/queue-manage.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+ [32m✓[39m tests/learned-answers.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 391[2mms[22m[39m
+ [32m✓[39m tests/formless-scrape.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 726[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #123 — OTP-attribute capture in the scrape layer[2m > [22mcollects placeholder, aria-label, inputmode and maxlength for OTP detection [33m453[2mms[22m[39m
+ [32m✓[39m tests/apply-intent-stall.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 537[2mms[22m[39m
+   [33m[2m✓[22m[39m repro — apply intent never goes silent after an announcement[2m > [22mapply intent with a wired apply handler STARTS the run [33m380[2mms[22m[39m
+ [32m✓[39m tests/cover-only-resume-skip.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 221[2mms[22m[39m
+ [32m✓[39m tests/apply-hop.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 714[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #109 — apply-hop candidate detection[2m > [22mfinds an Apply link on a formless landing page [33m369[2mms[22m[39m
+ [32m✓[39m tests/interview-detect.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 34[2mms[22m[39m
+ [32m✓[39m tests/guided-plan-gate.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 275[2mms[22m[39m
+ [32m✓[39m tests/intent-router.test.ts [2m([22m[2m23 tests[22m[2m)[22m[90m 33[2mms[22m[39m
+ [32m✓[39m tests/phone-corruption.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 371[2mms[22m[39m
+ [32m✓[39m tests/form-frame-fill.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m tests/tier0-recipe-fill.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 237[2mms[22m[39m
+ [32m✓[39m tests/apply-run-outcomes.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 39[2mms[22m[39m
+ [32m✓[39m tests/updater-audit.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 16[2mms[22m[39m
+ [32m✓[39m tests/db.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 377[2mms[22m[39m
+ [32m✓[39m tests/unanswered-required-agent.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2366[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #187 — review payload + narration carry unanswered required fields[2m > [22mpayload.unansweredRequired lists the required miss; the mapped email is not counted [33m2363[2mms[22m[39m
+ [32m✓[39m tests/b2-b6-f1.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+ [32m✓[39m tests/email-watch.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 286[2mms[22m[39m
+ [32m✓[39m tests/search-progress.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 16[2mms[22m[39m
+ [32m✓[39m tests/apply-blockers.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 80[2mms[22m[39m
+ [32m✓[39m tests/email-credentials.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 42[2mms[22m[39m
+ [32m✓[39m tests/provenance.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m tests/unanswered-required.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+ [32m✓[39m tests/apply-input-scoping.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 42[2mms[22m[39m
+ [32m✓[39m tests/startup-stale-failure-sweep.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 503[2mms[22m[39m
+   [33m[2m✓[22m[39m failed/cancelled rows survive restart (issue #240)[2m > [22mkeeps failed and cancelled rows from the previous session [33m300[2mms[22m[39m
+ [32m✓[39m tests/chat-activity-every-turn.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 515[2mms[22m[39m
+   [33m[2m✓[22m[39m chat turn activity (fix 1)[2m > [22memits Understanding→Thinking→Composing activity for a plain "hi" [33m485[2mms[22m[39m
+ [32m✓[39m tests/apply-groups.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+[90mstderr[2m | tests/resume-store.test.ts[2m > [22m[2mfile parsing fixtures[2m > [22m[2mextracts text from a real PDF via pdfjs-dist
+[22m[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+
+ [32m✓[39m tests/resume-store.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 615[2mms[22m[39m
+ [32m✓[39m tests/email-store.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 666[2mms[22m[39m
+   [33m[2m✓[22m[39m EmailStore[2m > [22mstarts with an empty feed [33m330[2mms[22m[39m
+ [32m✓[39m tests/plan-count.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 19[2mms[22m[39m
+[90mstderr[2m | tests/resume-ipc.test.ts[2m > [22m[2mresume IPC wiring contract[2m > [22m[2mparses a PDF fixture end-to-end into a storable profile
+[22m[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+
+[90mstderr[2m | tests/resume-ipc.test.ts[2m > [22m[2mresume IPC wiring contract[2m > [22m[2mgetParsedResume dep returns the profile fields jobpond scoring needs
+[22m[39mWarning: UnknownErrorException: Ensure that the `standardFontDataUrl` API parameter is provided.
+
+ [32m✓[39m tests/resume-ipc.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 304[2mms[22m[39m
+ [32m✓[39m tests/chat.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 600[2mms[22m[39m
+   [33m[2m✓[22m[39m handleChatSend[2m > [22mstreams deltas and persists both messages [33m468[2mms[22m[39m
+ [32m✓[39m tests/chat-plan.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 509[2mms[22m[39m
+   [33m[2m✓[22m[39m plan card on apply intent[2m > [22mreturns the plan card alongside the narration [33m469[2mms[22m[39m
+ [32m✓[39m tests/settings-ipc.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 462[2mms[22m[39m
+ [32m✓[39m tests/email-watcher-lifecycle.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 415[2mms[22m[39m
+   [33m[2m✓[22m[39m EmailWatcher lifecycle[2m > [22mpoll-on-demand stores messages and broadcasts [33m311[2mms[22m[39m
+ [32m✓[39m tests/locate-cache-agent.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m tests/intent-router-gaps.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 27[2mms[22m[39m
+ [32m✓[39m tests/empty-reply-fallback.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 524[2mms[22m[39m
+   [33m[2m✓[22m[39m empty LLM reply (bug 1: activity completes, no chat reply)[2m > [22mpersists a fallback narration when the stream yields zero content [33m376[2mms[22m[39m
+ [32m✓[39m tests/approvals.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 482[2mms[22m[39m
+   [33m[2m✓[22m[39m ApprovalStore[2m > [22mstarts empty [33m314[2mms[22m[39m
+ [32m✓[39m tests/resume-parse.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 109[2mms[22m[39m
+ [32m✓[39m tests/jobs-error-reopen-main.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 16[2mms[22m[39m
+ [32m✓[39m tests/profile-preflight.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 22[2mms[22m[39m
+ [32m✓[39m tests/form-iframe.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 873[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #104 — iframe-aware form collection[2m > [22mfinds zero controls on a document without forms [33m607[2mms[22m[39m
+ [32m✓[39m tests/b1-profile-lock.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m tests/profile-session.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 33[2mms[22m[39m
+ [32m✓[39m tests/sidebar-width.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m tests/autonomy.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 507[2mms[22m[39m
+ [32m✓[39m tests/friendly-failure.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m tests/job-search.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 21[2mms[22m[39m
+ [32m✓[39m tests/updater-esm-interop.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 704[2mms[22m[39m
+   [33m[2m✓[22m[39m electron-updater ESM interop (issue #118)[2m > [22mnamed autoUpdater export IS present in vitest (static analysis) — but the packaged ESM main must use mod.default.autoUpdater [33m699[2mms[22m[39m
+ [32m✓[39m tests/packaged-bugs.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m tests/email-classify.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m tests/apply-job-logs.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m tests/fit-tag-quality.test.ts [2m([22m[2m15 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+ [32m✓[39m tests/llm.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m tests/career-context.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m tests/resume-match-intent.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 24[2mms[22m[39m
+ [32m✓[39m tests/visual-qa-round.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 10[2mms[22m[39m
+ [32m✓[39m tests/window-icon.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m tests/locate-model.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m tests/modal-dimensions.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m tests/updater-publish-config.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m tests/ui-round3-fixes.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+ [32m✓[39m tests/search-progress-pipeline.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m tests/jobpond-url.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m tests/cq-settings.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 2892[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsStore C.Q pairs[2m > [22msaves, lists, and reloads C.Q pairs (round-trip on disk) [33m331[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal C.Q tab[2m > [22mrenders 8 tabs including "C.Q" [33m1166[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal C.Q tab[2m > [22mlists existing C.Q pairs with edit and delete controls [33m429[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal C.Q tab[2m > [22madding a pair calls saveCqPair and reloads [33m309[2mms[22m[39m
+[90mstderr[2m | tests/ui-round2.test.tsx[2m > [22m[2manalytics button wiring[2m > [22m[2mclicking Analytics opens the analytics view, not Settings
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\e94280b7\src\renderer\App.tsx:162:67)
+
+ [32m✓[39m tests/settings-modal.test.tsx [2m([22m[2m17 tests[22m[2m)[22m[33m 4861[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal[2m > [22mrenders 7 tabs [33m1151[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal[2m > [22mProfile tab shows prefilled fields from settings and saves edits [33m620[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal[2m > [22mAnswers library lists answers and deletes one [33m337[2mms[22m[39m
+   [33m[2m✓[22m[39m SettingsModal[2m > [22missue #157: Preferences tab shows memory gateway URL, toggle, and status line [33m424[2mms[22m[39m
+ [32m✓[39m tests/ui-round2.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 5693[2mms[22m[39m
+   [33m[2m✓[22m[39m settings tab icons[2m > [22meach settings tab renders an aria-hidden lucide icon beside its label [33m1255[2mms[22m[39m
+   [33m[2m✓[22m[39m right-click chat delete[2m > [22mChatStore.deleteConversation removes the conversation and its messages [33m414[2mms[22m[39m
+   [33m[2m✓[22m[39m right-click chat delete[2m > [22mcontext menu on a conversation offers Delete chat and deletes after AlertDialog confirm [33m999[2mms[22m[39m
+   [33m[2m✓[22m[39m right-click chat delete[2m > [22mcancelling the AlertDialog keeps the chat [33m466[2mms[22m[39m
+   [33m[2m✓[22m[39m right-click chat delete[2m > [22ma deleted active chat clears the message pane [33m545[2mms[22m[39m
+   [33m[2m✓[22m[39m analytics button wiring[2m > [22mclicking Analytics opens the analytics view, not Settings [33m447[2mms[22m[39m
+[90mstderr[2m | tests/run-modal-lifecycle-172.test.tsx[2m > [22m[2mPart A1: minimize + floating indicator (issue #172)[2m > [22m[2mminimize hides the modal but the run keeps its state; the indicator shows live progress and re-opens on click
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\e94280b7\src\renderer\App.tsx:162:67)
+
+ [32m✓[39m tests/form-extractor.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 938[2mms[22m[39m
+   [33m[2m✓[22m[39m FIELD EXTRACTOR — visibility and honeypot filtering[2m > [22mextracts visible text inputs, textareas and selects with their types [33m358[2mms[22m[39m
+ [32m✓[39m tests/run-modal-lifecycle-172.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 4741[2mms[22m[39m
+   [33m[2m✓[22m[39m Part A1: minimize + floating indicator (issue #172)[2m > [22mminimize hides the modal but the run keeps its state; the indicator shows live progress and re-opens on click [33m2191[2mms[22m[39m
+   [33m[2m✓[22m[39m Part A1: minimize + floating indicator (issue #172)[2m > [22mthe indicator is a real floating element (CSS) and disappears when the run is gone [33m731[2mms[22m[39m
+   [33m[2m✓[22m[39m Part A2: global stop (issue #172)[2m > [22mStop entire run asks for confirmation, then cancels everything and shows the stopped end state [33m460[2mms[22m[39m
+   [33m[2m✓[22m[39m Part A2: global stop (issue #172)[2m > [22mdismiss or cancel-confirmation does not stop the run by itself [33m519[2mms[22m[39m
+   [33m[2m✓[22m[39m Part B: full lifecycle stages documented and wired (issue #172)[2m > [22mlifecycle: start → minimize → per-job stop → resume view → global stop → end states all reachable [33m810[2mms[22m[39m
+ [32m✓[39m tests/fix6-defects.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[33m 3910[2mms[22m[39m
+   [33m[2m✓[22m[39m analytics dashboard[2m > [22mrenders success-rate + status metric cards, 14-day activity and sessions from the queue [33m1863[2mms[22m[39m
+   [33m[2m✓[22m[39m settings modal blur[2m > [22moverlay carries the backdrop-filter blur rule in styles.css [33m434[2mms[22m[39m
+   [33m[2m✓[22m[39m delete chat confirmation[2m > [22mright-click delete opens the styled AlertDialog (no window.confirm) [33m571[2mms[22m[39m
+   [33m[2m✓[22m[39m graceful gateway-unreachable narration[2m > [22mhandleChatSend converts a gateway-unreachable error into friendly narration (no throw) [33m402[2mms[22m[39m
+ [32m✓[39m tests/agent-activity-ui.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 1258[2mms[22m[39m
+   [33m[2m✓[22m[39m AgentActivity (collapsed single-line redesign)[2m > [22mrunning state[2m > [22mshows ONLY the current step in plain words with a pulsing dot, collapsed by default [33m532[2mms[22m[39m
+ [32m✓[39m tests/apply-job-log-dialog.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 1576[2mms[22m[39m
+   [33m[2m✓[22m[39m per-job log dialog[2m > [22mbackfills the log from the buffer on open [33m819[2mms[22m[39m
+ [32m✓[39m tests/sidebar-composer-round.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 6169[2mms[22m[39m
+   [33m[2m✓[22m[39m item 1: sidebar header — logo + search left, compact new chat right[2m > [22mrenders a sidebar header with the jobly logo image and a search box [33m845[2mms[22m[39m
+   [33m[2m✓[22m[39m item 1: sidebar header — logo + search left, compact new chat right[2m > [22msearch input filters the visible conversations (responsive filtering) [33m362[2mms[22m[39m
+   [33m[2m✓[22m[39m item 1: sidebar header — logo + search left, compact new chat right[2m > [22mNew chat is a compact icon button (aria-labelled, no big "+ New chat" text block) [33m1325[2mms[22m[39m
+   [33m[2m✓[22m[39m item 2: chat list grouped by date headings[2m > [22mshows Today / Yesterday / Last 7 days / Last 30 days / Older headings [33m670[2mms[22m[39m
+   [33m[2m✓[22m[39m item 3: rename chats from the right-click context menu[2m > [22mcontext menu offers Rename, which shows an inline input in the sidebar [33m535[2mms[22m[39m
+   [33m[2m✓[22m[39m item 3: rename chats from the right-click context menu[2m > [22mEnter commits the rename and persists via renameConversation [33m454[2mms[22m[39m
+   [33m[2m✓[22m[39m item 3: rename chats from the right-click context menu[2m > [22mEsc cancels the rename without persisting [33m421[2mms[22m[39m
+   [33m[2m✓[22m[39m item 5: settings modal shows the app version[2m > [22mrenders a version string in the settings header [33m502[2mms[22m[39m
+   [33m[2m✓[22m[39m item 7: jobs panel is always re-openable after close[2m > [22ma persistent Jobs entry point re-opens the modal after it was closed [33m615[2mms[22m[39m
+ [32m✓[39m tests/apply-panel.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[33m 1291[2mms[22m[39m
+   [33m[2m✓[22m[39m ApplyPanel[2m > [22missue #157: shows memory-derived company context in the review panel when present [33m550[2mms[22m[39m
+[2m1:14:14 PM[22m [33m[1m[vite][22m[39m [33mwarning: [33mDuplicate member "ensureFitScoreColumn" in class body[33m
+261|     * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+262|     */
+263|    private ensureFitScoreColumn(): void {
+   |            ^
+264|      const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+265|      if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
+[39m
+  Plugin: [35mvite:esbuild[39m
+  File: [36mC:/Users/NEW USER/.codeden/wt/jobly-codeden/e94280b7/src/main/apply-queue.ts[39m
+ [32m✓[39m tests/apply-approve-inverted.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[33m 1585[2mms[22m[39m
+   [33m[2m✓[22m[39m ApplyPanel exclude UI[2m > [22mshows a "Don't apply" control on queued rows and calls onToggleExcluded(jobId, true) [33m528[2mms[22m[39m
+ [32m✓[39m tests/apply-panel-tab.test.tsx [2m([22m[2m13 tests[22m[2m)[22m[33m 1480[2mms[22m[39m
+   [33m[2m✓[22m[39m ApplyPanel tab variant — grouped compact layout[2m > [22mexcluded rows live in the failed section and keep their re-include control [33m375[2mms[22m[39m
+[90mstderr[2m | tests/applications-tab.test.tsx[2m > [22m[2mApplications tab in the sidebar tab strip[2m > [22m[2mselecting Applications shows the queue in the main pane and hides the chat composer
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\e94280b7\src\renderer\App.tsx:162:67)
+
+ [32m✓[39m tests/applications-tab.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 5226[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab in the sidebar tab strip[2m > [22mrenders Chat, Applications, Analytics and Inbox watch tabs; Chat is active by default [33m1524[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab in the sidebar tab strip[2m > [22mselecting Applications shows the queue in the main pane and hides the chat composer [33m777[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab in the sidebar tab strip[2m > [22mclicking Chat returns to the full-width chat view [33m575[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab in the sidebar tab strip[2m > [22ma filling transition selects Applications; switching to Chat keeps the run state live [33m690[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab in the sidebar tab strip[2m > [22mreview appears in the Applications tab and unsaved answers survive tab switches [33m670[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab in the sidebar tab strip[2m > [22mAnalytics and Inbox watch still open their dialogs from the strip [33m739[2mms[22m[39m
+ [32m✓[39m tests/chat-layout-plain-assistant.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 3492[2mms[22m[39m
+   [33m[2m✓[22m[39m chat layout: plain assistant text[2m > [22massistant message container has no bubble class and no bubble styling [33m1210[2mms[22m[39m
+   [33m[2m✓[22m[39m chat layout: plain assistant text[2m > [22massistant text carries a plain-text class with no background or border in CSS [33m537[2mms[22m[39m
+   [33m[2m✓[22m[39m chat layout: plain assistant text[2m > [22massistant text renders without stray markdown emphasis asterisks [33m499[2mms[22m[39m
+   [33m[2m✓[22m[39m chat layout: plain assistant text[2m > [22maction row buttons copy the assistant text [33m448[2mms[22m[39m
+   [33m[2m✓[22m[39m chat layout: plain assistant text[2m > [22muser and status messages do not render an action row [33m427[2mms[22m[39m
+ [32m✓[39m tests/typing-media-change.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1881[2mms[22m[39m
+   [33m[2m✓[22m[39m typewriter reacts to prefers-reduced-motion change (#147 follow-up)[2m > [22mregisters a change listener on the reduced-motion media query [33m687[2mms[22m[39m
+   [33m[2m✓[22m[39m typewriter reacts to prefers-reduced-motion change (#147 follow-up)[2m > [22mswitches to full-phrase swaps when the system turns reduced motion ON mid-session [33m933[2mms[22m[39m
+ [32m✓[39m tests/editorial-round.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 1089[2mms[22m[39m
+   [33m[2m✓[22m[39m editorial empty state (typographic moment)[2m > [22mrenders logo, typewriter headline and subline instead of a bare line [33m678[2mms[22m[39m
+ [32m✓[39m tests/ats-resolver.test.ts [2m([22m[2m13 tests[22m[2m)[22m[90m 26[2mms[22m[39m
+ [32m✓[39m tests/apply-fit-ranking.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 768[2mms[22m[39m
+   [33m[2m✓[22m[39m fit-ranked queue (#155)[2m > [22menqueue stores an optional fitScore; rows default to null [33m314[2mms[22m[39m
+ [32m✓[39m tests/streaming-frame-coalesce.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[90m 144[2mms[22m[39m
+ [32m✓[39m tests/ui-fixes-round2.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 4962[2mms[22m[39m
+   [33m[2m✓[22m[39m fix 2: analytics + settings close on outside click and Esc[2m > [22manalytics: outside click closes [33m2774[2mms[22m[39m
+   [33m[2m✓[22m[39m fix 2: analytics + settings close on outside click and Esc[2m > [22manalytics: Esc closes [33m731[2mms[22m[39m
+   [33m[2m✓[22m[39m fix 2: analytics + settings close on outside click and Esc[2m > [22msettings: Esc closes [33m885[2mms[22m[39m
+   [33m[2m✓[22m[39m fix 2: analytics + settings close on outside click and Esc[2m > [22msettings: outside click closes [33m559[2mms[22m[39m
+ [32m✓[39m tests/update-choice-ui.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 3214[2mms[22m[39m
+   [33m[2m✓[22m[39m update banner actions (App)[2m > [22mshows "Restart to update" and "Not now" buttons when an update is ready [33m1728[2mms[22m[39m
+   [33m[2m✓[22m[39m update banner actions (App)[2m > [22m"Restart to update" invokes the update:install channel [33m727[2mms[22m[39m
+   [33m[2m✓[22m[39m update banner actions (App)[2m > [22m"Not now" invokes update:dismiss and hides the banner [33m400[2mms[22m[39m
+ [32m✓[39m tests/run-progress-modal.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 1014[2mms[22m[39m
+   [33m[2m✓[22m[39m RunProgressModal[2m > [22mshows current company/job, stage and n-of-m progress while running [33m605[2mms[22m[39m
+ [32m✓[39m tests/accessibility.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 3493[2mms[22m[39m
+   [33m[2m✓[22m[39m ux-2: review pause is announced and focused[2m > [22mthe review dialog receives keyboard focus when it appears [33m407[2mms[22m[39m
+   [33m[2m✓[22m[39m ux-5: keyboard navigation and labels[2m > [22msidebar conversation items are focusable buttons with aria-current [33m2622[2mms[22m[39m
+[90mstderr[2m | tests/apply-panel-collapsed.test.tsx[2m > [22m[2mApplications tab visibility[2m > [22m[2mqueued-only queue updates do NOT switch away from Chat
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\e94280b7\src\renderer\App.tsx:162:67)
+
+ [32m✓[39m tests/apply-panel-collapsed.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 3860[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab visibility[2m > [22mis hidden on app start — Chat is the active view [33m1021[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab visibility[2m > [22mqueued-only queue updates do NOT switch away from Chat [33m373[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab visibility[2m > [22mselects Applications when a row transitions into filling [33m704[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab visibility[2m > [22mstays on Chat after the user switches back during a filling run [33m746[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab visibility[2m > [22mswitches back to Applications on the NEXT filling transition after switching away [33m401[2mms[22m[39m
+   [33m[2m✓[22m[39m Applications tab visibility[2m > [22mreview arriving while on Chat shows in Applications when selected [33m612[2mms[22m[39m
+ [32m✓[39m tests/review-pause-repro-panel.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 845[2mms[22m[39m
+   [33m[2m✓[22m[39m repro features-6: remembered answers never reach the current application[2m > [22mSubmit passes the typed unmapped answers into the submit payload [33m478[2mms[22m[39m
+ [32m✓[39m tests/silent-failures.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 3268[2mms[22m[39m
+   [33m[2m✓[22m[39m bugs-10: mid-stream stream failure[2m > [22mpersists partial assistant text when streamChat rejects mid-response [33m511[2mms[22m[39m
+   [33m[2m✓[22m[39m bugs-9: JobPond search failure surfaces in the jobs modal[2m > [22mJobsModal shows an error state and retry when searchError is set [33m547[2mms[22m[39m
+   [33m[2m✓[22m[39m bugs-9: JobPond search failure surfaces in the jobs modal[2m > [22mApp marks the search as failed when jobs:results carries an error [33m1809[2mms[22m[39m
+   [33m[2m✓[22m[39m bugs-6: resume upload lives in Settings, not the chat UI[2m > [22mApp renders no resume upload control even when uploadResume would reject [33m398[2mms[22m[39m
+ [32m✓[39m tests/profile-picker-ui.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 947[2mms[22m[39m
+   [33m[2m✓[22m[39m ProfilePicker[2m > [22mrenders the default option plus named profiles [33m522[2mms[22m[39m
+ [32m✓[39m tests/responsive-sidebar.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 2355[2mms[22m[39m
+   [33m[2m✓[22m[39m responsive sidebar (issue #136)[2m > [22mkeeps the sidebar in the DOM at every width [33m859[2mms[22m[39m
+   [33m[2m✓[22m[39m responsive sidebar (issue #136)[2m > [22mauto-collapses to the icon rail below the breakpoint, toggle reachable [33m662[2mms[22m[39m
+   [33m[2m✓[22m[39m responsive sidebar (issue #136)[2m > [22mre-expands as an overlay when toggled in narrow mode [33m495[2mms[22m[39m
+   [33m[2m✓[22m[39m responsive sidebar (issue #136)[2m > [22mrestores the normal sidebar when the window becomes wide again [33m336[2mms[22m[39m
+ [32m✓[39m tests/failed-row-remove.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1053[2mms[22m[39m
+   [33m[2m✓[22m[39m #188 ApplyStore.removeRow[2m > [22mremoves a failed row entirely [33m453[2mms[22m[39m
+ [32m✓[39m tests/sidebar-resize.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 2147[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar resize divider (issue #138)[2m > [22mshows the handle while wide and expanded [33m665[2mms[22m[39m
+ [32m✓[39m tests/jobs-modal.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 1022[2mms[22m[39m
+   [33m[2m✓[22m[39m JobsModal[2m > [22mlists jobs with title, company, location, source and score [33m500[2mms[22m[39m
+ [32m✓[39m tests/v8-qa-remembered-refresh.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 3311[2mms[22m[39m
+   [33m[2m✓[22m[39m v8 QA D3 + issue #148 — remembered answers refresh after a learn[2m > [22mre-fetches learned answers when the apply:learned event fires [33m2193[2mms[22m[39m
+   [33m[2m✓[22m[39m v8 QA D3 + issue #148 — remembered answers refresh after a learn[2m > [22mdeletes a remembered answer from the tab and refreshes [33m780[2mms[22m[39m
+   [33m[2m✓[22m[39m v8 QA D3 + issue #148 — remembered answers refresh after a learn[2m > [22mshows an empty state when there are no remembered answers [33m334[2mms[22m[39m
+ [32m✓[39m tests/destructive-confirm.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 2333[2mms[22m[39m
+   [33m[2m✓[22m[39m #189 destructive confirmation — Remove email access[2m > [22mfirst click ARMS (does not clear); label changes to confirm [33m1081[2mms[22m[39m
+   [33m[2m✓[22m[39m #189 destructive confirmation — Remove email access[2m > [22msecond click on the armed button executes the clear [33m461[2mms[22m[39m
+   [33m[2m✓[22m[39m #189 destructive confirmation — Reset all data[2m > [22mfirst click ARMS (does not reset); label changes to confirm [33m384[2mms[22m[39m
+   [33m[2m✓[22m[39m #189 destructive confirmation — Reset all data[2m > [22msecond click on the armed button executes the reset [33m403[2mms[22m[39m
+ [32m✓[39m tests/cover-letter.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 23[2mms[22m[39m
+ [32m✓[39m tests/jobs-error-reopen.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 2619[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #234: failed-search state survives panel reopen[2m > [22mclicking "Jobs for you" after a failed search shows the error + Try again (not "No jobs yet") [33m1664[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #234: failed-search state survives panel reopen[2m > [22mREPRODUCTION (current bug): main serves null after a failed search, so the reopen shows "No jobs yet" with no Try again [33m522[2mms[22m[39m
+   [33m[2m✓[22m[39m issue #234: failed-search state survives panel reopen[2m > [22mretry from the panel calls retryJobSearch and clears the error [33m431[2mms[22m[39m
+ [32m✓[39m tests/jobs-auto-enqueue.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 2368[2mms[22m[39m
+   [33m[2m✓[22m[39m V14-1: search results auto-enqueue[2m > [22menqueues every fetched job as soon as results arrive [33m1231[2mms[22m[39m
+   [33m[2m✓[22m[39m V14-1: search results auto-enqueue[2m > [22mdoes not enqueue when the search errored [33m355[2mms[22m[39m
+   [33m[2m✓[22m[39m V14-1: search results auto-enqueue[2m > [22mmodal shows no checkboxes / no "Approve selected" (old pick-a-job flow removed) [33m513[2mms[22m[39m
+ [32m✓[39m tests/chat-status.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 1315[2mms[22m[39m
+   [33m[2m✓[22m[39m chat status transcript[2m > [22mrenders status lines inline and opens the modal only after results [33m1245[2mms[22m[39m
+[90mstderr[2m | tests/consent-no-autostart.test.tsx[2m > [22m[2mconsent: search never auto-starts applying[2m > [22m[2mclicking "Start applying" is the trigger that starts processing
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\e94280b7\src\renderer\App.tsx:162:67)
+
+ [32m✓[39m tests/consent-no-autostart.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 2205[2mms[22m[39m
+   [33m[2m✓[22m[39m consent: search never auto-starts applying[2m > [22menqueues results without calling startApply [33m1096[2mms[22m[39m
+   [33m[2m✓[22m[39m consent: search never auto-starts applying[2m > [22mapply panel does not auto-open into a filling/running state on enqueue [33m532[2mms[22m[39m
+   [33m[2m✓[22m[39m consent: search never auto-starts applying[2m > [22mclicking "Start applying" is the trigger that starts processing [33m574[2mms[22m[39m
+ [32m✓[39m tests/plan-card.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 809[2mms[22m[39m
+   [33m[2m✓[22m[39m PlanCard[2m > [22mrenders job rows, per-job action, autonomy line and buttons [33m500[2mms[22m[39m
+ [32m✓[39m tests/update-banner.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 2062[2mms[22m[39m
+   [33m[2m✓[22m[39m update banner actions (App)[2m > [22mshows "Restart to update" and "Not now" buttons when an update is ready [33m1092[2mms[22m[39m
+   [33m[2m✓[22m[39m update banner actions (App)[2m > [22m"Restart to update" invokes the update:install channel [33m359[2mms[22m[39m
+ [32m✓[39m tests/typing-reduced-motion-cycle.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1652[2mms[22m[39m
+   [33m[2m✓[22m[39m empty-state headline reduced-motion progression (#147)[2m > [22mshows the full first phrase immediately (no mid-type frozen state) [33m1002[2mms[22m[39m
+   [33m[2m✓[22m[39m empty-state headline reduced-motion progression (#147)[2m > [22mdoes not type character-by-character [33m352[2mms[22m[39m
+[90mstderr[2m | tests/apply-run-modal-lifecycle.test.tsx[2m > [22m[2mrun progress modal lifecycle (issue #102)[2m > [22m[2mopens the modal on a filling transition and chat receives no apply lines
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\e94280b7\src\renderer\App.tsx:162:67)
+
+ [32m✓[39m tests/apply-run-modal-lifecycle.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 2092[2mms[22m[39m
+   [33m[2m✓[22m[39m run progress modal lifecycle (issue #102)[2m > [22mopens the modal on a filling transition and chat receives no apply lines [33m1631[2mms[22m[39m
+   [33m[2m✓[22m[39m run progress modal lifecycle (issue #102)[2m > [22mshows the end state when every row is terminal, dismissible [33m459[2mms[22m[39m
+ [32m✓[39m tests/sidebar-collapse-placement.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1871[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar collapse control placement[2m > [22mplaces an icon-only collapse toggle inside the sidebar header (logo row) [33m1184[2mms[22m[39m
+ [32m✓[39m tests/search-timeout.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 35[2mms[22m[39m
+ [32m✓[39m tests/activity-reset-new-chat.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 2234[2mms[22m[39m
+   [33m[2m✓[22m[39m activity resets on chat switch (bug 2)[2m > [22mclears the activity list when the user starts a new chat [33m2131[2mms[22m[39m
+ [32m✓[39m tests/autonomy-settings.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 2366[2mms[22m[39m
+   [33m[2m✓[22m[39m Autonomy dial in Settings[2m > [22mshows three autonomy levels and defaults to guided [33m1366[2mms[22m[39m
+   [33m[2m✓[22m[39m Autonomy dial in Settings[2m > [22msaves the chosen autonomy mode as the autonomyMode preference [33m527[2mms[22m[39m
+   [33m[2m✓[22m[39m Autonomy dial in Settings[2m > [22mreflects a stored mode (full-auto) [33m470[2mms[22m[39m
+ [32m✓[39m tests/chat-resume-removal.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 2624[2mms[22m[39m
+   [33m[2m✓[22m[39m chat UI: resume section removed[2m > [22mmain chat sidebar renders no resume card, upload button or skill chips [33m2072[2mms[22m[39m
+   [33m[2m✓[22m[39m chat UI: resume section removed[2m > [22mSettings still renders resume management [33m549[2mms[22m[39m
+ [32m✓[39m tests/chat-history-sidebar.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 1354[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar history removal + Chats header (issue #147)[2m > [22mdoes not render the History section in the sidebar [33m1111[2mms[22m[39m
+ [32m✓[39m tests/apply-target-guard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m tests/remembered-dock.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 111[2mms[22m[39m
+ [32m✓[39m tests/typing-normal-motion-cycle.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 10883[2mms[22m[39m
+   [33m[2m✓[22m[39m empty-state headline normal-motion cycle (#121)[2m > [22mcycles through all phrases repeatedly in normal motion [33m10880[2mms[22m[39m
+ [32m✓[39m tests/composer-responsive.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m tests/lens-fixes-ui.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 544[2mms[22m[39m
+   [33m[2m✓[22m[39m lens fix d: cancel errors surface, dialog stays open[2m > [22mcloses the dialog when cancel succeeds [33m455[2mms[22m[39m
+ [32m✓[39m tests/apply-start-button-label.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 550[2mms[22m[39m
+   [33m[2m✓[22m[39m apply start button label reflects the queue (issue #112 defect 2)[2m > [22msays "Nothing queued" only when the queue is actually empty [33m385[2mms[22m[39m
+ [32m✓[39m tests/interview-badge.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 286[2mms[22m[39m
+ [32m✓[39m tests/cancelled-row-remove.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 294[2mms[22m[39m
+ [32m✓[39m tests/modal-composer-input.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 1795[2mms[22m[39m
+   [33m[2m✓[22m[39m composer input while a modal is open (issue #112 defect 3)[2m > [22mvisibly blocks the composer while the Settings modal is open (no silent discard) [33m1792[2mms[22m[39m
+ [32m✓[39m tests/sidebar-icons.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 1169[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar: lucide icons + labels[2m > [22mAnalytics button renders an aria-hidden svg icon alongside its label [33m1012[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m163 passed[39m[22m[90m (163)[39m
+[2m      Tests [22m [1m[32m1215 passed[39m[22m[90m (1215)[39m
+[2m   Start at [22m 13:11:32
+[2m   Duration [22m 369.55s[2m (transform 33.83s, setup 0ms, collect 176.73s, tests 169.52s, environment 373.67s, prepare 84.31s)[22m
+
