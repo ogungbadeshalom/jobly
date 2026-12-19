@@ -47,13 +47,27 @@ export interface ParsedResumeLite {
   text?: string;
 }
 
+// Issue #273: fresh-match asks ("find me new matches", "any new jobs?") —
+// these are sweep requests, not keyword searches; recognized here so the
+// legacy boolean gate (detectIntent || isJobIntent) fires the pipeline.
+const FRESH_INTENT = /\b(new|fresh)\b[^.?!]*\b(matches?|jobs?|roles?|positions?|openings?|listings?)\b/i;
+
+/** True when the chat message asks for fresh/new matches (sweep, not search). */
+export function isFreshMatchIntent(message: string): boolean {
+  if (typeof message !== 'string') return false;
+  if (isQueueManagementMessage(message)) return false;
+  return FRESH_INTENT.test(message) || /\bwhat'?s\s+new\b/i.test(message) || /\banything\s+new\b/i.test(message);
+}
+
 /** True when the chat message looks like a request to find jobs. */
 export function isJobIntent(message: string): boolean {
   if (typeof message !== 'string') return false;
   // Issue #265: a management verb aimed at the queue is never a search —
   // checked before the broad JOB_INTENT patterns that match "get … jobs".
   if (isQueueManagementMessage(message)) return false;
-  return JOB_INTENT.test(message) || (JOB_INTENT2.test(message) && /\b(find|search|looking|show|any|got|get)\b/i.test(message));
+  // Issue #273: a fresh ask is a job request too (it routes via the fresh
+  // intent in detectJobIntent; here it just opens the pipeline gate).
+  return isFreshMatchIntent(message) || JOB_INTENT.test(message) || (JOB_INTENT2.test(message) && /\b(find|search|looking|show|any|got|get)\b/i.test(message));
 }
 
 /**

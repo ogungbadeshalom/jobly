@@ -55,7 +55,8 @@ describe('JobsModal', () => {
     setup();
     expect(screen.getByText('Senior Software Engineer')).toBeTruthy();
     expect(screen.getByText(/Acme · Remote · greenhouse/)).toBeTruthy();
-    expect(screen.getByText('80% match')).toBeTruthy();
+    // Issue #273: score chip is "NN% match · <positive label>".
+    expect(screen.getByText(/80% match · Strong match/i)).toBeTruthy();
   });
 
   it('shows the "why it fits" strip with matched keywords', () => {

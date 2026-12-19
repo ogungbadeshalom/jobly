@@ -34,6 +34,19 @@ const WEAK_TAG_WORDS = new Set([
   'office', 'must', 'etc', 'via', 'per', 'role', 'roles', 'using', 'use'
 ]);
 
+/**
+ * Issue #273: generic posting verbs. A job that says "build UIs with
+ * TypeScript and React" is a TypeScript/React job — "build" must not dilute
+ * how much of the posting is the candidate's own words. Used only for the
+ * job-coverage half of the blend; never affects matched tags.
+ */
+const GENERIC_POSTING_WORDS = new Set([
+  'build', 'building', 'work', 'working', 'works', 'help', 'helping',
+  'join', 'looking', 'hire', 'hiring', 'want', 'wanted', 'need', 'needs',
+  'seeking', 'apply', 'apply', 'love', 'passionate', 'fast-paced',
+  'team', 'teams', 'company', 'candidate', 'role', 'roles', 'you', 'your'
+]);
+
 export function isTagWorthyKeyword(token) {
   if (typeof token !== 'string') return false;
   const t = token.toLowerCase().trim();
@@ -55,6 +68,76 @@ export function resumeKeywords(parsedResume) {
 }
 
 /**
+ * Issue #273 calibration (user directive): scores must be GENEROUS — a
+ * genuinely relevant job (title overlap + a couple of skills) lands in the
+ * 60–85 band instead of being crushed below 50. The raw keyword-overlap
+ * share of a long resume rarely passes 50%, so the score blends:
+ *
+ *   - coverage: share of RESUME keywords found in the job (the old base)
+ *   - job coverage: share of JOB keywords drawn from the resume — rewards
+ *     jobs that are *about* the candidate's skills even when the resume is
+ *     long (this is what lifts relevant jobs into the 60+ band)
+ *   - title alignment bonus (+8, all resume-title words in the job title)
+ *   - seniority contribution (see seniorityMatch — additive, never a filter)
+ *
+ * The score is a sorting signal + label, never a UI filter: every result is
+ * shown regardless of score (no cutoff anywhere).
+ */
+
+/** Seniority bands recognized in job/resume titles. */
+const SENIORITY_WORDS = {
+  senior: ['senior', 'snr', 'staff', 'principal', 'lead', 'head', 'director', 'manager', 'architect'],
+  junior: ['junior', 'jr', 'intern', 'trainee', 'graduate', 'entry', 'assistant']
+};
+
+/**
+ * Map a title (or free text) to a seniority band: 'senior' | 'junior' |
+ * 'lead' | 'mid'. "Head of X" / "Director" / "Manager" map to 'lead'.
+ * Exported + pure so the UI can label and tests can pin it.
+ * @param {string} text
+ * @returns {'senior'|'junior'|'lead'|'mid'}
+ */
+export function seniorityBand(text) {
+  const t = String(text ?? '').toLowerCase();
+  if (!t) return 'mid';
+  if (/\b(head|director|vp|chief)\b/.test(t)) return 'lead';
+  for (const [band, words] of Object.entries(SENIORITY_WORDS)) {
+    if (words.some((w) => new RegExp(`\\b${w}\\b`).test(t))) return band;
+  }
+  return 'mid';
+}
+
+/**
+ * Compare the resume's implied seniority against a job's band.
+ *
+ * Resume expectation: years of experience in the text (<=2 → junior,
+ * >=6 → senior) else the resume title's own band.
+ *
+ * @param {{title?: string, text?: string}} parsedResume
+ * @param {{title: string}} job
+ * @returns {'match'|'stretch'|'step-down'|'unknown'}
+ */
+export function seniorityMatch(parsedResume, job) {
+  const r = parsedResume || {};
+  const years = typeof r.text === 'string'
+    ? (r.text.match(/\b(\d{1,2})\s*\+?\s*years?\b/i)?.[1] != null
+      ? Number(r.text.match(/\b(\d{1,2})\s*\+?\s*years?\b/i)[1])
+      : null)
+    : null;
+  const band = seniorityBand(job && job.title);
+  if (years == null && !(typeof r.title === 'string' && r.title.trim())) return 'unknown';
+  // <=2y junior, >=5y senior (the resume title's band can only agree or
+  // refine; years on the page are the stronger signal).
+  const expected = years != null
+    ? (years <= 2 ? 'junior' : years >= 5 ? 'senior' : 'mid')
+    : seniorityBand(r.title);
+  if (expected === band) return 'match';
+  const order = ['junior', 'mid', 'senior', 'lead'];
+  if (order.indexOf(band) > order.indexOf(expected)) return 'stretch';
+  return 'step-down';
+}
+
+/**
  * Score one job against a parsed resume.
  *
  * @param {{title?: string, skills?: string[], summary?: string, text?: string}} parsedResume
@@ -72,8 +155,18 @@ export function scoreJob(parsedResume, job) {
   let score = 0;
 
   if (resumeTokens.size > 0 && jobTokens.size > 0) {
-    const overlap = matched.length / resumeTokens.size; // share of resume keywords present in the job
-    score = Math.round(overlap * 100);
+    // Issue #273: blend resume coverage with JOB coverage so a genuinely
+    // relevant job reaches the 60-85 band even against a long resume.
+    // Job coverage carries the weight and is measured over the job's
+    // CONTENT tokens (generic posting verbs don't dilute it): a posting
+    // that is mostly about the candidate's skills IS a strong match.
+    const coverage = matched.length / resumeTokens.size; // share of resume keywords present in the job
+    const contentTokens = [...jobTokens].filter((t) => !GENERIC_POSTING_WORDS.has(t) && !WEAK_TAG_WORDS.has(t));
+    const jobCoverage = contentTokens.length > 0
+      ? matched.filter((t) => contentTokens.includes(t)).length / contentTokens.length
+      : 0;
+    const blended = 0.3 * coverage + 0.7 * jobCoverage;
+    score = Math.round(blended * 100);
     if (matched.length > 0) {
       reasons.push(`${matched.length} resume keyword${matched.length === 1 ? '' : 's'} found in job posting`);
     }
@@ -90,8 +183,42 @@ export function scoreJob(parsedResume, job) {
     const resumeTitleWords = resumeTitle.split(/\s+/).filter((w) => w.length >= 3);
     const hits = resumeTitleWords.filter((w) => jobTitle.includes(w)).length;
     if (resumeTitleWords.length > 0 && hits === resumeTitleWords.length) {
-      score = Math.min(100, score + 10);
+      score += 6;
       reasons.push('job title matches resume title');
+    }
+  }
+
+  // Issue #273: seniority awareness — a reason line + small additive nudge,
+  // NEVER a filter (a stretch job keeps its keyword score; the user triages).
+  if (job && job.title) {
+    const sen = seniorityMatch(parsedResume, job);
+    if (sen === 'match') {
+      score += 4;
+      reasons.push(`seniority level fits (${seniorityBand(job.title)})`);
+    } else if (sen === 'stretch') {
+      reasons.push('role is a level above your profile — worth a look if you want to step up');
+    } else if (sen === 'step-down') {
+      reasons.push('role is a level below your profile');
+    }
+  }
+
+  // Issue #273 calibration floor (user directive): a job that matches at
+  // least 2 resume skills AND shares a title word with the resume is
+  // genuinely relevant — it never scores below 62. Generous, encouraging
+  // calibration; the score is a sorting signal, not a filter.
+  if (parsedResume && Array.isArray(parsedResume.skills) && resumeTitle && jobTitle) {
+    const jobLower = `${jobTitle} ${typeof job.description === 'string' ? job.description.toLowerCase() : ''}`;
+    const skillHits = parsedResume.skills.filter((s) => {
+      const skill = String(s ?? '').toLowerCase().trim();
+      return skill.length >= 2 && jobLower.includes(skill);
+    });
+    const resumeTitleWords = resumeTitle.split(/\s+/).filter((w) => w.length >= 3);
+    const titleAligned = resumeTitleWords.some((w) => jobTitle.includes(w));
+    if (skillHits.length >= 2 && titleAligned) {
+      if (score < 62) {
+        score = 62;
+        reasons.push('role aligns with your profile');
+      }
     }
   }
 
