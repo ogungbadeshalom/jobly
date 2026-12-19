@@ -73,8 +73,13 @@ describe('editorial empty state (typographic moment)', () => {
     expect(block).toMatch(/align-items:\s*center/);
     const logo = ruleBlock('.empty-logo');
     expect(logo).toMatch(/border-radius/);
+    // Issue #280 G1: type scale is tokenized — --fs-xl is the 24px step the
+    // headline used to pin literally.
     const headline = ruleBlock('.empty-headline');
-    expect(headline).toMatch(/font-size:\s*2[0-9]px/);
+    expect(headline).toMatch(/font-size:\s*var\(--fs-xl\)/);
+    const fsXl = css.match(/--fs-xl:\s*(\d+)px/);
+    expect(fsXl).not.toBeNull();
+    expect(Number(fsXl![1])).toBeGreaterThanOrEqual(20);
     expect(headline).toMatch(/letter-spacing/);
     expect(ruleBlock('.typing-caret')).toBeTruthy();
   });
@@ -104,7 +109,13 @@ describe('editorial reply typography', () => {
     const block = ruleBlock('.assistant-text');
     expect(block).toMatch(/background:\s*transparent/);
     expect(block).not.toMatch(/border:\s*1px/);
-    expect(block).toMatch(/font-size:\s*1[4-7]px/);
+    // Issue #280 G1: --fs-md (15px) is the editorial reply step — one step
+    // above --fs-base, so replies still read larger than bubbles.
+    expect(block).toMatch(/font-size:\s*var\(--fs-md\)/);
+    const fsMd = css.match(/--fs-md:\s*(\d+)px/);
+    const fsBase = css.match(/--fs-base:\s*(\d+)px/);
+    expect(fsMd && fsBase).toBeTruthy();
+    expect(Number(fsMd![1])).toBeGreaterThan(Number(fsBase![1]));
     expect(block).toMatch(/line-height:\s*1\.[5-9]/);
   });
 
