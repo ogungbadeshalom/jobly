@@ -1149,7 +1149,7 @@ export default function App(): React.ReactElement {
               data-testid="sidebar-chat"
             >
               <MessageSquare size={14} aria-hidden="true" className="sidebar-btn-icon" />
-              Chat
+              <span className="sidebar-tab-label">Chat</span>
             </button>
             <button
               type="button"
@@ -1157,9 +1157,13 @@ export default function App(): React.ReactElement {
               aria-current={sidebarTab === 'applications' ? 'page' : undefined}
               onClick={() => setSidebarTab('applications')}
               data-testid="sidebar-applications"
+              title="Applications"
             >
               <ClipboardList size={14} aria-hidden="true" className="sidebar-btn-icon" />
-              Applications
+              {/* Issue #280 C8: the label is an element now so a long
+                  unbreakable word + queue count can ellipsize inside the
+                  1fr grid cell instead of spilling past the tab box. */}
+              <span className="sidebar-tab-label">Applications</span>
               {applyQueue.length > 0 && (
                 <span className="sidebar-tab-count" aria-hidden="true">
                   {applyQueue.length}
@@ -1173,7 +1177,7 @@ export default function App(): React.ReactElement {
               data-testid="sidebar-analytics"
             >
               <BarChart3 size={14} aria-hidden="true" className="sidebar-btn-icon" />
-              Analytics
+              <span className="sidebar-tab-label">Analytics</span>
             </button>
             {/* Issue #114: inbox watch — recruiter replies, interview invites, statuses. */}
             <button
@@ -1183,7 +1187,7 @@ export default function App(): React.ReactElement {
               data-testid="sidebar-inbox"
             >
               <Mail size={14} aria-hidden="true" className="sidebar-btn-icon" />
-              Inbox watch
+              <span className="sidebar-tab-label">Inbox watch</span>
             </button>
           </nav>
         )}
