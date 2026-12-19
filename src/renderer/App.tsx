@@ -262,8 +262,21 @@ export default function App(): React.ReactElement {
   const [modalOpen, setModalOpen] = useState(false);
   // UI round 2 #4: the Analytics button opens the analytics view (submission
   // stats from the apply queue) instead of Settings.
+  // Issue #246: sidebar dialogs must REPLACE each other, never stack. Radix
+  // only dismisses the top dialog on a pointer-down outside it — and for the
+  // LOWER (trapped) dialog it does nothing, while keyboard activation (no
+  // pointer event) dismisses nothing at all. The exclusion lives here, at
+  // the state level: opening one closes the other.
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const openAnalyticsDialog = () => {
+    setInboxOpen(false);
+    setAnalyticsOpen(true);
+  };
+  const openInboxDialog = () => {
+    setAnalyticsOpen(false);
+    setInboxOpen(true);
+  };
   // UI round 2 #3: right-click context menu on a sidebar conversation.
   const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
   // Sidebar round: chat search filter, inline rename state, collapse state.
@@ -961,10 +974,19 @@ export default function App(): React.ReactElement {
   };
 
   // Fix 1: real analytics dashboard — derived from the live apply queue.
+  // Issue #245: the live queue is not the whole story — the durable
+  // run-outcomes ledger (run_outcomes.jsonl) records every terminal outcome
+  // and survives restarts, row removals and sweeps that the queue rows do
+  // not. Reconcile: each tile takes the MAX of live-queue and ledger counts.
+  // max() can never double-count once queue states persist correctly (the
+  // two sources then agree), and it restores the ledger's counts when the
+  // rows are gone (post-restart on the QA build, or after a Remove).
   const analytics = (() => {
     const count = (state: string) => applyQueue.filter((r) => r.state === state).length;
-    const submitted = count('submitted');
-    const failed = count('failed');
+    const withLedger = (live: number, ledger: number | undefined) =>
+      lastRunOutcomes && typeof ledger === 'number' ? Math.max(live, ledger) : live;
+    const submitted = withLedger(count('submitted'), lastRunOutcomes?.submitted);
+    const failed = withLedger(count('failed'), lastRunOutcomes?.failed);
     const queued = count('queued');
     const awaitingReview = count('awaiting-review');
     const interview = count('interview');
@@ -1147,7 +1169,7 @@ export default function App(): React.ReactElement {
             <button
               type="button"
               className="sidebar-tab"
-              onClick={() => setAnalyticsOpen(true)}
+              onClick={openAnalyticsDialog}
               data-testid="sidebar-analytics"
             >
               <BarChart3 size={14} aria-hidden="true" className="sidebar-btn-icon" />
@@ -1157,7 +1179,7 @@ export default function App(): React.ReactElement {
             <button
               type="button"
               className="sidebar-tab"
-              onClick={() => setInboxOpen(true)}
+              onClick={openInboxDialog}
               data-testid="sidebar-inbox"
             >
               <Mail size={14} aria-hidden="true" className="sidebar-btn-icon" />

@@ -181,10 +181,14 @@ describe('ApplyPanel exclude UI', () => {
         onLearn={() => {}}
       />
     );
-    // Issue #112 defect 2: with rows present but none startable, the button
-    // reads "N in queue" (not the misleading "Nothing queued") and is disabled.
-    const start = screen.getByRole('button', { name: /start applying|nothing queued|in queue/i }) as HTMLButtonElement;
+    // Issue #112 defect 2 + issue #244: with rows present but none startable
+    // because every queued row is marked "Don't apply", the button counts the
+    // startable jobs ("0 startable" — not the misleading "N in queue") and a
+    // hint names the way out.
+    const start = screen.getByRole('button', { name: /start applying|nothing queued|in queue|startable/i }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
+    expect(start.textContent).toBe('0 startable');
+    expect(screen.getByTestId('apply-start-hint').textContent).toMatch(/re-include/i);
   });
 
   it('non-queued rows (awaiting-review, filling, failed) show no exclude control', () => {

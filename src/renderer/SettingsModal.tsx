@@ -616,8 +616,20 @@ export default function SettingsModal(props: {
                   Jobly detects your Chrome profile once, remembers it, and reuses it for
                   applications.
                 </p>
-                <p className="hint">
-                  Detected: {String(settings.prefs.chromeProfile ?? 'not set yet')}
+                {/* Issue #247: "Detected:" read the `chromeProfile` preference,
+                    which nothing in the app ever writes — the line said
+                    "not set yet" forever, even right after a run used a
+                    profile. The profile actually in play is the last-used one
+                    (session.json, same source as the line below), so the
+                    readout now reflects it; an explicitly-set preference
+                    still wins when present. */}
+                <p className="hint" data-testid="detected-profile">
+                  Detected:{' '}
+                  {settings.prefs.chromeProfile
+                    ? String(settings.prefs.chromeProfile)
+                    : lastUsedProfile
+                      ? String(lastUsedProfile)
+                      : 'not set yet'}
                 </p>
                 <p className="hint" data-testid="last-used-profile">
                   Last apply run used profile: {lastUsedProfile ?? 'default'}
