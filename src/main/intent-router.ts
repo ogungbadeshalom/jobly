@@ -12,7 +12,7 @@ export type QueueIntent =
   | 'queue-include'
   | 'queue-confirm';
 
-export type JobIntent = 'search' | 'apply' | 'match' | QueueIntent | null;
+export type JobIntent = 'search' | 'apply' | 'match' | 'fresh' | QueueIntent | null;
 
 const NUMBER_WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5,
@@ -151,6 +151,19 @@ const MATCH_PATTERNS: RegExp[] = [
   /\b(resume|cv|profile)\b\s*(—|-|to)?\s*based\s*(jobs?|roles?|positions?|search)?/i
 ];
 
+// Issue #273: "find me new matches" / "any new jobs?" / "check for new
+// roles" — the fresh-match sweep. Checked BEFORE the broad SEARCH_PATTERNS
+// (which would otherwise swallow "find new jobs" as a plain keyword search
+// and auto-enqueue the results through the panel). A fresh ask wants the
+// sweep pipeline: fetch recent + diff against the seen-store + present only.
+const FRESH_PATTERNS: RegExp[] = [
+  /\bnew\s+(matches?|jobs?|roles?|positions?|openings?|listings?)\b/i,
+  /\bfresh\s+(jobs?|roles?|matches?|openings?|listings?)\b/i,
+  /\b(check|look|see)\b[^.?!]*\bfor\b[^.?!]*\bnew\b[^.?!]*\b(jobs?|roles?|matches?|openings?)\b/i,
+  /\bwhat'?s\s+new\b/i,
+  /\banything\s+new\b/i
+];
+
 /**
  * True when the message matches an explicit confirmation phrase. Only
  * meaningful while a destructive queue action is armed (the caller checks the
@@ -178,6 +191,10 @@ export function detectJobIntent(message: string): JobIntent {
   if (QUEUE_REMOVE_FAILED_PATTERNS.some((p) => p.test(message))) return 'queue-remove-failed';
   if (QUEUE_INCLUDE_PATTERNS.some((p) => p.test(message))) return 'queue-include';
   if (!negatedApply) {
+    // Issue #273: fresh asks are more specific than plain search — "find me
+    // new matches" names freshness, not keywords. Checked before MATCH (the
+    // "new matches" noun overlaps) and before SEARCH.
+    if (FRESH_PATTERNS.some((p) => p.test(message))) return 'fresh';
     if (MATCH_PATTERNS.some((p) => p.test(message))) return 'match';
     if (APPLY_PATTERNS.some((p) => p.test(message))) return 'apply';
   }

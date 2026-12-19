@@ -97,6 +97,42 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
 }
 
 /**
+ * Issue #273: narration for the fresh-match sweep turn. PRESENTATION ONLY —
+ * the copy must never claim anything was queued or that a run started; the
+ * sweep's jobs are shown for triage (panel carries the scores). Act-or-ask:
+ * every branch ends in a question.
+ */
+export interface FreshMatchOutcome {
+  jobs?: unknown[];
+  /** Jobs skipped because an earlier sweep already surfaced them. */
+  seenSkipped?: number;
+  error?: string;
+  /** True when no resume is stored — the sweep can't score, so it asks. */
+  noResume?: boolean;
+}
+
+export function freshMatchNarration(outcome: FreshMatchOutcome): string {
+  if (outcome.noResume) {
+    return 'I can match new jobs against your resume once you upload one — open Settings and add it, then ask me again for fresh matches. Want me to check the newest postings unranked in the meantime?';
+  }
+  if (outcome.error) {
+    return `The fresh-match check hit a problem: ${outcome.error}. Want me to try again in a moment?`;
+  }
+  const jobs = (outcome.jobs ?? []) as Array<{ title?: string; fit?: { score?: number } }>;
+  const n = jobs.length;
+  const skipped = typeof outcome.seenSkipped === 'number' ? outcome.seenSkipped : 0;
+  const seenNote = skipped > 0 ? ` (${skipped} already seen)` : '';
+  if (n === 0) {
+    return skipped > 0
+      ? `No new matches since the last check — ${skipped} posting${skipped === 1 ? '' : 's'} already shown to you. Want me to run a broader search instead?`
+      : 'No new matches since the last check — the feeds haven\'t added anything for your profile yet. Want me to run a broader keyword search in the meantime?';
+  }
+  const best = jobs.find((j) => j?.fit && typeof j.fit.score === 'number');
+  const top = best ? ` The strongest is ${best.title ?? 'untitled role'} at ${best.fit!.score}%.` : '';
+  return `I found ${n} new match${n === 1 ? '' : 'es'} for your resume${seenNote}.${top} They're in the "Jobs found for you" panel — nothing was queued. Would you like me to queue the ones you like?`;
+}
+
+/**
  * Narration for an apply-intent turn after the run starter ran. States what
  * actually happened (started / queue empty / blocked) — never a promise the
  * pipeline doesn't back (the announce-then-drop bug).
@@ -200,7 +236,16 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
     {
       name: 'queue stop idle',
       text: queueManageNarration({ ok: true, message: 'Nothing was running — the queue is already idle.' })
-    }
+    },
+    // Issue #273: fresh-match sweep narrations — present-only copy must be
+    // act-or-ask compliant too (every branch ends in a question).
+    {
+      name: 'fresh sweep matches',
+      text: freshMatchNarration({ jobs: [{ title: 'Dev', fit: { score: 82 } }], seenSkipped: 3 })
+    },
+    { name: 'fresh sweep empty', text: freshMatchNarration({ jobs: [], seenSkipped: 2 }) },
+    { name: 'fresh sweep error', text: freshMatchNarration({ jobs: [], seenSkipped: 0, error: 'feed down' }) },
+    { name: 'fresh sweep no resume', text: freshMatchNarration({ jobs: [], seenSkipped: 0, noResume: true }) }
   ];
 }
 
@@ -309,7 +354,13 @@ export async function handleChatSend(
       statuses.push(s);
       handlers.onStatus?.(conversationId, s);
     });
-    const narration = ensureActOrAsk(jobSearchNarration(outcome));
+    // Issue #273: a fresh-sweep outcome carries freshSweep — narrate with the
+    // sweep copy (presentation-only wording), never the search copy (which
+    // says "I'll work through these in order" — false for a present-only sweep).
+    const isFreshSweep = (outcome as { freshSweep?: boolean }).freshSweep === true;
+    const narration = ensureActOrAsk(
+      isFreshSweep ? freshMatchNarration(outcome as FreshMatchOutcome) : jobSearchNarration(outcome)
+    );
     const assistant = store.appendMessage(conversationId, 'assistant', narration);
     return { assistant, user, jobSearch: { outcome, statuses }, plan: null };
   }

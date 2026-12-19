@@ -71,11 +71,12 @@ describe('F1 — search failure narration (REVOKED mock fallback, user directive
     // User directive (v0.3.8): the F1 mock fallback is GONE. A failed fetch
     // must surface an error (never silently replace with loopback fixture
     // jobs the agent would then target). The narration is the unreachable
-    // line inside the `pipeline` callback.
+    // line inside the `pipeline` callback. (Window widened for issue #273:
+    // the fresh-match sweep block now precedes the search path in pipeline.)
     expect(mainSrc).not.toContain('buildMockJobs');
     expect(mainSrc).toContain('Job feed unreachable');
     expect(mainSrc).toMatch(
-      /const pipeline = async[\s\S]{0,4200}Job feed unreachable/
+      /const pipeline = async[\s\S]{0,6000}Job feed unreachable/
     );
   });
 });

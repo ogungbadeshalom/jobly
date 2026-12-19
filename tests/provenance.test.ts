@@ -16,13 +16,22 @@ import { join } from 'node:path';
 
 const outMain = join(__dirname, '..', 'out', 'main', 'index.js');
 const outPreload = join(__dirname, '..', 'out', 'preload', 'index.mjs');
+const outRenderer = join(__dirname, '..', 'out', 'renderer', 'assets');
 const built = existsSync(outMain) && existsSync(outPreload);
+// The renderer asset is content-hashed — pick whatever bundle exists.
+const rendererBuilt = built && existsSync(outRenderer)
+  ? (require('node:fs') as typeof import('node:fs'))
+      .readdirSync(outRenderer)
+      .find((f) => f.startsWith('index-') && f.endsWith('.js'))
+  : undefined;
 
 describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shipped fixes)', () => {
   // Reads stay inside the describe body so a missing build never throws —
   // skipIf decides before any read happens.
   const main = built ? readFileSync(outMain, 'utf8') : '';
   const preload = built ? readFileSync(outPreload, 'utf8') : '';
+  const rendererSrc =
+    built && rendererBuilt ? readFileSync(join(outRenderer, rendererBuilt), 'utf8') : '';
 
   it('B1: the CDP-attach launcher is bundled (connectOverCDP + user-data-dir)', () => {
     expect(main).toContain('connectOverCDP');
@@ -68,5 +77,18 @@ describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shi
   it('v8 QA D1: the pdfjs static import + globalThis.pdfjsWorker registration ship in the main bundle', () => {
     expect(main).toContain('pdfjsWorker');
     expect(main).not.toMatch(/import\(\s*['"]pdfjs-dist/);
+  });
+
+  // Issue #273 (job intelligence): the fresh-match sweep + calibrated scoring
+  // must survive the bundle — sweep ops in main, positive-tone labels in the
+  // renderer, and the seen-store file marker in main.
+  it('#273: fresh-match sweep ships in the main bundle', () => {
+    expect(main).toContain('freshMatchSweep');
+    expect(main).toContain('fresh_seen');
+  });
+
+  it('#273: positive-tone match labels ship in the renderer bundle', () => {
+    expect(rendererSrc).toContain('Worth a look');
+    expect(rendererSrc).toContain('Strong match');
   });
 });

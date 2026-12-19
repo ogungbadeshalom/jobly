@@ -19,6 +19,19 @@ export interface Job {
   fit: FitInfo | null;
 }
 
+/**
+ * Issue #273 calibration UX (user directive): score labels are encouraging,
+ * never a rejection. Bands: ≥75 "Strong match", ≥55 "Good match", else
+ * "Worth a look" — every label invites triage; none closes a door. The
+ * score itself stays visible as the number; it sorts, it never filters.
+ */
+export function matchLabel(score: number): string {
+  const s = typeof score === 'number' && Number.isFinite(score) ? score : 0;
+  if (s >= 75) return 'Strong match';
+  if (s >= 55) return 'Good match';
+  return 'Worth a look';
+}
+
 interface Props {
   open: boolean;
   jobs: Job[];
@@ -30,6 +43,11 @@ interface Props {
   /** Apply-queue rows matching these jobs (approve-inverted queue) — each
    * result is queued by default; the row shows Queued / Excluded status. */
   queue: ApplicationRowView[];
+  /** Issue #273: true when this result set came from the fresh-match sweep
+   * (shows the "new matches" banner; same present-only semantics). */
+  freshSweep?: boolean;
+  /** Fresh sweep: jobs skipped because earlier sweeps already showed them. */
+  seenSkipped?: number;
   onClose: () => void;
   /** Toggle the "don't apply" exclusion flag (same model as ApplyPanel). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
@@ -43,7 +61,7 @@ interface Props {
  * default; each row shows Queued / Excluded with the same Don't-apply /
  * Re-include toggle used in ApplyPanel.
  */
-export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
+export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, seenSkipped, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
   const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
@@ -60,6 +78,15 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
             ✕
           </button>
         </header>
+        {freshSweep && !busy && !searchError && (
+          <div className="jobs-fresh-banner" role="status">
+            <strong>{jobs.length} new match{jobs.length === 1 ? '' : 'es'} for your resume</strong>
+            {typeof seenSkipped === 'number' && seenSkipped > 0 && (
+              <span> · {seenSkipped} already shown</span>
+            )}
+            <span className="jobs-fresh-note"> — nothing queued; tell me which ones you like</span>
+          </div>
+        )}
         <div className="jobs-list">
           {busy && <div className="jobs-empty">Searching…</div>}
           {!busy && searchError && (
@@ -114,7 +141,7 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
                     className="job-score"
                     title={job.fit.reasons.join('; ')}
                   >
-                    {job.fit.score}% match
+                    {job.fit.score}% match · {matchLabel(job.fit.score)}
                   </span>
                 )}
                 {/* Approve-inverted queue: every result is queued by default;

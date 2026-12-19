@@ -156,6 +156,9 @@ export default function App(): React.ReactElement {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
+  // Issue #273: fresh-sweep presentation state (banner + present-only rule).
+  const [isFreshSweep, setIsFreshSweep] = useState(false);
+  const [seenSkipped, setSeenSkipped] = useState(0);
   const [jobsError, setJobsError] = useState<string | null>(null);
   /** Issue #234: keywords kept from the failed search — shown on the panel's
    * error state so "I kept your keywords" points at real, visible state. */
@@ -425,11 +428,15 @@ export default function App(): React.ReactElement {
   const openJobsPanel = async () => {
     try {
       const latest = (await window.jobly.getLatestJobs()) as
-        | { jobs?: Job[]; error?: string; keywords?: string[] }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; seenSkipped?: number }
         | null;
       setJobsError(latest?.error ?? null);
       setJobsErrorKeywords(latest?.keywords ?? []);
       setJobs(latest?.jobs ?? []);
+      // Issue #273: the snapshot remembers whether it came from a sweep so
+      // the reopen shows the same banner + present-only semantics.
+      setIsFreshSweep(latest?.freshSweep === true);
+      setSeenSkipped(typeof latest?.seenSkipped === 'number' ? latest.seenSkipped : 0);
     } catch {
       setJobs([]);
       setJobsErrorKeywords([]);
@@ -644,9 +651,17 @@ export default function App(): React.ReactElement {
       })
       .catch(() => setOnboarding('done'));
     const unsubJobs = window.jobly.onJobResults((results) => {
-      const r = results as { jobs?: Job[]; error?: string } | null;
+      const r = results as
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; seenSkipped?: number }
+        | null;
       // Modal opens only AFTER the status lines have narrated the work.
       setStatusLines([]);
+      // Issue #273: a fresh-sweep payload is PRESENTATION-ONLY — it opens the
+      // panel with the banner, but auto-enqueue (V14-1) is bypassed: nothing
+      // is queued from a sweep until the user says so (act-or-ask contract).
+      const isFresh = r?.freshSweep === true;
+      setIsFreshSweep(isFresh);
+      setSeenSkipped(typeof r?.seenSkipped === 'number' ? r.seenSkipped : 0);
       if (r?.error) {
         setJobsError(r.error);
         // Issue #234: the failure payload carries the kept keywords.
@@ -657,8 +672,8 @@ export default function App(): React.ReactElement {
         setJobsErrorKeywords([]);
         setJobs(r?.jobs ?? []);
         // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
-        // default) — no approve step.
-        void autoEnqueueJobs(r?.jobs ?? []);
+        // default) — no approve step. Fresh-sweep results never auto-enqueue.
+        if (!isFresh) void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
       setJobsOpen(true);
@@ -1345,12 +1360,16 @@ export default function App(): React.ReactElement {
         searchError={jobsError}
         searchKeywords={jobsErrorKeywords}
         queue={applyQueue}
+        freshSweep={isFreshSweep}
+        seenSkipped={seenSkipped}
         onClose={() => setJobsOpen(false)}
         onToggleExcluded={toggleExcluded}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);
           setJobsErrorKeywords([]);
+          setIsFreshSweep(false);
+          setSeenSkipped(0);
           await window.jobly.retryJobSearch();
         }}
       />

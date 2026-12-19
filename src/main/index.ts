@@ -32,6 +32,9 @@ import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { detectJobIntent, parseJobCount, matchesQueueConfirm, type JobIntent } from './intent-router';
+import { runFreshMatchSweep, FRESH_SWEEP_DAYS } from './fresh-sweep-pipeline';
+import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
+import { addToSeen } from './fresh-matches';
 import { QueueManager, type QueueRowLike } from './queue-manage';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { shouldAutoSubmit, waitsForProceed } from './autonomy';
@@ -250,6 +253,54 @@ async function searchJobPond(params: {
     return { jobs: [], fallback: false, error: `Job service unreachable (${reason})` };
   }
   return r;
+}
+
+/**
+ * Issue #273: fresh-match sweep — fetch recent jobs, score vs the resume,
+ * diff against the seen-store, and broadcast a PRESENTATION-ONLY result.
+ * Presentation contract (act-or-ask, UX-brief §2.2): a sweep never enqueues
+ * and never starts a run — the Jobs panel opens with scored results and the
+ * same Don't-apply toggles; queueing stays the user's explicit act. The chat
+ * narration (freshMatchNarration) asks before anything is queued.
+ *
+ * `silent` = launch sweep (no chat turn to narrate into): broadcasts the
+ * panel result only when there IS something new; a quiet feed stays quiet.
+ */
+async function runFreshSweepForChat(opts?: { silent?: boolean }): Promise<{
+  result: Awaited<ReturnType<typeof runFreshMatchSweep>>;
+  freshCount: number;
+}> {
+  const base = resolveJobPondUrl(process.env);
+  const seenState: SeenState = loadSeenState(app.getPath('userData'));
+  const result = await runFreshMatchSweep({
+    baseUrl: base,
+    resume: getParsedResumeLite(),
+    seenIds: seenState.seenIds
+  });
+  // Remember everything fetched (fresh + seen) — a shown job never resurfaces
+  // as "new" (JobPond's own mark semantics mirror this server-side).
+  if (result.allIds.length > 0) {
+    saveSeenState(app.getPath('userData'), {
+      seenIds: addToSeen(seenState.seenIds, result.allIds),
+      lastSweepAt: Date.now()
+    });
+  }
+  const freshCount = result.jobs.length;
+  if (!opts?.silent || freshCount > 0) {
+    const payload = {
+      jobs: result.jobs,
+      freshSweep: true,
+      seenSkipped: result.seenSkipped,
+      ...(result.error ? { error: result.error } : {}),
+      ...(result.noResume ? { noResume: true } : {})
+    };
+    // Snapshot the sweep result so panel reopen (jobs:latest) shows it too.
+    if (freshCount > 0 && !result.error) lastJobs = clearSearchError(result.jobs);
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('jobs:results', payload);
+    }
+  }
+  return { result, freshCount };
 }
 
 /** Local resume + parsed profile → what the field mapper consumes. */
@@ -733,6 +784,31 @@ function registerIpc(): void {
     // actually visible before 'jobs:results' opens the modal.
     const pipeline = async (input: string, onStatus: (s: string) => void) => {
       const parsedResume = getParsedResumeLite();
+      // Issue #273: a fresh-match ask ("find me new matches") runs the sweep,
+      // NOT the keyword-search pipeline (which auto-enqueues via the panel).
+      // The sweep is presentation-only: results land in the panel with fit
+      // scores; the chat narration asks before anything is queued.
+      if (detectJobIntent(input) === 'fresh') {
+        const executionId = `sweep-${conversationId}-${Date.now()}`;
+        onStatus('Checking for new matches…');
+        emitActivity({ executionId, type: 'started', operation: 'freshMatchSweep' });
+        const { result, freshCount } = await runFreshSweepForChat().catch((err: unknown) => ({
+          result: { jobs: [], seenSkipped: 0, allIds: [], error: err instanceof Error ? err.message : String(err) },
+          freshCount: 0
+        }));
+        emitActivity({
+          executionId,
+          type: freshCount > 0 ? 'tool_completed' : (result.error ? 'failed' : 'tool_completed'),
+          operation: 'freshMatchSweep',
+          detail: result.error ?? `${freshCount} new match${freshCount === 1 ? '' : 'es'}`
+        });
+        if (result.error) onStatus(`Fresh-match check failed: ${result.error}`);
+        else if (freshCount === 0) onStatus(`No new matches since the last check (jobs from the last ${FRESH_SWEEP_DAYS} days).`);
+        else onStatus(`Found ${freshCount} new match${freshCount === 1 ? '' : 'es'} for your resume.`);
+        // Return the sweep outcome so handleChatSend narrates with
+        // freshMatchNarration — never the search narration.
+        return { jobs: result.jobs, seenSkipped: result.seenSkipped, error: result.error, noResume: result.noResume, freshSweep: true };
+      }
       // Bug 2: resume-match phrasings get an explicit resume-study line in
       // chat before the search narrates; plain searches skip it.
       if (detectJobIntent(input) === 'match') {
@@ -1596,6 +1672,20 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   initUpdater();
+
+  // Issue #273: launch sweep — surface NEW jobs posted since the last sweep
+  // shortly after startup. Silent: nothing is sent unless there ARE fresh
+  // matches (a quiet feed never interrupts). Presentation-only: the Jobs
+  // panel opens with scored results; nothing is enqueued, nothing applies.
+  // Delayed + non-blocking: a slow/unreachable feed must never delay startup.
+  {
+    const launchSweep = setTimeout(() => {
+      void runFreshSweepForChat({ silent: true }).catch(() => {
+        // sweep failure at launch is silent by design — chat sweeps narrate
+      });
+    }, 15_000);
+    launchSweep.unref?.();
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
