@@ -327,7 +327,11 @@ body {
 .applications-view { overflow-y: auto; padding: 20px 24px 28px; }
 .apply-panel.apply-panel-tab {
   position: static; width: 100%; max-width: 860px; max-height: none;
-  margin: 0 auto; box-shadow: none; overflow: visible;
+  margin: 0 auto; box-shadow: none;
+  /* Issue #279: clip the worst case horizontally so no child can paint past
+     the panel edge (the pagination nav wraps first; this is the backstop).
+     Vertical overflow stays visible — the view scrolls, not the panel. */
+  overflow-x: clip;
 }
 .messages {
   flex: 1; overflow-y: auto; padding: 32px 48px; display: flex; flex-direction: column;
@@ -693,9 +697,17 @@ body {
 }
 .apply-section-head:hover .apply-section-label { color: var(--text); }
 /* ── Issue #263: numbered pagination (Page 1 … Page n) per section ── */
-.apply-pagination-wrap { display: flex; justify-content: center; padding: 4px 0 2px; }
+/* Issue #279: the nav's min-content width (~9 items) can exceed a narrow
+   panel — the wrap constrains it and the nav wraps onto centered rows
+   instead of spilling past the panel edge. */
+.apply-pagination-wrap {
+  display: flex; justify-content: center; padding: 4px 0 2px;
+  min-width: 0; max-width: 100%;
+}
 .apply-pagination {
-  display: flex; align-items: center; gap: 4px;
+  display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; min-width: 0; max-width: 100%;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 .apply-pagination button {
