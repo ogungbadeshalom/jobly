@@ -50,7 +50,7 @@ import { MemoizedMessageRow } from './message-row';
 import PlanCard from './PlanCard';
 import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-plan';
 import { deriveRunView, type RunView } from '../main/apply-run';
-import { buildRunReport, type RunReport } from '../main/run-report';
+import { buildRunReport, startedAtFromRows, type RunReport } from '../main/run-report';
 import SettingsModal from './SettingsModal';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
@@ -197,9 +197,12 @@ export default function App(): React.ReactElement {
   const runReport: RunReport | null = React.useMemo(() => {
     if (runView.phase !== 'complete') return null;
     const rows = applyQueue as unknown as ApplicationRow[];
-    const started = Math.min(
-      ...rows.map((r) => Date.parse(r.updated_at)).filter((t) => !Number.isNaN(t))
-    );
+    // Issue #283 D7: started-at derivation must (a) parse SQLite's
+    // zone-less UTC datetime('now') strings as UTC — naive Date.parse read
+    // them as local time and inflated durations by the zone offset — and
+    // (b) ignore still-queued/excluded rows whose updated_at belongs to an
+    // earlier session, not this run.
+    const started = startedAtFromRows(rows);
     return buildRunReport(rows, {
       startedAt: Number.isFinite(started) ? started : Date.now(),
       endedAt: Date.now()

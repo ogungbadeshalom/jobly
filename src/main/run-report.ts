@@ -101,6 +101,37 @@ export function formatDuration(ms: number): string {
 }
 
 /**
+ * Issue #283 D7: SQLite's datetime('now') writes UTC as
+ * 'YYYY-MM-DD HH:MM:SS' with NO zone marker; Date.parse reads that as LOCAL
+ * time, so on a UTC+1 machine every timestamp inflates by exactly 1h — run
+ * reports showed "60m 1s" for seconds-long runs. Normalize the SQLite form
+ * to an explicit UTC ISO string before parsing; ISO strings (with Z) and
+ * epoch numbers pass through untouched. Garbage → NaN.
+ */
+export function parseDbTimestamp(v: string | number): number {
+  if (typeof v === 'number') return v;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v)) {
+    return Date.parse(v.replace(' ', 'T') + 'Z');
+  }
+  return Date.parse(v);
+}
+
+/**
+ * Issue #283 D7: the run's started-at is the earliest updated_at among rows
+ * that actually LEFT the queue (active or terminal) — never still-queued or
+ * excluded rows, whose updated_at belongs to an earlier session's enqueue
+ * (that stale timestamp is what stretched durations to ~60m). Returns NaN
+ * when no row has left the queue.
+ */
+export function startedAtFromRows(rows: ApplicationRow[]): number {
+  const times = rows
+    .filter((r) => !r.excluded && r.state !== 'queued')
+    .map((r) => parseDbTimestamp(r.updated_at))
+    .filter((t) => !Number.isNaN(t));
+  return times.length === 0 ? NaN : Math.min(...times);
+}
+
+/**
  * Build the terminal run report.
  * @param stopOrigin 'user' (global stop / cancels) | 'timeout' (hung) |
  *   'crashed' (browser death) | undefined (natural end).

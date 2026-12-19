@@ -151,3 +151,42 @@ describe('formatDuration', () => {
     expect(formatDuration(0)).toBe('0s');
   });
 });
+
+describe('issue #283 D7 — run started-at derivation from SQLite timestamps', () => {
+  // SQLite datetime('now') writes UTC as 'YYYY-MM-DD HH:MM:SS' with NO zone
+  // marker. A naive Date.parse reads it as LOCAL time, so on a UTC+1 machine
+  // every timestamp inflates by exactly 1h — the QA repro (60m 1s / 63m 45s
+  // for seconds-long runs). The parser must read the same wall-clock as UTC.
+  it('parses SQLite datetime strings as UTC, not local time', async () => {
+    const { parseDbTimestamp } = await import('../src/main/run-report');
+    const utc = Date.UTC(2026, 11, 19, 10, 0, 0);
+    expect(parseDbTimestamp('2026-12-19 10:00:00')).toBe(utc);
+    // ISO form (with Z) still parses exactly.
+    expect(parseDbTimestamp('2026-12-19T10:00:00Z')).toBe(utc);
+    // Garbage → NaN, as Date.parse would.
+    expect(Number.isNaN(parseDbTimestamp('not a date'))).toBe(true);
+  });
+
+  // The run's started-at must come from rows that actually LEFT the queue
+  // (terminal/active states). Rows still queued with an older updated_at
+  // (e.g. enqueued by a previous session) are not part of this run — Math.min
+  // over ALL rows is what stretched the QA run's duration to ~60m.
+  it('startedAtFromRows ignores still-queued and excluded rows', async () => {
+    const { startedAtFromRows } = await import('../src/main/run-report');
+    const old = '2026-12-01 09:00:00'; // previous session's queued row
+    const run = '2026-12-19 10:00:00';
+    const rows = [
+      { ...row({ job_id: 'old', state: 'queued', updated_at: old }) },
+      { ...row({ job_id: 'a', state: 'submitted', updated_at: run }) },
+      { ...row({ job_id: 'b', state: 'failed', updated_at: '2026-12-19 10:00:05', excluded: 1 }) }
+    ];
+    const started = startedAtFromRows(rows);
+    expect(started).toBe(Date.UTC(2026, 11, 19, 10, 0, 0));
+  });
+
+  it('startedAtFromRows returns NaN when nothing left the queue', async () => {
+    const { startedAtFromRows } = await import('../src/main/run-report');
+    const rows = [row({ job_id: 'q', state: 'queued', updated_at: '2026-12-19 10:00:00' })];
+    expect(Number.isNaN(startedAtFromRows(rows))).toBe(true);
+  });
+});
