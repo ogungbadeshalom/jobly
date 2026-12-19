@@ -31,7 +31,8 @@ import { anyProfileDirLocked, PROFILE_IN_USE_BLOCK, profileInUseMessage } from '
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
-import { detectJobIntent, parseJobCount } from './intent-router';
+import { detectJobIntent, parseJobCount, matchesQueueConfirm, type JobIntent } from './intent-router';
+import { QueueManager, type QueueRowLike } from './queue-manage';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { shouldAutoSubmit, waitsForProceed } from './autonomy';
 import { progressNarration } from './search-progress';
@@ -692,6 +693,38 @@ function registerIpc(): void {
     return buildPlanCard(rows, mode, { count });
   };
 
+  // Issue #265: chat-side queue manager. Deps are read live so it always
+  // operates on the current stores; stopAllApplyRows / remove / exclude are
+  // the panel's own mechanics (defined below — the manager only touches them
+  // inside the chat handler, after registerIpc has finished running).
+  const queueManager = new QueueManager({
+    rows: () => (applyStore?.list() ?? []) as QueueRowLike[],
+    stopAll: () => stopAllApplyRows(),
+    removeRow: (jobId) => {
+      try {
+        blockerRegistry?.clear(jobId);
+        applyStore!.removeRow(jobId);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: String((err as Error).message ?? err) };
+      }
+    },
+    setExcluded: (jobId, excluded) => {
+      try {
+        applyStore!.setExcluded(jobId, excluded);
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: String((err as Error).message ?? err) };
+      }
+    }
+  });
+
   ipcMain.handle('chat:send', (e, conversationId: number, text: string) => {
     // Slice #4 + v2 item 1 + v2 QA defects 1&2: when the user asks for jobs,
     // handleChatSend runs the search pipeline INSTEAD of the LLM (the LLM
@@ -819,6 +852,32 @@ function registerIpc(): void {
         if (outcome.ok && outcome.started) plan.status = 'started';
         plans.set(plan.id, plan);
         return { ...outcome, plan };
+      },
+      // Issue #265: queue-management intents act on queue state through the
+      // panel's own actions. Destructive wipes arm first (issue #189's two-step
+      // pattern) and execute only on an explicit confirmation phrase. Returns
+      // null to fall through to normal routing (this is not a queue action).
+      queueManage: (text: string, intent: JobIntent) => {
+        const armed = queueManager.isArmed();
+        // Armed window: an explicit confirmation phrase executes the wipe;
+        // ANY other message closes the window (a stale armed state must never
+        // fire on an unrelated later "go ahead" in ordinary chat).
+        if (armed) {
+          if (matchesQueueConfirm(text)) return queueManager.confirmWipe();
+          queueManager.disarm();
+        }
+        switch (intent) {
+          case 'queue-clear':
+            return queueManager.armWipe();
+          case 'queue-stop':
+            return queueManager.stop();
+          case 'queue-remove-failed':
+            return queueManager.removeFailed();
+          case 'queue-include':
+            return queueManager.includeAll();
+          default:
+            return null;
+        }
       },
       detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
       // Fix 1: every chat turn (even "hi") emits activity through the tracker.
@@ -1127,7 +1186,10 @@ function registerIpc(): void {
   // the agent skips them and they leave the run view. Rows already terminal
   // keep their history. Broadcasting the queue is what flips the run modal
   // into its "run stopped" end state.
-  ipcMain.handle('apply:cancel-all', () => {
+  // Issue #265: the mechanics live in stopAllApplyRows so the chat
+  // queue-manager ("stop the run") runs the exact same code path as the
+  // panel's Stop button.
+  const stopAllApplyRows = (): { ok: boolean; cancelled?: number; error?: string } => {
     try {
       const rows = applyStore!.list();
       let n = 0;
@@ -1162,7 +1224,9 @@ function registerIpc(): void {
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }
-  });
+  };
+
+  ipcMain.handle('apply:cancel-all', () => stopAllApplyRows());
 
   // Retry a failed application: failed -> queued, then immediately process it.
   ipcMain.handle('apply:retry', async (_e, jobId: string) => {
