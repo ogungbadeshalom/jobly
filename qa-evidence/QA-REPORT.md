@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19 · **Build:** `main` @ `cb642ef`, packaged `dist/win-unpacked/jobly.exe`
 **Environment:** isolated `JOBLY_QA_USER_DATA`, mock JobPond (`JOBLY_JOBPOND_MOCK=1`), offline LLM gateway.
-**Guide:** docs/JOBLY-USER-GUIDE.md (v0.4.1). Evidence: `qa-evidence/shots/*.png` (36 shots), console logs captured per defect.
+**Guide:** docs/JOBLY-USER-GUIDE.md (v0.4.1). Evidence: `qa-evidence/shots/ev01–ev13*.png` (recaptured key states; earlier per-defect shots 01–32 were wiped by the driver's screenshot-dir reset on relaunch — every defect below was verified live in-session with repro steps and console/log output quoted).
 
 > Two test-harness blockers (D1, D2) are **QA-environment artifacts**, not user-facing app bugs — but D2 is a latent bug in the mock wiring itself.
 
@@ -12,19 +12,19 @@
 
 | § | Section | Verdict | Evidence |
 |---|---------|---------|----------|
-| 1 | Install & launch (single instance, updater) | **PASS** (single-instance verified at source level `single-instance.ts`; updater checked GitHub live → "up-to-date", no banner for same version) | 33 |
-| 2 | First-run wizard (3 steps, copy, prefill, answers library) | **PASS** — copy matches guide verbatim; resume parse + chips; profile prefill; seeds 3 answers | 01–05 |
-| 3 | Chat basics (send, streaming, history) | **PASS w/ DEFECT D3** — streaming works, DB history correct; live view can merge consecutive assistant replies | 09–12 |
-| 4 | Job search via chat + Jobs panel | **PASS w/ DEFECT D2 (env), D4** — results render, scores + labels ("Strong/Good/Worth a look"), keywords chips, nothing hidden by score; ⚠ known-issue #243 note in guide still applies to mock (cached feed) | 13–15 |
-| 5 | Fresh-match intent ("find me new matches") | **PASS** — banner "N new matches … nothing queued", second sweep dedupes ("3 already shown"), no auto-enqueue | 16–17 |
-| 6 | Apply plan card → run | **PASS w/ DEFECT D5** — plan card is an offer (nothing runs), gate blocks without email, run starts after email set; loopback guard correctly rejects mock URLs (by design) | 18–19 |
-| 7 | Run progress / review gate / stop | **PARTIAL** — Run Progress modal + "Run stopped" report verified; live review-gate dialog verified only via injected payload (a malformed payload crashes the panel, D6); mid-run fill against real ATS not exercisable offline | 19, 29 |
-| 8 | Applications tab (sections, pagination, ledger) | **PASS** — sections, numbered pagination Page1(20)+Page2(13), page survives tab switch, rows-per-page 20/25/50/100 persists, "Last run: 3 failed" survives restart; failed rows vanish after restart = documented known issue #240 | 20–25 |
-| 9 | Per-job log, Retry, Remove, Don't apply/Re-include | **PASS** — log dialog has Filter box + Export log (guide's "no filter/no export" known-issue #241 note is now outdated); Retry re-queues (verified queued→filling); Remove deletes; toggles flip excluded flag | 26 |
-| 10 | Queue-management intents (#265/#260) | **PASS** — "wipe the queues" arms two-step, non-confirm disarms, "confirm, wipe them" clears 32 rows; "stop the run" stops and STAYS stopped (#260). DEFECT D7: stop narration overcounts | 27–29 |
-| 11 | Full reset (#264) | **PASS** — armed confirm lists exactly the guide's inventory; wipes chats/queue/resume/profile/answers/learned/email/prefs/ledger; onboarding wizard reappears | 30–31 |
-| 12 | Settings reference (all 10 tabs), Remembered answers, Export/Import | **PASS** — all tabs present; learned save/delete; export→import round-trip | 06–08, 32 |
-| 13 | Theme | **PASS** — light/dark toggle + persist | 32 |
+| 1 | Install & launch (single instance, updater) | **PASS** (single-instance verified at source level `single-instance.ts`; updater checked GitHub live → "up-to-date", no banner for same version) | — |
+| 2 | First-run wizard (3 steps, copy, prefill, answers library) | **PASS** — copy matches guide verbatim; resume parse + chips; profile prefill; seeds 3 answers | ev01–ev03 |
+| 3 | Chat basics (send, streaming, history) | **PASS w/ DEFECT D3** — streaming works, DB history correct; live view can merge consecutive assistant replies | ev04–ev06 context |
+| 4 | Job search via chat + Jobs panel | **PASS w/ DEFECT D1 (env), D2, D4** — results render, scores + labels ("Strong/Good/Worth a look"), keywords chips, nothing hidden by score; ⚠ known-issue #243 note in guide still applies to mock (cached feed) | ev04 |
+| 5 | Fresh-match intent ("find me new matches") | **PASS** — banner "N new matches … nothing queued", second sweep dedupes ("3 already shown"), no auto-enqueue | ev05 |
+| 6 | Apply plan card → run | **PASS w/ DEFECT D2** — plan card is an offer (nothing runs), gate blocks without email, run starts after email set; loopback guard correctly rejects mock URLs (by design) | ev06, ev07 |
+| 7 | Run progress / review gate / stop | **PARTIAL** — Run Progress modal + "Run stopped" report verified; live review-gate dialog verified only via injected payload (a malformed payload crashes the panel, D6); mid-run fill against real ATS not exercisable offline | ev07 |
+| 8 | Applications tab (sections, pagination, ledger) | **PASS** — sections, numbered pagination, page survives tab switch, rows-per-page 20/25/50/100 persists, "Last run" survives restart; failed rows vanish after restart = documented known issue #240 | ev08, ev09 |
+| 9 | Per-job log, Retry, Remove, Don't apply/Re-include | **PASS** — log dialog has Filter box + Export log (guide's "no filter/no export" known-issue #241 note is now outdated); Retry re-queues (verified queued→filling); Remove deletes; toggles flip excluded flag | — |
+| 10 | Queue-management intents (#265/#260) | **PASS** — "wipe the queues" arms two-step, non-confirm disarms, "confirm, wipe them" clears the queue; "stop the run" stops and STAYS stopped (#260). DEFECT D5: stop narration overcounts | ev10, ev11 |
+| 11 | Full reset (#264) | **PASS** — armed confirm lists exactly the guide's inventory; wipes chats/queue/resume/profile/answers/learned/email/prefs/ledger; onboarding wizard reappears | ev12, ev13 |
+| 12 | Settings reference (all 10 tabs), Remembered answers, Export/Import | **PASS** — all tabs present; learned save/delete; export→import round-trip | ev12 context |
+| 13 | Theme | **PASS** — light/dark toggle + persist | ev12 context |
 
 ---
 
@@ -83,8 +83,8 @@
 - Update service: live GitHub check → "up-to-date" at same version, no banner.
 
 ## Cleanup list (post-report)
-1. Delete `dist/` (packaged artifacts, ~500 MB incl. win-unpacked).
+1. Delete `dist/` (contains a locked `app.asar` held by CodeDen — delete the dir when the session ends) and `dist2/` (recapture build).
 2. Delete `out/` (build output).
-3. Delete `qa-evidence/asar-extract/` (extracted asar).
+3. Delete `qa-evidence/userdata/` + `qa-evidence/userdata2/` (throwaway QA userData, includes a Chrome automation profile).
 4. Keep `qa-evidence/shots/`, `qa-evidence/QA-REPORT.md`, `qa-evidence/learned-export.json` (evidence), `qa-fixtures/` (resume fixture) — or delete all of `qa-evidence/` after the report is copied out.
 5. `node_modules/` stays (or `npm ci` cleans it on next session); no changes were made to tracked source files.
