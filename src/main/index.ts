@@ -1085,7 +1085,29 @@ function registerIpc(): void {
     // output (fitScore/matchedKeywords), so this single gate validation keeps
     // the fit data through approve()'s internal re-validation instead of
     // nulling it (the QA-observed fit_score null in approvals.db).
-    approvals!.approve(validateApprovalJob(job));
+    const safe = validateApprovalJob(job);
+    approvals!.approve(safe);
+    // Issue #283 D4 (approve-inverted queue, V14-1): an approved search result
+    // is QUEUED BY DEFAULT the moment it lands — enqueue immediately (same
+    // idempotent-per-job_id mechanics the plan/run path uses) and broadcast,
+    // so the Jobs panel shows the Queued / Don't-apply chips and a correct
+    // queued count right away instead of waiting for a plan or run start.
+    try {
+      applyStore!.enqueue({
+        id: safe.id,
+        title: safe.title,
+        company: safe.company,
+        url: safe.url,
+        source: safe.source,
+        fitScore: safe.fitScore
+      });
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+    } catch {
+      // The approvals DB write already succeeded; a queue hiccup must not
+      // fail the approval — the next plan/run start re-enqueues (idempotent).
+    }
     return { ok: true };
   });
 
