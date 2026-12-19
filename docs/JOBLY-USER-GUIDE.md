@@ -270,7 +270,7 @@ Everything in **Settings**, tab by tab:
 - **Memory gateway URL** — optional advanced setting: a server that remembers your preferences and application history between runs. Jobly works fine without it; the status line shows the last sync result, and a failed sync falls back to local storage.
 - **Updates** — current version, "Install updates automatically on quit" toggle, **Check for updates**.
 - **Chrome profile** — readout of the Chrome profile Jobly detected and the one your last run used.
-- **Data** — **Export learned answers** / **Import learned answers** (backup or move your answer bank; import is capped at 5,000 rows), and **Reset all data** (two-click confirm — erases all settings data).
+- **Data** — **Export learned answers** / **Import learned answers** (backup or move your answer bank; import is capped at 5,000 rows), and **Reset all data** — a complete reset (two-click confirm). The confirm states exactly what is removed: **all chats**, the **apply queue and application history**, your **resume**, **profile and saved answers** (including C.Q pairs), **learned answers**, **email accounts and access**, **preferences**, and local **run logs**. The only thing kept is the Chrome automation profile and its site logins, so future applications still work.
 
 ---
 

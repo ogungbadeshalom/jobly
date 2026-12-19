@@ -44,10 +44,10 @@ async function openEmailTab(clearEmailConfig = vi.fn(() => Promise.resolve({ ok:
   return clearEmailConfig;
 }
 
-async function openPreferencesTab(resetSettings = vi.fn(() => Promise.resolve({ ok: true }))) {
+async function openPreferencesTab(wipeAllData = vi.fn(() => Promise.resolve({ ok: true, cancelled: 0 }))) {
   __setApiOverride({
     getSettings: () => Promise.resolve(settingsFixture()),
-    resetSettings
+    wipeAllData
   });
   render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
   fireEvent.click(await screen.findByRole('tab', { name: 'Preferences' }));
@@ -76,22 +76,24 @@ describe('#189 destructive confirmation — Remove email access', () => {
 });
 
 describe('#189 destructive confirmation — Reset all data', () => {
+  // Issue #264: the button now executes the COMPLETE reset (wipeAllData —
+  // all chats + user/application data), keeping the #189 two-step confirm.
   it('first click ARMS (does not reset); label changes to confirm', async () => {
-    const resetSettings = vi.fn(() => Promise.resolve({ ok: true }));
-    __setApiOverride({ resetSettings });
+    const wipeAllData = vi.fn(() => Promise.resolve({ ok: true, cancelled: 0 }));
+    __setApiOverride({ wipeAllData });
     await openPreferencesTab();
     const btn = screen.getByTestId('reset-all-btn');
     fireEvent.click(btn);
-    expect(resetSettings).not.toHaveBeenCalled();
-    expect(btn.textContent).toMatch(/confirm|erase/i);
+    expect(wipeAllData).not.toHaveBeenCalled();
+    expect(btn.textContent).toMatch(/confirm|wipe/i);
   });
 
   it('second click on the armed button executes the reset', async () => {
-    const resetSettings = vi.fn(() => Promise.resolve({ ok: true }));
-    await openPreferencesTab(resetSettings);
+    const wipeAllData = vi.fn(() => Promise.resolve({ ok: true, cancelled: 0 }));
+    await openPreferencesTab(wipeAllData);
     const btn = screen.getByTestId('reset-all-btn');
     fireEvent.click(btn); // arm
     fireEvent.click(btn); // confirm
-    await waitFor(() => expect(resetSettings).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(wipeAllData).toHaveBeenCalledTimes(1));
   });
 });

@@ -171,6 +171,16 @@ export class ChatStore {
     this.flush();
   }
 
+  /**
+   * Issue #264 complete reset: drop every conversation and message. Schema
+   * stays intact — the store remains usable (new conversations work).
+   */
+  clearAll(): void {
+    this.db.run('DELETE FROM messages');
+    this.db.run('DELETE FROM conversations');
+    this.flush();
+  }
+
   /** Set the conversation title from its first user message if still default. */
   maybeAutoTitle(conversationId: number, firstUserMessage: string): void {
     const conv = this.getConversation(conversationId);

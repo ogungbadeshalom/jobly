@@ -94,6 +94,8 @@ const baseApi: Api = {
   getMemoryStatus: () =>
     Promise.resolve({ enabled: false, url: '', lastSyncOk: null, lastSyncAt: null, localCount: 0 }),
   resetSettings: () => Promise.resolve({ ok: true }),
+  // Issue #264: single-click complete reset
+  wipeAllData: () => Promise.resolve({ ok: true, cancelled: 0 }),
   checkApplyGate: () => Promise.resolve({ ok: true }),
   // Auto-update (v0.3.3)
   getUpdateState: () => Promise.resolve({ status: 'idle' }),
