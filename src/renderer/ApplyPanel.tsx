@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useDialogA11y } from './dialog-a11y';
 import { ProfilePicker } from './ProfilePicker';
-import { groupQueue, QueueSection } from './apply-groups';
+import { groupQueue, QueueSection, pageCount, clampPage, pageWindow } from './apply-groups';
 
 /** Feature 5 (Actify replication): one per-job log entry (read-only). */
 export interface JobLogEntryView {
@@ -99,6 +99,10 @@ interface Props {
   onGetJobLog?: (jobId: string) => Promise<JobLogEntryView[]>;
   /** Feature 5: live per-job log entry while the job is active. */
   onJobLogEntry?: (cb: (payload: { jobId: string; entry: JobLogEntryView }) => void) => () => void;
+  /** Issue #263: rows per page in the tab variant's sections (default 20). */
+  pageSize?: number;
+  /** Issue #263: the user picked a different page size (App persists it). */
+  onPageSizeChange?: (size: number) => void;
 }
 
 const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
@@ -111,8 +115,11 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   cancelled: "Won't apply"
 };
 
-/** v0.4.1 redesign: rows shown per section before a "Show 20 more" button. */
+/** v0.4.1 redesign: rows shown per section before pagination kicks in.
+ * Issue #263: the page size is user-configurable (header select), 20 default. */
 const SECTION_PAGE_SIZE = 20;
+/** Issue #263: allowed page sizes for the "Rows per page" select. */
+export const PAGE_SIZE_OPTIONS = [20, 25, 50, 100];
 
 /**
  * Application progress + review-before-submit panel (slice #5, Linear-clean
@@ -139,18 +146,23 @@ export function ApplyPanel({
   onLearn,
   onDismissReview,
   onGetJobLog,
-  onJobLogEntry
+  onJobLogEntry,
+  pageSize = SECTION_PAGE_SIZE,
+  onPageSizeChange
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
   // and a per-question error when it does not.
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [learnError, setLearnError] = useState<Record<string, string>>({});
-  // v0.4.1 redesign: per-section collapse + how many extra rows the user has
-  // revealed. Collapsed state is user-owned (survives live queue updates);
-  // sections default from collapsedByDefault.
+  // v0.4.1 redesign: per-section collapse. Collapsed state is user-owned
+  // (survives live queue updates); sections default from collapsedByDefault.
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [expandedBy, setExpandedBy] = useState<Record<string, number>>({});
+  // Issue #263: per-section current page (1-based). Kept across collapse/
+  // expand, live queue updates and tab switches (the tab view stays mounted);
+  // clamped to the section's real page count at render so a shrinking queue
+  // never leaves a blank page.
+  const [pagesBy, setPagesBy] = useState<Record<string, number>>({});
   const reviewDialogRef = useDialogA11y(!!review, onDismissReview);
   // Feature 5: per-job log dialog — backfilled on open, streamed live.
   const [logJobId, setLogJobId] = useState<string | null>(null);
@@ -292,6 +304,24 @@ export function ApplyPanel({
           </div>
         )}
         <div className="apply-head-actions">
+          {/* Issue #263: page size for the tab variant's numbered pagination.
+              Only when the caller persists it (App wires the preference). */}
+          {isTab && onPageSizeChange && (
+            <label className="apply-page-size">
+              Rows per page{' '}
+              <select
+                aria-label="Rows per page"
+                value={PAGE_SIZE_OPTIONS.includes(pageSize) ? pageSize : PAGE_SIZE_OPTIONS[0]}
+                onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              >
+                {PAGE_SIZE_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {/* Issue #153: named browser profile picker — only when wired. */}
           {onProfileChange && (
             <ProfilePicker value={profileId ?? 'default'} onChange={onProfileChange} />
@@ -324,10 +354,9 @@ export function ApplyPanel({
                 onToggle={() =>
                   setCollapsed((prev) => ({ ...prev, [section.key]: !(prev[section.key] ?? section.collapsedByDefault) }))
                 }
-                expandedBy={expandedBy[section.key] ?? 0}
-                onShowMore={() =>
-                  setExpandedBy((prev) => ({ ...prev, [section.key]: (prev[section.key] ?? 0) + SECTION_PAGE_SIZE }))
-                }
+                page={pagesBy[section.key] ?? 1}
+                onPageChange={(p) => setPagesBy((prev) => ({ ...prev, [section.key]: p }))}
+                pageSize={pageSize}
                 onToggleExcluded={onToggleExcluded}
                 onRetry={onRetry}
                 onRemove={onRemove}
@@ -652,14 +681,16 @@ function ApplyRow({
   );
 }
 
-/** Collapsible section with a count header and pagination for the tab
- * variant. Empty sections render nothing. */
+/** Collapsible section with a count header and numbered pagination
+ * (Page 1 … Page n, issue #263) for the tab variant. Empty sections render
+ * nothing. */
 function QueueSectionView({
   section,
   collapsed,
   onToggle,
-  expandedBy,
-  onShowMore,
+  page,
+  onPageChange,
+  pageSize,
   onToggleExcluded,
   onRetry,
   onRemove,
@@ -669,12 +700,17 @@ function QueueSectionView({
   section: QueueSection;
   collapsed: boolean;
   onToggle: () => void;
-  expandedBy: number;
-  onShowMore: () => void;
+  page: number;
+  onPageChange: (page: number) => void;
+  pageSize: number;
 } & RowActionProps): React.ReactElement | null {
   if (section.rows.length === 0) return null;
-  const visible = collapsed ? [] : section.rows.slice(0, SECTION_PAGE_SIZE + expandedBy);
-  const hiddenCount = collapsed ? 0 : section.rows.length - visible.length;
+  const pages = pageCount(section.rows.length, pageSize);
+  const current = clampPage(page, section.rows.length, pageSize);
+  const visible = collapsed
+    ? []
+    : section.rows.slice((current - 1) * pageSize, current * pageSize);
+  const window_ = pageWindow(pages, current);
   return (
     <>
       <li className="apply-section" data-section={section.key}>
@@ -703,11 +739,46 @@ function QueueSectionView({
           onViewLog={onViewLog}
         />
       ))}
-      {hiddenCount > 0 && (
-        <li className="apply-show-more-wrap">
-          <button className="apply-show-more" onClick={onShowMore}>
-            Show 20 more ({hiddenCount})
-          </button>
+      {!collapsed && pages > 1 && (
+        <li className="apply-pagination-wrap">
+          <nav className="apply-pagination" aria-label={`Pagination for ${section.label}`}>
+            <button
+              className="apply-page-prev"
+              disabled={current <= 1}
+              aria-label="Previous page"
+              title="Previous page"
+              onClick={() => onPageChange(current - 1)}
+            >
+              ‹
+            </button>
+            {window_.map((item, i) =>
+              item === 'gap' ? (
+                <span key={`gap-${i}`} className="apply-page-gap" aria-hidden="true">
+                  …
+                </span>
+              ) : (
+                <button
+                  key={item}
+                  className={`apply-page-num${item === current ? ' current' : ''}`}
+                  aria-label={`Page ${item}`}
+                  aria-current={item === current ? 'page' : undefined}
+                  disabled={item === current}
+                  onClick={() => onPageChange(item)}
+                >
+                  {item}
+                </button>
+              )
+            )}
+            <button
+              className="apply-page-next"
+              disabled={current >= pages}
+              aria-label="Next page"
+              title="Next page"
+              onClick={() => onPageChange(current + 1)}
+            >
+              ›
+            </button>
+          </nav>
         </li>
       )}
     </>
