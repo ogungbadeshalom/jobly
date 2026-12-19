@@ -5,7 +5,14 @@
  * narrates; otherwise normal chat.
  */
 
-export type JobIntent = 'search' | 'apply' | 'match' | null;
+export type QueueIntent =
+  | 'queue-stop'
+  | 'queue-clear'
+  | 'queue-remove-failed'
+  | 'queue-include'
+  | 'queue-confirm';
+
+export type JobIntent = 'search' | 'apply' | 'match' | QueueIntent | null;
 
 const NUMBER_WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5,
@@ -68,10 +75,72 @@ const APPLY_PATTERNS: RegExp[] = [
 // Negated apply intent ("don't apply to these jobs", "stop applying") must
 // NEVER reach the apply pipeline — with the autonomy fix that would START a
 // run the user explicitly declined. Checked before APPLY_PATTERNS.
+// Issue #265: "fill" is an apply verb too (APPLY_PATTERNS ends with
+// fill…application) — the negation guard must cover stop-phrasings built on
+// it ("don't fill any more applications"), which previously routed APPLY and
+// started a run.
 const APPLY_NEGATION_PATTERNS: RegExp[] = [
-  /\b(do\s*not|don'?t|stop|no)\b[^.?!]*\bapply(ing)?\b/i,
-  /\bapply(ing)?\b[^.?!]*\b(not|never|no more|stop)\b/i
+  /\b(do\s*not|don'?t|stop|no)\b[^.?!]*\b(apply(ing)?|fill(ing)?)\b/i,
+  /\b(apply(ing)?|fill(ing)?)\b[^.?!]*\b(not|never|no more|stop)\b/i
 ];
+
+/**
+ * Issue #265: queue-management intents. The dispatch table had no management
+ * verbs, so destructive/stop instructions misread as work requests — the
+ * search pipeline auto-enqueues every fetched job (literally "queues MORE
+ * jobs") and stop-phrasings could even start runs. These patterns are checked
+ * BEFORE search/apply/match: a management verb aimed at the queue must act on
+ * queue state, never fetch new jobs or start work.
+ *
+ * Every pattern pairs a management verb with queue/panel context (job nouns,
+ * "queue", "run", "applications") so ordinary chat mentioning the words
+ * separately ("I need to wipe my hard drive to fix jobs performance") stays
+ * null. KEPT DELIBERATELY CONSERVATIVE — a false management match silently
+ * blocks a legitimate search, so each verb demands its queue context in the
+ * SAME clause-span.
+ */
+
+// "wipe the queues", "clear my queue", "wipe/clear the jobs in the
+// applications panel" — destructive. Paired verb+context within one span.
+const QUEUE_CLEAR_PATTERNS: RegExp[] = [
+  String.raw`\b(wipe|clear|empty|purge|flush|reset)\b[^.?!]{0,40}?\b(queues?|jobs?|roles?|positions?|openings?|applications?|panel)\b`,
+  String.raw`\b(queues?|jobs?|roles?|positions?|openings?|applications?)\b[^.?!]{0,40}?\b(wipe|wiped|cleared|empty|emptied|purged|flushed|reset)\b`,
+  String.raw`\bget\s+rid\s+of\b[^.?!]{0,60}?\b(all\s+)?(the\s+)?(queues?|jobs?|roles?|positions?|openings?|applications?)\b`,
+  String.raw`\b(remove|delete)\b[^.?!]{0,40}?\b(all|any)\b[^.?!]{0,40}?\b(queues?|jobs?|roles?|positions?|openings?|applications?)\b`
+].map((s) => new RegExp(s, 'i'));
+
+// "stop the run", "pause the run", "stop everything", "cancel the whole run"
+// — halts the active apply run. Note "stop applying" is intentionally ABSENT:
+// the apply negation guard already nulls it and it must not become a stop
+// action with run semantics (a plain refusal is the correct old behavior).
+const QUEUE_STOP_PATTERNS: RegExp[] = [
+  String.raw`\b(stop|halt|abort|kill|end|cancel|pause|hold)\b[^.?!]{0,40}?\b(the\s+)?(whole\s+|entire\s+|current\s+)?(run|runs?|everything|all|batch|loop)\b`,
+  String.raw`\b(put|hold)\b[^.?!]{0,20}?\b(everything|the\s+run|it\s+all)\b[^.?!]{0,20}?\b(on\s+(hold|pause)|on\s+ice)\b`
+].map((s) => new RegExp(s, 'i'));
+
+// "remove the failed jobs/rows", "clean up failed applications" — dead-row
+// cleanup (the panel's Remove action, issue #188).
+const QUEUE_REMOVE_FAILED_PATTERNS: RegExp[] = [
+  String.raw`\b(remove|delete|clean\s*up|clear|drop)\b[^.?!]{0,40}?\b(the\s+|all\s+)?(failed|dead|errored?|stuck)\b[^.?!]{0,40}?\b(rows?|jobs?|roles?|positions?|applications?|ones?)\b`,
+  String.raw`\b(failed|dead|errored?|stuck)\b[^.?!]{0,40}?\b(rows?|jobs?|roles?|applications?|ones?)\b[^.?!]{0,40}?\b(remove|delete|go|gone)\b`
+].map((s) => new RegExp(s, 'i'));
+
+// "re-include the excluded jobs", "put the excluded jobs back" — returns
+// excluded rows to the working queue (the panel's Include action).
+const QUEUE_INCLUDE_PATTERNS: RegExp[] = [
+  String.raw`\b(re-?include|un-?exclude|include)\b[^.?!]{0,40}?\b(excluded|skipped|removed)\b[^.?!]{0,40}?\b(jobs?|roles?|positions?|applications?|ones?|rows?)\b`,
+  String.raw`\b(excluded|skipped)\b[^.?!]{0,40}?\b(jobs?|roles?|positions?|applications?|ones?|rows?)\b[^.?!]{0,40}?\b(back|again|re-?include|include)\b`,
+  String.raw`\bput\b[^.?!]{0,40}?\b(excluded|skipped)\b[^.?!]{0,40}?\b(jobs?|roles?|positions?|applications?|ones?|rows?)\b[^.?!]{0,40}?\bback\b`
+].map((s) => new RegExp(s, 'i'));
+
+// Explicit confirmation of a pending destructive action ("yes, wipe them",
+// "confirm", "do it"). Matched ONLY while a wipe is armed (index.ts checks
+// this before treating the message as queue-confirm). Anchored to the START
+// of the message: "are you sure the queue is big?" must NOT execute a wipe —
+// only a message that OPENS with the confirmation does.
+const QUEUE_CONFIRM_PATTERNS: RegExp[] = [
+  String.raw`^\s*(yes|yeah|yep|yup|confirm|confirmed|sure|do\s+it|go\s+ahead|proceed)\b`
+].map((s) => new RegExp(s, 'i'));
 
 // "jobs matching my resume" / "roles that match my resume" / "based on my
 // resume" / "fit my CV" — search + score emphasis (bug 2: these were being
@@ -83,15 +152,31 @@ const MATCH_PATTERNS: RegExp[] = [
 ];
 
 /**
+ * True when the message matches an explicit confirmation phrase. Only
+ * meaningful while a destructive queue action is armed (the caller checks the
+ * armed state) — "sure" in ordinary chat must stay normal LLM chat.
+ */
+export function matchesQueueConfirm(message: string): boolean {
+  if (typeof message !== 'string') return false;
+  return QUEUE_CONFIRM_PATTERNS.some((p) => p.test(message));
+}
+
+/**
  * Pure intent detector. Returns the routed pipeline ('search' | 'apply' |
- * 'match') or null for normal chat. Order matters: apply/match are more
- * specific than search, and a NEGATED apply ("don't apply to these jobs")
- * must never route to the apply pipeline — it would start a run the user
- * explicitly declined.
+ * 'match' | queue-management intents) or null for normal chat. Order matters:
+ * 1. queue-management FIRST — a management verb aimed at the queue must act
+ *    on queue state, never fetch jobs (search auto-enqueues) or start runs.
+ * 2. apply/match are more specific than search, and a NEGATED apply
+ *    ("don't apply to these jobs") must never route to the apply pipeline —
+ *    it would start a run the user explicitly declined.
  */
 export function detectJobIntent(message: string): JobIntent {
   if (typeof message !== 'string' || message.trim() === '') return null;
   const negatedApply = APPLY_NEGATION_PATTERNS.some((p) => p.test(message));
+  if (QUEUE_CLEAR_PATTERNS.some((p) => p.test(message))) return 'queue-clear';
+  if (QUEUE_STOP_PATTERNS.some((p) => p.test(message))) return 'queue-stop';
+  if (QUEUE_REMOVE_FAILED_PATTERNS.some((p) => p.test(message))) return 'queue-remove-failed';
+  if (QUEUE_INCLUDE_PATTERNS.some((p) => p.test(message))) return 'queue-include';
   if (!negatedApply) {
     if (MATCH_PATTERNS.some((p) => p.test(message))) return 'match';
     if (APPLY_PATTERNS.some((p) => p.test(message))) return 'apply';

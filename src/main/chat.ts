@@ -4,6 +4,7 @@ import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent, JobIntent } from './intent-router';
 import { scrubPrivacyViolations } from './privacy-guard';
 import type { PlanCard } from './apply-plan';
+import type { QueueManageResult } from './queue-manage';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
 export interface JobSearchOutcome {
@@ -42,6 +43,21 @@ export interface ChatStreamHandlers {
    * clarifying reply — never silence after an announcement.
    */
   applyIntent?: (text: string) => Promise<ApplyStartOutcome> | ApplyStartOutcome;
+  /**
+   * Issue #265: when set, queue-management messages ("wipe the queues",
+   * "stop the run", "remove the failed jobs") run THIS handler instead of the
+   * search/apply pipelines — a management verb must act on queue state, never
+   * fetch jobs (the search pipeline auto-enqueues) or start runs.
+   *
+   * The handler sees EVERY turn (it also owns the armed-destructive confirm
+   * window, which must catch a bare "yes"). Return null to continue normal
+   * routing (the message was not a queue action); return a result to end the
+   * turn with that narration.
+   */
+  queueManage?: (
+    text: string,
+    intent: JobIntent
+  ) => Promise<QueueManageResult | null> | QueueManageResult | null;
   /** Intent predicate override (index.ts adds its legacy isJobIntent patterns). */
   detectIntent?: (text: string) => boolean;
   /** Optional Settings-derived context (career history roles) for the system prompt. */
@@ -161,13 +177,45 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
     { name: 'apply blocked', text: applyStartNarration({ ok: false, blocked: ['profile'] }) },
     { name: 'apply profile-in-use', text: applyStartNarration({ ok: false, blocked: ['profile-in-use'] }) },
     { name: 'apply empty', text: applyStartNarration({ ok: true, started: false, queued: 0 }) },
-    { name: 'apply clarifying', text: applyClarifyingReply() }
+    { name: 'apply clarifying', text: applyClarifyingReply() },
+    // Issue #265: queue-management narrations — every manager reply must be
+    // act-or-ask compliant (reports the action or asks the confirm question).
+    {
+      name: 'queue wipe armed',
+      text: queueManageNarration({
+        ok: true,
+        armed: true,
+        message:
+          'That clears the apply queue — 2 queued jobs will be excluded and 1 failed/cancelled row will be removed (submitted applications stay as history). Reply "confirm" to go ahead, or tell me to leave things as they are.'
+      })
+    },
+    {
+      name: 'queue wipe done',
+      text: queueManageNarration({ ok: true, message: 'Done — the queue is cleared: 2 queued jobs excluded, 1 failed/cancelled row removed. Submitted applications stay as history.' })
+    },
+    {
+      name: 'queue stop',
+      text: queueManageNarration({ ok: true, message: 'Stopped. 2 rows cancelled or skipped; the run progress shows the end state.' })
+    },
+    {
+      name: 'queue stop idle',
+      text: queueManageNarration({ ok: true, message: 'Nothing was running — the queue is already idle.' })
+    }
   ];
 }
 
 /** Clarifying reply when apply intent fires with no runner wired. */
 export function applyClarifyingReply(): string {
   return 'I found your queued jobs — start the run with the "Start applying" button in the Applications panel (it pauses for your review before any submission), or tell me which ones to skip first.';
+}
+
+/**
+ * Issue #265: narration corpus entry for queue-management replies. The
+ * manager's messages are act-or-ask compliant by construction (they report
+ * the action taken or ask the confirm question).
+ */
+export function queueManageNarration(outcome: QueueManageResult): string {
+  return ensureActOrAsk(outcome.message);
 }
 
 /**
@@ -219,6 +267,18 @@ export async function handleChatSend(
 
   // v2 QA defect 1: route job-intent messages to the pipeline and return —
   // the LLM must NOT also reply (it would race the modal with a refusal).
+  // Issue #265: the queue manager sees EVERY turn first — it must catch the
+  // confirmation of an armed destructive action ("yes, do it" matches no
+  // intent pattern) and owns all queue-management routing.
+  const routedIntent: JobIntent = detectJobIntent(userText);
+  if (handlers.queueManage) {
+    const queueOutcome = await handlers.queueManage(userText, routedIntent);
+    if (queueOutcome) {
+      const narration = queueManageNarration(queueOutcome);
+      const assistant = store.appendMessage(conversationId, 'assistant', narration);
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+  }
   const isJobIntent = handlers.detectIntent
     ? handlers.detectIntent(userText)
     : detectJobIntent(userText) !== null;
