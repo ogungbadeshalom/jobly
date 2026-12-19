@@ -34,8 +34,13 @@ export interface QueueManageResult {
 
 export interface QueueManagerDeps {
   rows: () => QueueRowLike[];
-  /** Global stop (apply:cancel-all mechanics): cancel live rows, skip queued. */
-  stopAll: () => { ok: boolean; cancelled?: number; error?: string };
+  /**
+   * Global stop (apply:cancel-all mechanics): cancel live rows, skip queued.
+   * Issue #283 D5: the two actions are reported separately — the merged
+   * `cancelled` count read as "36 rows cancelled or skipped" when 1 row was
+   * cancelled and 35 were merely skipped (still queued, just excluded).
+   */
+  stopAll: () => { ok: boolean; cancelled?: number; skipped?: number; error?: string };
   /** Remove one terminal row (apply:remove-row mechanics, issue #188). */
   removeRow: (jobId: string) => { ok: boolean; error?: string };
   /** Set the exclusion flag (apply:toggle-excluded mechanics). */
@@ -88,13 +93,22 @@ export class QueueManager {
     if (!r.ok) {
       return { ok: false, message: `I couldn't stop the run: ${r.error ?? 'unknown error'}. Try the Stop button in the run progress modal.` };
     }
-    const n = r.cancelled ?? 0;
+    // Issue #283 D5: report what ACTUALLY happened — cancelled rows were live
+    // (filling/awaiting-review); skipped rows were queued and are now excluded.
+    const cancelled = r.cancelled ?? 0;
+    const skipped = r.skipped ?? 0;
+    if (cancelled === 0 && skipped === 0) {
+      return {
+        ok: true,
+        message: 'Nothing was running — the queue is already idle.'
+      };
+    }
+    const parts: string[] = [];
+    if (cancelled > 0) parts.push(`${cancelled} cancelled`);
+    if (skipped > 0) parts.push(`${skipped} skipped`);
     return {
       ok: true,
-      message:
-        n === 0
-          ? 'Nothing was running — the queue is already idle.'
-          : `Stopped. ${n} row${n === 1 ? '' : 's'} cancelled or skipped; the run progress shows the end state.`
+      message: `Stopped. ${parts.join(', ')}; the run progress shows the end state.`
     };
   }
 

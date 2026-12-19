@@ -231,7 +231,7 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
     },
     {
       name: 'queue stop',
-      text: queueManageNarration({ ok: true, message: 'Stopped. 2 rows cancelled or skipped; the run progress shows the end state.' })
+      text: queueManageNarration({ ok: true, message: 'Stopped. 2 queued jobs skipped; the run progress shows the end state.' })
     },
     {
       name: 'queue stop idle',

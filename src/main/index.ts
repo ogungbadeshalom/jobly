@@ -1280,7 +1280,7 @@ function registerIpc(): void {
   // Issue #265: the mechanics live in stopAllApplyRows so the chat
   // queue-manager ("stop the run") runs the exact same code path as the
   // panel's Stop button.
-  const stopAllApplyRows = (): { ok: boolean; cancelled?: number; error?: string } => {
+  const stopAllApplyRows = (): { ok: boolean; cancelled?: number; skipped?: number; error?: string } => {
     try {
       // Issue #260 (BUG-2): arm the hard stop BEFORE the sweep. agent.cancel()
       // below fires onStateChange, whose auto-advance (processNextQueued)
@@ -1291,7 +1291,11 @@ function registerIpc(): void {
       // releases. Cleared only by an explicit user restart.
       agent!.stopRun();
       const rows = applyStore!.list();
+      // Issue #283 D5: cancelled (live rows) and skipped (queued rows, now
+      // excluded) are counted separately so the stop narration reports
+      // actual counts — "1 cancelled, 35 skipped", never a merged total.
       let n = 0;
+      let skipped = 0;
       for (const row of rows) {
         if (row.state === 'filling' || row.state === 'awaiting-review') {
           try {
@@ -1313,13 +1317,13 @@ function registerIpc(): void {
               reason: 'run stopped by user'
             });
           }
-          n++;
+          skipped++;
         }
       }
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
       }
-      return { ok: true, cancelled: n };
+      return { ok: true, cancelled: n, skipped };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }

@@ -18,7 +18,13 @@ function makeDeps(rows: QueueRowLike[]): QueueManagerDeps & { calls: string[] } 
     rows: () => rows,
     stopAll: () => {
       calls.push('stopAll');
-      return { ok: true, cancelled: rows.filter((r) => r.state === 'filling' || r.state === 'awaiting-review').length };
+      // #283 D5: the real stopAllApplyRows reports cancelled (live rows) and
+      // skipped (queued rows now excluded) separately.
+      return {
+        ok: true,
+        cancelled: rows.filter((r) => r.state === 'filling' || r.state === 'awaiting-review').length,
+        skipped: rows.filter((r) => r.state === 'queued' && !r.excluded).length
+      };
     },
     removeRow: (jobId) => {
       calls.push(`remove:${jobId}`);
@@ -40,13 +46,36 @@ const row = (id: string, state: string, excluded = 0): QueueRowLike => ({
 });
 
 describe('QueueManager — issue #265', () => {
-  it('stop() calls stopAll and reports the count', () => {
+  it('stop() calls stopAll and reports the counts', () => {
     const deps = makeDeps([row('j1', 'filling'), row('j2', 'queued')]);
     const m = new QueueManager(deps);
     const r = m.stop();
     expect(r.ok).toBe(true);
-    expect(r.message).toMatch(/Stopped\. 1 row cancelled or skipped/);
+    expect(r.message).toMatch(/Stopped\. 1 cancelled, 1 skipped/);
     expect(deps.calls).toEqual(['stopAll']);
+  });
+
+  it('stop() narration states actual counts — never "cancelled or skipped" (#283 D5)', () => {
+    // The QA repro: 36-row run stopped → 1 cancelled, 35 queued (skipped).
+    // The narration must report both real numbers, not a merged total.
+    const deps = makeDeps([row('j1', 'filling'), ...Array.from({ length: 35 }, (_, i) => row(`q${i}`, 'queued'))]);
+    const m = new QueueManager(deps);
+    const r = m.stop();
+    expect(r.ok).toBe(true);
+    expect(r.message).toContain('1 cancelled');
+    expect(r.message).toContain('35 skipped');
+    expect(r.message).not.toMatch(/cancelled or skipped/i);
+    // act-or-ask: still reports the action taken.
+    expect(r.message).toMatch(/Stopped\./);
+  });
+
+  it('stop() with only queued rows reports skips, not a merged count (#283 D5)', () => {
+    const deps = makeDeps([row('q1', 'queued'), row('q2', 'queued')]);
+    const m = new QueueManager(deps);
+    const r = m.stop();
+    expect(r.ok).toBe(true);
+    expect(r.message).toContain('2 skipped');
+    expect(r.message).not.toMatch(/cancelled or skipped/i);
   });
 
   it('stop() with an idle queue says so (act-or-ask)', () => {
