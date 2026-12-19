@@ -680,13 +680,33 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .apply-section-head:hover .apply-section-label { color: var(--text); }
-.apply-show-more-wrap { display: flex; justify-content: center; padding: 4px 0 2px; }
-.apply-show-more {
-  background: transparent; border: 1px solid var(--border); color: var(--muted);
-  border-radius: var(--radius-sm); padding: 4px 12px; font-size: 11px; font-weight: 600;
-  cursor: pointer; font-family: inherit; font-variant-numeric: tabular-nums;
+/* ── Issue #263: numbered pagination (Page 1 … Page n) per section ── */
+.apply-pagination-wrap { display: flex; justify-content: center; padding: 4px 0 2px; }
+.apply-pagination {
+  display: flex; align-items: center; gap: 4px;
+  font-variant-numeric: tabular-nums;
 }
-.apply-show-more:hover { border-color: var(--accent); color: var(--accent); }
+.apply-pagination button {
+  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  border-radius: var(--radius-sm); padding: 3px 9px; font-size: 11px; font-weight: 600;
+  cursor: pointer; font-family: inherit; min-width: 26px; line-height: 16px;
+}
+.apply-pagination button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.apply-pagination button:disabled { opacity: 0.45; cursor: default; }
+.apply-pagination button.current {
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent); cursor: default;
+}
+.apply-page-gap { color: var(--muted); font-size: 11px; padding: 0 2px; }
+/* Rows-per-page select in the panel header (issue #263). */
+.apply-page-size {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--muted); white-space: nowrap;
+}
+.apply-page-size select {
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  border-radius: var(--radius-sm); font-size: 11px; font-family: inherit;
+  padding: 3px 6px; font-variant-numeric: tabular-nums;
+}
 /* Compact one-line rows (tab variant): title + company inline, status chip and
    actions right-aligned, subtext (error / interview preview) as line two. */
 .apply-row.compact {
