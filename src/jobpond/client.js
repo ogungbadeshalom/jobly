@@ -275,7 +275,12 @@ function validateJob(job) {
   if (!job || typeof job !== 'object') {
     throw new Error('JobPond response is malformed: job entries must be objects');
   }
-  for (const field of ['id', 'title', 'company', 'url', 'source']) {
+  // Issue #259: `source` is informational (JobPond omits or nulls it on some
+  // pool entries) and is never used for URL loading, so it is tolerated like
+  // location/description with an "unknown" fallback. Security-relevant fields
+  // (id, title, company, url) stay strictly required; the http(s)-only URL
+  // boundary below is unchanged.
+  for (const field of ['id', 'title', 'company', 'url']) {
     if (typeof job[field] !== 'string' || job[field].length === 0) {
       throw new Error(`JobPond response is malformed: job missing string field "${field}"`);
     }
@@ -287,7 +292,8 @@ function validateJob(job) {
     company: job.company,
     location: typeof job.location === 'string' ? job.location : '',
     url: job.url,
-    source: job.source,
+    source:
+      typeof job.source === 'string' && job.source.length > 0 ? job.source : 'unknown',
     description: typeof job.description === 'string' ? job.description : '',
     fit_score: typeof job.fit_score === 'number' ? job.fit_score : null,
   };

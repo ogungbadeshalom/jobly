@@ -182,6 +182,13 @@ describe('security-2: jobs:approve validates renderer payloads', () => {
     });
     expect(ok.fitScore).toBe(89);
     expect(ok.matchedKeywords).toEqual(['react']);
+    // Issue #259: source is informational (never used for URL loading), so a
+    // missing/null/empty source falls back to "unknown" instead of rejecting.
+    const noSource = validateApprovalJob({
+      id: 'a', title: 'T', company: 'C', url: 'https://x.example.com'
+    });
+    expect(noSource.source).toBe('unknown');
+
     expect(() => validateApprovalJob({ id: 1, title: 'T', company: 'C', url: 'https://x.example.com', source: 's' })).toThrow(/id/);
     expect(() => validateApprovalJob({ id: 'a', title: 'T', company: 'C', url: 'javascript:alert(1)', source: 's' })).toThrow();
     expect(() => validateApprovalJob(null)).toThrow();

@@ -185,6 +185,67 @@ test('fetchFreshJobs passes fit_score through (Dec 2026 contract)', async () => 
   }
 });
 
+test('searchJobs accepts jobs with missing, null, or empty source (issue #259)', async () => {
+  // Real VPS shape: JobPond omits `source` (or sends null/'') on pool entries.
+  // It is informational only — never used for URL loading — so the validator
+  // must tolerate it with an "unknown" fallback, like location/description.
+  const vpsJobs = [
+    {
+      url: 'https://ats.example/no-source',
+      company: 'Acme',
+      title: 'Backend Engineer',
+      location: 'Remote',
+      description: 'Build things.',
+    },
+    {
+      url: 'https://ats.example/null-source',
+      company: 'Beta',
+      title: 'Platform Engineer',
+      location: 'Remote',
+      source: null,
+      description: 'Build things.',
+    },
+    {
+      url: 'https://ats.example/empty-source',
+      company: 'Gamma',
+      title: 'DevOps Engineer',
+      location: 'Remote',
+      source: '',
+      description: 'Ship things.',
+    },
+  ];
+  const mock = await startMockJobPond({ jobs: vpsJobs });
+  try {
+    const jobs = await searchJobs(mock.url, {});
+    assert.equal(jobs.length, 3, 'missing/null/empty source must not reject the job');
+    for (const job of jobs) {
+      assert.equal(job.source, 'unknown', 'source must fall back to "unknown"');
+    }
+  } finally {
+    await mock.close();
+  }
+
+  // Security-relevant fields stay strictly required.
+  const strict = await startMockJobPond({
+    body: JSON.stringify({ jobs: [{ url: 'https://x.example/a', source: 'greenhouse' }] }),
+  });
+  try {
+    await assert.rejects(() => searchJobs(strict.url, {}), /missing string field "title"/);
+  } finally {
+    await strict.close();
+  }
+
+  // /pool/fresh shares the same validator.
+  const fresh = await startMockJobPond({ jobs: vpsJobs });
+  try {
+    const jobs = await fetchFreshJobs(fresh.url, {});
+    assert.equal(jobs.length, 3);
+    assert.ok(jobs.every((j) => j.source === 'unknown'));
+  } finally {
+    await fresh.close();
+  }
+});
+
 test('fit_score from the server is a hint, never a substitute for local scoring', () => {
   const resume = {
     title: 'Software Engineer',
