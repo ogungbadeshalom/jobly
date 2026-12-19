@@ -21,7 +21,11 @@ export function validateApprovalJob(job: unknown): {
     throw new Error('jobs:approve: payload must be an object');
   }
   const j = job as Record<string, unknown>;
-  for (const field of ['id', 'title', 'company', 'url', 'source'] as const) {
+  // Issue #259: `source` is informational — it is never used for URL loading —
+  // so a missing/null/empty source falls back to "unknown" instead of
+  // rejecting. Security-relevant fields (id, title, company, url) stay
+  // strictly required and the http(s)-only URL check is unchanged.
+  for (const field of ['id', 'title', 'company', 'url'] as const) {
     if (typeof j[field] !== 'string' || (j[field] as string).length === 0) {
       throw new Error(`jobs:approve: missing or non-string field "${field}"`);
     }
@@ -37,7 +41,10 @@ export function validateApprovalJob(job: unknown): {
     company: j.company as string,
     location: typeof j.location === 'string' ? j.location : '',
     url: j.url as string,
-    source: j.source as string,
+    source:
+      typeof j.source === 'string' && (j.source as string).length > 0
+        ? (j.source as string)
+        : 'unknown',
     fitScore: fit && typeof fit.score === 'number' ? Math.round(fit.score) : null,
     matchedKeywords:
       fit && Array.isArray(fit.matchedKeywords)
