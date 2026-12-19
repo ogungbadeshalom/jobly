@@ -127,3 +127,26 @@ describe('issue #282 D2: fit score survives the approve path (round trip)', () =
     apply.close();
   });
 });
+
+describe('D2 security contract: flattened-shape validation stays strict', () => {
+  it('a string fitScore from the renderer is dropped to null, not persisted', () => {
+    const out = validateApprovalJob({
+      id: 'x', title: 'T', company: 'C', url: 'https://x.example.com', source: 's',
+      fitScore: '77', matchedKeywords: 'not-an-array'
+    });
+    expect(out.fitScore).toBeNull();
+    expect(out.matchedKeywords).toEqual([]);
+  });
+  it('a non-finite score is dropped', () => {
+    const out = validateApprovalJob({
+      id: 'x', title: 'T', company: 'C', url: 'https://x.example.com', source: 's',
+      fit: { score: Number.POSITIVE_INFINITY, matchedKeywords: [] }
+    });
+    expect(out.fitScore).toBeNull();
+  });
+  it('url validation unchanged: javascript: still rejected', () => {
+    expect(() =>
+      validateApprovalJob({ id: 'x', title: 'T', company: 'C', url: 'javascript:alert(1)', source: 's' })
+    ).toThrow();
+  });
+});
