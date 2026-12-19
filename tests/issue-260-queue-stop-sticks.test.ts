@@ -227,11 +227,16 @@ describe('issue #260 — a stopped queue must stay stopped', () => {
 
   it('the real cancel-all IPC handler arms the latch before the sweep (source contract)', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
-    const handler = src.slice(src.indexOf("'apply:cancel-all'"));
+    // Issue #265 moved the cancel-all mechanics into stopAllApplyRows; the
+    // IPC registration delegates to it. The contract follows the mechanics.
+    const handler = src.slice(src.indexOf('const stopAllApplyRows'));
     expect(handler.indexOf('agent!.stopRun()')).toBeGreaterThan(-1);
     // The latch must be armed BEFORE the first agent.cancel/setExcluded call
     // inside the handler — the sweep order is the bug.
     expect(handler.indexOf('agent!.stopRun()')).toBeLessThan(handler.indexOf('agent!.cancel('));
+    // The real registration still wires 'apply:cancel-all' to those mechanics.
+    const registration = src.slice(src.indexOf("'apply:cancel-all'"));
+    expect(registration.indexOf('stopAllApplyRows()')).toBeGreaterThan(-1);
     // Explicit restarts clear it.
     expect(src.indexOf('agent!.resumeRun()')).toBeGreaterThan(-1);
   });
