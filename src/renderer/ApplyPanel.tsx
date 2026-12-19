@@ -70,6 +70,9 @@ interface Props {
    * with no collapse affordance and no fixed overlay. */
   variant?: 'floating' | 'tab';
   review: ReviewPayloadView | null;
+  /** Issue #282 D6: set when the last apply:review payload was malformed —
+   * an inline error state replaces the review dialog; the app stays alive. */
+  reviewError?: string | null;
   /** True while a submit IPC is in flight — disables the Submit button (issue #23, bugs-7). */
   submitting?: boolean;
   /** Set when the submit IPC failed — shown as a visible error in the dialog (issue #32, ux-3).
@@ -133,6 +136,7 @@ export function ApplyPanel({
   onExpand,
   variant = 'floating',
   review,
+  reviewError,
   submitting,
   submitError,
   onStart,
@@ -233,7 +237,7 @@ export function ApplyPanel({
 
   // Issue #148: the remembered-answers surface moved to Settings. With no
   // queue and no review there is nothing to show in the chat area.
-  if (queue.length === 0 && !review && !isTab) {
+  if (queue.length === 0 && !review && !reviewError && !isTab) {
     return null;
   }
 
@@ -433,6 +437,19 @@ export function ApplyPanel({
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Issue #282 D6: a malformed apply:review payload lands here — an
+          inline error instead of a throw (which unmounted the whole app). */}
+      {reviewError && !review && (
+        <div
+          className="apply-review apply-review-error"
+          role="alert"
+          data-testid="review-error"
+        >
+          <h4>Review unavailable</h4>
+          <p>{reviewError}</p>
         </div>
       )}
 
