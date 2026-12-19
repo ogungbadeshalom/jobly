@@ -81,7 +81,7 @@ The job-search backend has two modes:
 
 The JobPond base URL is resolved by `resolveJobPondUrl()` (`src/main/jobpond-url.ts`), used by every JobPond caller in the main process:
 
-1. `JOBLY_JOBPOND_MOCK=1` → the local loopback mock server (`http://127.0.0.1:8787`)
+1. `JOBLY_JOBPOND_MOCK=1` → the local loopback mock server at the **actually bound port** (`startMockJobPond` binds an ephemeral port and writes it to `JOBLY_JOBPOND_URL`; before the mock has started, the legacy fixed port `http://127.0.0.1:8787` is used — issue #282 D1)
 2. `JOBLY_JOBPOND_URL` set → that URL
 3. neither set → the production default: `http://167.233.41.251:3120` (the live JobPond VPS, `/healthz` for status)
 
