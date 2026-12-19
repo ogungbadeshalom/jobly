@@ -1,0 +1,117 @@
+import { describe, it, expect } from 'vitest';
+import { QueueManager, type QueueManagerDeps, type QueueRowLike } from '../src/main/queue-manage';
+
+/**
+ * Issue #265: the queue manager behind the new queue-management intents.
+ * Contract (UX-brief §1.3 queue-manage + #189 two-step destructive pattern):
+ * - "stop the run" stops (never starts) — the panel's own stop mechanics.
+ * - "wipe the queues" ARMS and asks; only an explicit confirm executes.
+ * - "remove the failed jobs" removes dead rows only.
+ * - "re-include the excluded jobs" un-excludes.
+ * - Nothing here ever fetches jobs or starts a run.
+ */
+
+function makeDeps(rows: QueueRowLike[]): QueueManagerDeps & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    rows: () => rows,
+    stopAll: () => {
+      calls.push('stopAll');
+      return { ok: true, cancelled: rows.filter((r) => r.state === 'filling' || r.state === 'awaiting-review').length };
+    },
+    removeRow: (jobId) => {
+      calls.push(`remove:${jobId}`);
+      return { ok: true };
+    },
+    setExcluded: (jobId, excluded) => {
+      calls.push(`exclude:${jobId}:${excluded}`);
+      return { ok: true };
+    }
+  };
+}
+
+const row = (id: string, state: string, excluded = 0): QueueRowLike => ({
+  job_id: id,
+  title: `T-${id}`,
+  company: 'Acme',
+  state,
+  excluded
+});
+
+describe('QueueManager — issue #265', () => {
+  it('stop() calls stopAll and reports the count', () => {
+    const deps = makeDeps([row('j1', 'filling'), row('j2', 'queued')]);
+    const m = new QueueManager(deps);
+    const r = m.stop();
+    expect(r.ok).toBe(true);
+    expect(r.message).toMatch(/Stopped\. 1 row cancelled or skipped/);
+    expect(deps.calls).toEqual(['stopAll']);
+  });
+
+  it('stop() with an idle queue says so (act-or-ask)', () => {
+    const deps = makeDeps([row('j1', 'submitted')]);
+    const m = new QueueManager(deps);
+    const r = m.stop();
+    expect(r.message).toMatch(/Nothing was running/i);
+  });
+
+  it('armWipe() arms and asks; confirmWipe() then excludes queued + removes dead rows', () => {
+    const deps = makeDeps([
+      row('q1', 'queued'),
+      row('q2', 'queued', 1), // already excluded — no-op
+      row('f1', 'failed'),
+      row('c1', 'cancelled'),
+      row('s1', 'submitted') // history — untouched
+    ]);
+    const m = new QueueManager(deps);
+    const armed = m.armWipe();
+    expect(armed.armed).toBe(true);
+    expect(armed.message).toMatch(/1 queued job/);
+    expect(armed.message).toMatch(/confirm/i);
+    expect(deps.calls).toEqual([]); // nothing destructive yet
+
+    const done = m.confirmWipe();
+    expect(done.ok).toBe(true);
+    expect(done.message).toMatch(/1 queued job excluded, 2 failed\/cancelled rows removed/i);
+    expect(deps.calls).toContain('exclude:q1:true');
+    expect(deps.calls).toContain('remove:f1');
+    expect(deps.calls).toContain('remove:c1');
+    expect(deps.calls).not.toContain('remove:s1');
+    expect(m.isArmed()).toBe(false);
+  });
+
+  it('confirmWipe() without an armed action refuses (never wipes on a stray "confirm")', () => {
+    const deps = makeDeps([row('q1', 'queued')]);
+    const m = new QueueManager(deps);
+    const r = m.confirmWipe();
+    expect(r.ok).toBe(true);
+    expect(r.message).toMatch(/Nothing is waiting/i);
+    expect(deps.calls).toEqual([]);
+  });
+
+  it('armWipe() with nothing to clear does not arm', () => {
+    const deps = makeDeps([]);
+    const m = new QueueManager(deps);
+    const r = m.armWipe();
+    expect(r.armed).toBeUndefined();
+    expect(r.message).toMatch(/already empty/i);
+    expect(m.isArmed()).toBe(false);
+  });
+
+  it('removeFailed() removes only failed/cancelled rows', () => {
+    const deps = makeDeps([row('f1', 'failed'), row('q1', 'queued'), row('s1', 'submitted')]);
+    const m = new QueueManager(deps);
+    const r = m.removeFailed();
+    expect(r.message).toMatch(/Removed 1 failed\/cancelled row/);
+    expect(deps.calls).toEqual(['remove:f1']);
+  });
+
+  it('includeAll() re-includes only excluded queued rows', () => {
+    const deps = makeDeps([row('q1', 'queued', 1), row('q2', 'queued', 0), row('s1', 'submitted', 1)]);
+    const m = new QueueManager(deps);
+    const r = m.includeAll();
+    expect(r.message).toMatch(/Re-included 1 job/);
+    expect(deps.calls).toEqual(['exclude:q1:false']);
+  });
+});
