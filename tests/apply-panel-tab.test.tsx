@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { ApplyPanel, ApplicationRowView } from '../src/renderer/ApplyPanel';
 
@@ -9,7 +9,9 @@ import { ApplyPanel, ApplicationRowView } from '../src/renderer/ApplyPanel';
  * - compact one-line rows (title + company + status chip),
  * - grouped sections Active / Recently completed / Failed & skipped,
  * - failed section collapsed by default with a count in the header,
- * - 20 rows per section, "Show 20 more" reveals the rest.
+ * - numbered pagination (Page 1 … Page n) per section (issue #263),
+ *   page size configurable via the header select and persisted as the
+ *   'applyPageSize' preference.
  * All existing actions (retry/remove/cancel/exclude/review) stay wired.
  */
 
@@ -146,22 +148,202 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
     expect(screen.getByText('Job j2')).toBeTruthy();
   });
 
-  it('shows first 20 rows per section with a "Show 20 more" button beyond that', () => {
+  it('shows the first page of rows with numbered page controls beyond that', () => {
     const many = Array.from({ length: 25 }, (_, i) => row(`q${i}`, 'queued'));
     renderTab(many);
     expect(screen.getByText('Job q0')).toBeTruthy();
     expect(screen.getByText('Job q19')).toBeTruthy();
     expect(screen.queryByText('Job q20')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /show 20 more/i }));
-    expect(screen.getByText('Job q20')).toBeTruthy();
-    expect(screen.getByText('Job q24')).toBeTruthy();
+    // Issue #263: numbered pagination, not "show more".
+    expect(screen.queryByRole('button', { name: /show 20 more/i })).toBeNull();
+    const nav = screen.getAllByRole('navigation')[0];
+    expect(nav.textContent).toContain('1');
+    expect(nav.textContent).toContain('2');
+    expect(screen.getByRole('button', { name: 'Page 2' })).toBeTruthy();
   });
 
-  it('hide-after-expand: the "Show more" button disappears once everything is visible', () => {
-    const many = Array.from({ length: 21 }, (_, i) => row(`q${i}`, 'queued'));
+  it('clicking Page 2 shows rows 21-25 and marks it aria-current', () => {
+    const many = Array.from({ length: 25 }, (_, i) => row(`q${i}`, 'queued'));
     renderTab(many);
-    fireEvent.click(screen.getByRole('button', { name: /show 20 more/i }));
-    expect(screen.queryByRole('button', { name: /show more/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+    expect(screen.getByText('Job q20')).toBeTruthy();
+    expect(screen.getByText('Job q24')).toBeTruthy();
+    expect(screen.queryByText('Job q0')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Page 2' }).getAttribute('aria-current')).toBe('page');
+    // Prev is disabled on the first page... after moving to page 2 it is not.
+    expect(screen.getByRole('button', { name: /previous page/i }).hasAttribute('disabled')).toBe(false);
+    // Next is disabled on the last page.
+    expect(screen.getByRole('button', { name: /next page/i }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('Prev is disabled on page 1 and Next is disabled on the last page', () => {
+    const many = Array.from({ length: 45 }, (_, i) => row(`q${i}`, 'queued'));
+    renderTab(many);
+    expect(screen.getByRole('button', { name: /previous page/i }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /next page/i }).hasAttribute('disabled')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    expect(screen.getByText('Job q20')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /previous page/i }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Page 3' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Page 3' }));
+    expect(screen.getByRole('button', { name: /next page/i }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText('Job q44')).toBeTruthy();
+  });
+
+  it('no page controls when the section fits one page', () => {
+    renderTab(Array.from({ length: 20 }, (_, i) => row(`q${i}`, 'queued')));
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('pagination gaps: long queues show first, window and last pages', () => {
+    // 300+ queued jobs (the issue's motivating scale) → 16 pages at 20/page.
+    const many = Array.from({ length: 305 }, (_, i) => row(`q${i}`, 'queued'));
+    renderTab(many);
+    const nav = screen.getAllByRole('navigation')[0];
+    expect(screen.getByRole('button', { name: 'Page 16' })).toBeTruthy();
+    expect(nav.textContent).toContain('…');
+    // page 1 shows the first 20 rows only
+    expect(screen.getByText('Job q0')).toBeTruthy();
+    expect(screen.queryByText('Job q300')).toBeNull();
+  });
+
+  it('page state survives collapse/expand of the section and re-renders', () => {
+    const many = Array.from({ length: 25 }, (_, i) => row(`q${i}`, 'queued'));
+    const { rerender } = render(
+      <ApplyPanel
+        variant="tab"
+        queue={many}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onRetry={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+    // collapse then expand
+    fireEvent.click(screen.getByTestId('section-active'));
+    expect(screen.queryByText('Job q20')).toBeNull();
+    fireEvent.click(screen.getByTestId('section-active'));
+    expect(screen.getByText('Job q20')).toBeTruthy();
+    expect(screen.getByText('Job q24')).toBeTruthy();
+    expect(screen.queryByText('Job q0')).toBeNull();
+    // live queue update (new row arrives) — still on page 2
+    rerender(
+      <ApplyPanel
+        variant="tab"
+        queue={[...many, row('q999', 'queued')]}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onRetry={() => {}}
+      />
+    );
+    expect(screen.getByText('Job q20')).toBeTruthy();
+    expect(screen.queryByText('Job q0')).toBeNull();
+  });
+
+  it('page state clamps when rows shrink so the view never goes blank', () => {
+    const many = Array.from({ length: 45 }, (_, i) => row(`q${i}`, 'queued'));
+    const { rerender } = render(
+      <ApplyPanel
+        variant="tab"
+        queue={many}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onRetry={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    expect(screen.getByText('Job q44')).toBeTruthy();
+    // queue drains to 25 rows: page 3 no longer exists → clamp to page 2
+    rerender(
+      <ApplyPanel
+        variant="tab"
+        queue={many.slice(0, 25)}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onRetry={() => {}}
+      />
+    );
+    expect(screen.getByText('Job q24')).toBeTruthy();
+    expect(screen.queryByText('Job q44')).toBeNull();
+  });
+
+  it('per-section pages are independent', () => {
+    const many = Array.from({ length: 25 }, (_, i) => row(`q${i}`, 'queued'));
+    const done = Array.from({ length: 25 }, (_, i) => row(`d${i}`, 'submitted'));
+    renderTab([...many, ...done]);
+    // two navigations: active + completed sections each on page 1 of 2
+    expect(screen.getAllByRole('navigation').length).toBe(2);
+    const activeNav = screen.getByRole('navigation', { name: 'Pagination for Active' });
+    fireEvent.click(within(activeNav).getByRole('button', { name: 'Page 2' }));
+    // only the active section moved
+    expect(screen.getByText('Job q20')).toBeTruthy();
+    expect(screen.getByText('Job d0')).toBeTruthy();
+    expect(screen.queryByText('Job d20')).toBeNull();
+  });
+
+  it('page size is configurable from the header and persisted via setPreference', async () => {
+    const onPageSizeChange = vi.fn(() => Promise.resolve({ ok: true }));
+    const many = Array.from({ length: 30 }, (_, i) => row(`q${i}`, 'queued'));
+    const { rerender } = render(
+      <ApplyPanel
+        variant="tab"
+        queue={many}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onRetry={() => {}}
+        pageSize={20}
+        onPageSizeChange={onPageSizeChange}
+      />
+    );
+    const sel = screen.getByLabelText(/rows per page/i) as HTMLSelectElement;
+    expect(sel.value).toBe('20');
+    fireEvent.change(sel, { target: { value: '25' } });
+    await waitFor(() => expect(onPageSizeChange).toHaveBeenCalledWith(25));
+    // App persists the choice and re-renders with the new page size.
+    rerender(
+      <ApplyPanel
+        variant="tab"
+        queue={many}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+        onRetry={() => {}}
+        pageSize={25}
+        onPageSizeChange={onPageSizeChange}
+      />
+    );
+    // 25 rows/page → 25 visible on page 1, page 2 has the rest
+    expect(screen.getByText('Job q24')).toBeTruthy();
+    expect(screen.queryByText('Job q25')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+    expect(screen.getByText('Job q25')).toBeTruthy();
+    expect(screen.getByText('Job q29')).toBeTruthy();
+  });
+
+  it('a chosen page size applies to the rows shown', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => row(`q${i}`, 'queued'));
+    renderTab(many, { pageSize: 25 });
+    expect(screen.getByText('Job q24')).toBeTruthy();
+    expect(screen.queryByText('Job q25')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Page 2' })).toBeTruthy();
+  });
+
+  it('section header count stays rendered alongside pagination', () => {
+    const many = Array.from({ length: 25 }, (_, i) => row(`q${i}`, 'queued'));
+    renderTab(many);
+    expect(screen.getByTestId('section-active').textContent).toContain('25');
   });
 
   it('failed rows surface the error as row subtext, not a floating text node', () => {

@@ -167,6 +167,10 @@ export default function App(): React.ReactElement {
   // Applications is a sidebar tab view (v0.4.0): switching tabs is the
   // minimize; the run state lives in applyQueue, so it survives tab switches.
   const [sidebarTab, setSidebarTab] = useState<'chat' | 'applications'>('chat');
+  // Issue #263: rows per page for the Applications tab's numbered pagination.
+  // Persisted as the 'applyPageSize' preference; invalid values fall back to
+  // the 20 default.
+  const [applyPageSize, setApplyPageSize] = useState<number>(20);
   const applyFillingRef = useRef<Set<string>>(new Set());
   // Issue #102: run progress modal — replaces per-step chat narration.
   const [runDismissed, setRunDismissed] = useState(false);
@@ -619,6 +623,15 @@ export default function App(): React.ReactElement {
       .getPreference('sidebarWidth')
       .then((v) => setSidebarWidth(parseSidebarWidth(v)))
       .catch(() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH));
+    // Issue #263: restore the Applications tab's page size (default 20;
+    // anything but the allowed sizes falls back).
+    window.jobly
+      .getPreference('applyPageSize')
+      .then((v) => {
+        const n = Number(v);
+        setApplyPageSize([20, 25, 50, 100].includes(n) ? n : 20);
+      })
+      .catch(() => setApplyPageSize(20));
     window.jobly
       .getAppVersion?.()
       .then((v: string) => setAppVersion(v))
@@ -1313,6 +1326,11 @@ export default function App(): React.ReactElement {
             onToggleExcluded={toggleExcluded}
             onLearn={learnAnswer}
             onDismissReview={() => setApplyReview(null)}
+            pageSize={applyPageSize}
+            onPageSizeChange={(n) => {
+              setApplyPageSize(n);
+              void window.jobly.setPreference('applyPageSize', n);
+            }}
             onGetJobLog={
               window.jobly.getJobLog as unknown as (jobId: string) => Promise<JobLogEntryView[]>
             }

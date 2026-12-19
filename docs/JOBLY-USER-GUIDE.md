@@ -216,7 +216,7 @@ Rows are grouped into collapsible sections:
 - **Recently completed** — submitted and interview invitations.
 - **Failed & skipped** — collapsed by default; expand it to see what went wrong.
 
-Long sections show the first 20 rows and a **"Show 20 more (N)"** button. Each row shows a fit-% chip, its status ("Queued", "Filling…", "Awaiting your review", "Submitted ✓", "Interview 🎯", "Failed", "Won't apply"), and buttons:
+Long sections get **numbered pagination** (‹ Page 1 … Page n ›) at the bottom — jump straight to any page instead of scrolling. Pick **Rows per page** (20, 25, 50 or 100) in the tab header; the choice is remembered between launches. Your current page survives switching tabs and collapsing sections, and stays put as the queue updates. Each row shows a fit-% chip, its status ("Queued", "Filling…", "Awaiting your review", "Submitted ✓", "Interview 🎯", "Failed", "Won't apply"), and buttons:
 
 - **Don't apply / Re-include** — skip or restore a queued job.
 - **View log** — open that job's log dialog (next section).
