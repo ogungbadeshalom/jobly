@@ -1142,6 +1142,9 @@ function registerIpc(): void {
     // Issue #155: carry the approval payload's fitScore (from the
     // deterministic ranker) so the queue processes best-fit first.
     enqueueApprovalsIntoQueue();
+    // Issue #260: an explicit user restart lifts the run-stop latch armed by
+    // apply:cancel-all — the auto-advance works again from here on.
+    agent!.resumeRun();
     // Issue #239: an EMPTY scope is a drained plan's "nothing may auto-start
     // until a new run re-opens it" marker. An explicit startApplyRun call
     // (Proceed / Start applying / a new plan) IS that new run — re-open the
@@ -1267,6 +1270,14 @@ function registerIpc(): void {
   // panel's Stop button.
   const stopAllApplyRows = (): { ok: boolean; cancelled?: number; error?: string } => {
     try {
+      // Issue #260 (BUG-2): arm the hard stop BEFORE the sweep. agent.cancel()
+      // below fires onStateChange, whose auto-advance (processNextQueued)
+      // would otherwise pick the first not-yet-excluded queued row and start
+      // it mid-sweep — the stop re-launched the run by itself (and Chrome with
+      // it) whenever the run was parked at awaiting-review. The latch also
+      // blocks the deferred advance singleFlight schedules after the guard
+      // releases. Cleared only by an explicit user restart.
+      agent!.stopRun();
       const rows = applyStore!.list();
       let n = 0;
       for (const row of rows) {
@@ -1307,6 +1318,8 @@ function registerIpc(): void {
   // Retry a failed application: failed -> queued, then immediately process it.
   ipcMain.handle('apply:retry', async (_e, jobId: string) => {
     try {
+      // Issue #260: an explicit user action lifts the run-stop latch.
+      agent!.resumeRun();
       const row = applyStore!.setState(jobId, 'queued');
       await agent!.processJob(jobId);
       return { ok: true, row };
