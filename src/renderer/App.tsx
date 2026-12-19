@@ -42,6 +42,7 @@ import {
   JobLogEntryView
 } from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
+import { ApplyErrorBoundary } from './apply-error-boundary';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
@@ -205,6 +206,11 @@ export default function App(): React.ReactElement {
     });
   }, [runView.phase, applyQueue]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
+  // Issue #282 D6: a malformed apply:review payload (e.g. missing `fields`)
+  // used to throw inside ApplyPanel and unmount the whole tree (white screen).
+  // The guard below validates the payload at the boundary; when it is
+  // unreadable the app stays alive and shows an inline review error instead.
+  const [reviewError, setReviewError] = useState<string | null>(null);
   // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
   const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
   // Actify replication §1.4-2: remaining recovered blockers, surfaced one at
@@ -696,8 +702,25 @@ export default function App(): React.ReactElement {
       applyFillingRef.current = fillingIds;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
-      const p = payload as ReviewPayloadView;
-      setApplyReview(p);
+      // Issue #282 D6: validate before touching state — a payload without the
+      // fields/unmapped arrays (or null) must degrade to an inline review
+      // error, never throw inside ApplyPanel (that unmounted the whole app).
+      const p = payload as Partial<ReviewPayloadView> | null;
+      // null is not a review at all — ignore it silently (nothing changed).
+      if (!p) return;
+      if (
+        typeof p.jobId !== 'string' ||
+        !Array.isArray(p.fields) ||
+        !Array.isArray(p.unmapped)
+      ) {
+        const what = `missing ${typeof p.jobId !== 'string' ? 'jobId' : ''}${
+          !Array.isArray(p.fields) ? `${typeof p.jobId !== 'string' ? ' + ' : ''}fields` : ''
+        }${!Array.isArray(p.unmapped) ? ' unmapped' : ''}`;
+        setReviewError(`The review dialog received an unreadable payload (${what}). The run is paused for your review — retry or restart it from the Applications panel.`);
+        return;
+      }
+      setReviewError(null);
+      setApplyReview(p as ReviewPayloadView);
       // Issue #187: remember each job's unanswered required fields so the run
       // modal can enumerate them at the review stage.
       setUnansweredByJob((prev) => {
@@ -1324,10 +1347,12 @@ export default function App(): React.ReactElement {
           hidden={sidebarTab !== 'applications'}
           data-testid="applications-view"
         >
+          <ApplyErrorBoundary surface="applications-tab">
           <ApplyPanel
             variant="tab"
             queue={applyQueue}
             lastRunOutcomes={lastRunOutcomes}
+            reviewError={reviewError}
             review={applyReview}
             onStart={startApply}
             profileId={applyProfile}
@@ -1351,6 +1376,7 @@ export default function App(): React.ReactElement {
             }
             onJobLogEntry={window.jobly.onJobLog}
           />
+          </ApplyErrorBoundary>
         </div>
       </main>
       <JobsModal
