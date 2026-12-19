@@ -6,6 +6,15 @@ import { assertHttpUrl } from '../jobpond/client.js';
  * the renderer — the less-trusted side. Validate required string fields, an
  * http(s) url, and persist only known fields (extra/smuggled fields are
  * dropped, not trusted).
+ *
+ * Issue #282 D2: accepts BOTH payload shapes —
+ *   - the renderer's raw shape  { ..., fit: { score, matchedKeywords } }
+ *   - the already-flattened shape { ..., fitScore, matchedKeywords } produced
+ *     by this function itself (index.ts validates once at the IPC gate and
+ *     hands the result to ApprovalStore.approve, which validates again — the
+ *     second pass used to read only j.fit and drop the score to null, which
+ *     is the exact QA observation: fit_score null in approvals.db despite
+ *     fit:{score:77} in the payload).
  */
 export function validateApprovalJob(job: unknown): {
   id: string;
@@ -31,10 +40,16 @@ export function validateApprovalJob(job: unknown): {
     }
   }
   assertHttpUrl(j.url as string);
+  // Fit data: the raw nested shape wins when present; else the flattened
+  // shape (already-validated payload) is honored. Neither → null/[].
   const fit =
     j.fit && typeof j.fit === 'object'
       ? (j.fit as { score?: unknown; matchedKeywords?: unknown })
       : null;
+  const rawScore = fit && typeof fit.score === 'number' ? fit.score : j.fitScore;
+  const rawKeywords = fit
+    ? fit.matchedKeywords
+    : (j.matchedKeywords as unknown);
   return {
     id: j.id as string,
     title: j.title as string,
@@ -45,10 +60,10 @@ export function validateApprovalJob(job: unknown): {
       typeof j.source === 'string' && (j.source as string).length > 0
         ? (j.source as string)
         : 'unknown',
-    fitScore: fit && typeof fit.score === 'number' ? Math.round(fit.score) : null,
+    fitScore: typeof rawScore === 'number' && Number.isFinite(rawScore) ? Math.round(rawScore) : null,
     matchedKeywords:
-      fit && Array.isArray(fit.matchedKeywords)
-        ? fit.matchedKeywords.filter((k): k is string => typeof k === 'string')
+      Array.isArray(rawKeywords)
+        ? rawKeywords.filter((k): k is string => typeof k === 'string')
         : []
   };
 }
