@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { searchJobs } from '../src/jobpond/client.js';
+import { searchJobs, fetchFreshJobs, markPool } from '../src/jobpond/client.js';
 import { scoreJob, rankJobs, resumeKeywords } from '../src/jobpond/fit-score.js';
 import { registerJobPondHandlers } from '../src/jobpond/ipc.js';
 import { startMockJobPond } from './mock-jobpond.js';
@@ -19,25 +19,27 @@ const JOBS = [
   },
 ];
 
-test('searchJobs sends only search parameters (privacy)', async () => {
-  const bodies = [];
+test('searchJobs GETs /pool/search with only search parameters (privacy)', async () => {
+  const queries = [];
   const mock = await startMockJobPond({
     jobs: JOBS,
-    onRequest: (body) => bodies.push(body),
+    onRequest: (query) => queries.push(query),
   });
   try {
     // Simulate a caller accidentally including resume-derived fields.
     await searchJobs(mock.url, {
-      keywords: ['software engineer'],
+      keywords: ['software', 'engineer'],
       location: 'Remote',
       limit: 20,
       resumeText: 'SECRET RESUME CONTENT',
       summary: 'SECRET',
     });
-    assert.equal(bodies.length, 1);
-    assert.deepEqual(bodies[0], { keywords: ['software engineer'], location: 'Remote', limit: 20 });
-    const raw = JSON.stringify(bodies[0]);
-    assert.ok(!raw.includes('SECRET'), 'resume content must never reach the request body');
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0].get('q'), 'software engineer');
+    assert.equal(queries[0].get('limit'), '20');
+    const raw = queries[0].toString();
+    assert.ok(!raw.includes('SECRET'), 'resume content must never reach the request');
+    assert.ok(!raw.includes('location'), 'location is not a VPS search param');
   } finally {
     await mock.close();
   }
@@ -48,9 +50,39 @@ test('searchJobs returns validated jobs from the mock server', async () => {
   try {
     const jobs = await searchJobs(mock.url, { keywords: ['engineer'] });
     assert.equal(jobs.length, 2);
-    assert.equal(jobs[0].id, 'j1');
+    assert.equal(jobs[0].id, 'https://ats.example/j1');
     assert.equal(jobs[0].source, 'greenhouse');
     assert.equal(jobs[0].description, JOBS[0].description);
+  } finally {
+    await mock.close();
+  }
+});
+
+test('searchJobs normalizes real VPS pool entries (no id, HTML company, "Company: Role" title)', async () => {
+  // Verbatim shape from GET http://167.233.41.251:3120/pool/search (2026-12-06).
+  const vpsJobs = [
+    {
+      url: 'https://weworkremotely.com/remote-jobs/bybit-vip-relationship-manager-korea',
+      company: '<p> <strong>Headquarters:</strong> South Korea - Remote </p>',
+      title: 'Bybit: VIP Relationship Manager, Korea',
+      location: 'Remote',
+      source: 'wwr',
+      description: 'About the role...',
+      first_seen: 1796497977150,
+      status: 'fresh',
+      score: 0.5,
+    },
+  ];
+  const mock = await startMockJobPond({ jobs: vpsJobs });
+  try {
+    const jobs = await searchJobs(mock.url, { keywords: ['software engineer'] });
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].id, vpsJobs[0].url, 'id must be derived from the URL');
+    assert.equal(jobs[0].company, 'Bybit', 'company must be derived from the "Company:" title prefix');
+    assert.equal(jobs[0].title, 'Bybit: VIP Relationship Manager, Korea');
+    assert.equal(jobs[0].url, vpsJobs[0].url);
+    assert.equal(jobs[0].source, 'wwr');
+    assert.ok(!jobs[0].company.includes('<'), 'HTML blob must not leak into company');
   } finally {
     await mock.close();
   }
@@ -81,12 +113,108 @@ test('searchJobs throws on malformed responses', async () => {
   }
 
   const missingField = await startMockJobPond({
-    body: JSON.stringify({ jobs: [{ id: 'x' }] }),
+    // VPS-shaped entry minus its title (id is derived from url, so url only).
+    body: JSON.stringify({ jobs: [{ url: 'https://x.example/a' }] }),
   });
   try {
     await assert.rejects(() => searchJobs(missingField.url, {}), /missing string field "title"/);
   } finally {
     await missingField.close();
+  }
+});
+
+test('fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy)', async () => {
+  const queries = [];
+  const mock = await startMockJobPond({
+    jobs: JOBS,
+    onRequest: (query, path) => queries.push({ query, path }),
+  });
+  try {
+    await fetchFreshJobs(mock.url, {
+      limit: 20,
+      days: 7,
+      source: 'stapply:workday',
+      resumeText: 'SECRET RESUME CONTENT',
+    });
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0].path, '/pool/fresh');
+    assert.equal(queries[0].query.get('limit'), '20');
+    assert.equal(queries[0].query.get('days'), '7');
+    assert.equal(queries[0].query.get('source'), 'stapply:workday');
+    const raw = queries[0].query.toString();
+    assert.ok(!raw.includes('SECRET'), 'resume content must never reach the request');
+    assert.ok(!raw.includes('q'), 'fresh has no keyword param — keywords are scored locally');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('fetchFreshJobs passes fit_score through (Dec 2026 contract)', async () => {
+  const vpsJobs = [
+    {
+      url: 'https://mercy.wd1.myworkdayjobs.com/mercycareers/job/x',
+      company: 'Mercy',
+      title: 'Nurse Practitioner',
+      location: 'St Louis',
+      source: 'stapply:workday',
+      description: 'Care.',
+      first_seen: 1797027468879,
+      status: 'fresh',
+      fit_score: 0.87,
+    },
+    {
+      url: 'https://example.com/job/unscored',
+      company: 'Acme',
+      title: 'Engineer',
+      location: 'Remote',
+      source: 'stapply:greenhouse',
+      description: 'Build.',
+      first_seen: 1797027468880,
+      status: 'fresh',
+      fit_score: null,
+    },
+  ];
+  const mock = await startMockJobPond({ jobs: vpsJobs });
+  try {
+    const jobs = await fetchFreshJobs(mock.url, {});
+    assert.equal(jobs.length, 2);
+    assert.equal(jobs[0].fit_score, 0.87);
+    assert.equal(jobs[1].fit_score, null, 'unscored jobs must stay null, not 0');
+  } finally {
+    await mock.close();
+  }
+});
+
+test('fit_score from the server is a hint, never a substitute for local scoring', () => {
+  const resume = {
+    title: 'Software Engineer',
+    skills: ['TypeScript', 'Node.js', 'PostgreSQL'],
+  };
+  const good = { ...JOBS[0], fit_score: 0.0 };
+  const bad = { ...JOBS[1], fit_score: 1.0 };
+  const ranked = rankJobs(resume, [bad, good]);
+  assert.equal(
+    ranked[0].id,
+    'j1',
+    'server fit_score=1.0 must not push an unrelated job above a locally-matching one',
+  );
+});
+
+test('markPool sends {url, status} per the Dec 2026 contract', async () => {
+  const bodies = [];
+  const mock = await startMockJobPond({
+    jobs: [],
+    onRequest: (_q, _p, body) => bodies.push({ body, headers: null }),
+  });
+  try {
+    await markPool(mock.url, { url: 'https://ats.example/j1', status: 'skipped' }, undefined, 'tok');
+    assert.equal(bodies.length, 1);
+    const sent = JSON.parse(bodies[0].body);
+    assert.equal(sent.url, 'https://ats.example/j1');
+    assert.equal(sent.status, 'skipped');
+    assert.ok(!('jobId' in sent), 'old jobId field must be gone');
+  } finally {
+    await mock.close();
   }
 });
 
@@ -158,8 +286,11 @@ function fakeIpc() {
 }
 
 test('registerJobPondHandlers exposes jobpond:search and scores against injected resume', async () => {
-  const bodies = [];
-  const mock = await startMockJobPond({ jobs: JOBS, onRequest: (b) => bodies.push(b) });
+  const requests = [];
+  const mock = await startMockJobPond({
+    jobs: JOBS,
+    onRequest: (q, path) => requests.push({ q, path }),
+  });
   try {
     const ipc = fakeIpc();
     let resumeReads = 0;
@@ -179,11 +310,19 @@ test('registerJobPondHandlers exposes jobpond:search and scores against injected
     );
 
     assert.ok(resumeReads === 1, 'resume profile should be read once from main-process deps');
-    assert.deepEqual(bodies[0], { keywords: ['engineer'], location: 'Remote', limit: 10 });
-    assert.ok(!JSON.stringify(bodies[0]).includes('HACK'), 'renderer-provided resume field must be dropped');
+    // Issue #243: the query's keywords must reach the service — keyword flows
+    // go to GET /pool/search?q=… even when a resume is parsed (the resume
+    // only re-ranks locally afterwards; /pool/fresh accepts no query).
+    assert.equal(requests[0].path, '/pool/search');
+    assert.equal(requests[0].q.get('limit'), '10');
+    assert.equal(requests[0].q.get('q'), 'engineer');
+    assert.ok(
+      !requests[0].q.toString().includes('HACK'),
+      'renderer-provided resume field must be dropped',
+    );
 
     assert.equal(result.jobs.length, 2);
-    assert.equal(result.jobs[0].id, 'j1');
+    assert.equal(result.jobs[0].id, 'https://ats.example/j1');
     assert.ok(result.jobs[0].fit.score > result.jobs[1].fit.score);
   } finally {
     await mock.close();

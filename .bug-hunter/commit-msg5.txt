@@ -1,0 +1,28 @@
+feat(apply): locator cache + configurable locate-model split (Midscene quick win)
+
+The quick win from RESEARCH-browser-automation.md (PR #204): Jobly's
+model-backed locator/mapping calls get (a) a self-healing locator cache
+and (b) a configurable grounding model - both adapted to the existing
+DOM-first flow, no new runtime dependencies.
+
+1. LocateCache (src/main/locate-cache.ts): in-memory LRU (100 entries)
+   keyed on page fingerprint (URL + DOM-structure hash) + field
+   description. A fingerprint change (navigation, form re-render)
+   invalidates automatically; invalidate(fp) drops one page's entries;
+   clear() runs on every navigation. Fingerprint hashes STRUCTURE, not
+   attribute values - filling a field never invalidates the page's cache.
+   Cache-safety discipline (Midscene strict-validation-on-hit, adapted):
+   callers verify hits before reuse; fail toward re-resolving.
+
+2. Locate-model split: resolveLocateModel() reads the settings preference
+   `locateModel` (per-call, live) then JOBLY_LOCATE_MODEL env, falling
+   back gracefully to the current single-model behavior when unset.
+   makeLlmCall({ model }) sends the configured model; the agent's Tier 2
+   mapping call uses it. Unset = byte-for-byte current behavior.
+
+TDD: cache hit skips the model call (spy asserted), fingerprint change
+invalidates, description change misses, LRU bounded at 100 with LRU
+eviction, graceful fallback cases. Suite: node 31/31, vitest 135 files /
+1022 tests (baseline 1005), build green.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>

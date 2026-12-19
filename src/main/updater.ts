@@ -1,10 +1,6 @@
 /**
  * Auto-update (v0.3.3) — electron-updater wiring for the main process.
  *
- * Ported from the release line (v0.4.2 tag) by the BUG-4 audit: main never
- * received the updater — release branches carried it while main was tagged
- * ahead without merging back.
- *
  * Design constraints from the brief:
  * - Feed: GitHub Releases via electron-updater's generic GitHub provider; the
  *   repo constant is engraved here (same pattern as JOBPOND_VPS_DEFAULT).

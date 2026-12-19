@@ -216,12 +216,45 @@ describe('UpdateService (mocked electron-updater)', () => {
 });
 
 // Preference persistence (user choice, v0.3.3): "Install updates
-// automatically on quit" lived in the release line's settings store. Main has
-// no settings store yet — install-on-quit defaults ON via
-// UpdateService's constructor (autoInstallOnAppQuit = true), covered by the
-// UpdateService tests above. When a settings store lands on main, port the
-// persistence section from the release branch (v0.4.2 tag,
-// tests/updater.test.ts) to pin the preference round-trip too.
+// automatically on quit" lives in the settings store as a plain preference —
+// default ON when unset, and it round-trips like every other preference.
+describe('autoInstallOnQuit preference persistence (settings store)', () => {
+  it('defaults to ON when the preference is unset', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { SettingsStore } = await import('../src/main/settings-store');
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-updpref-'));
+    try {
+      const settings = await SettingsStore.create(join(dir, 'settings.db'));
+      const pref = settings.getPreference('autoInstallOnQuit');
+      expect(pref === null || pref === undefined).toBe(true);
+      // Default ON is applied at read site: null → true.
+      expect(pref ?? true).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists OFF across a store reopen', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { SettingsStore } = await import('../src/main/settings-store');
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-updpref-'));
+    try {
+      const p = join(dir, 'settings.db');
+      const s1 = await SettingsStore.create(p);
+      s1.setPreference('autoInstallOnQuit', false);
+      s1.close();
+      const s2 = await SettingsStore.create(p);
+      expect(s2.getPreference('autoInstallOnQuit')).toBe(false);
+      s2.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 // Main-process IPC surface (registered in src/main/index.ts registerIpc):
 // the renderer's banner actions and the preference sync go through these
@@ -241,13 +274,9 @@ describe('update IPC channels (main index wiring)', () => {
     expect(s.includes('dismissReady')).toBe(true);
   });
 
-  it('does not hardcode autoInstallOnAppQuit in the main wiring (the service owns the consent default)', () => {
+  it('autoInstallOnAppQuit follows the settings preference live (no hardcoded true)', () => {
     const s = src();
-    // Main has no settings store (the release line's preference knob lives
-    // there); the consent default ON is owned by UpdateService's constructor
-    // and covered by its own tests — the main wiring must not duplicate it.
+    expect(s.includes('setAutoInstallOnQuit')).toBe(true);
     expect(/autoInstallOnAppQuit\s*=\s*true/.test(s)).toBe(false);
-    expect(s.includes('initUpdater')).toBe(true);
-    expect(s.includes('buildReleasesFeedUrl')).toBe(true);
   });
 });

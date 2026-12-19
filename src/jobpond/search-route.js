@@ -1,0 +1,71 @@
+// Shared JobPond search routing (issue #243).
+//
+// One function decides HOW a search reaches the network, so every call site
+// (the chat pipeline in src/main/index.ts and the jobpond:search IPC handler
+// in src/jobpond/ipc.js) behaves the same:
+//
+//   - keywords from the user's message  → GET /pool/search?q=<terms>
+//     (/pool/fresh accepts NO query parameter — fetching it for a keyword
+//     query is what made every query return the same cached ~200 jobs), then
+//     re-ranked against the locally parsed resume.
+//   - no keywords (broad "find me jobs") → the ranked /pool/fresh flow,
+//     source-by-source with staged progress (issue #112 defect 1).
+//
+// Privacy contract unchanged: only whitelisted search parameters (keywords,
+// limit) reach the network; resume content never leaves the device.
+
+/** The ATS sources the ranked fresh flow walks, in order. */
+export const SEARCH_SOURCES = [
+  'stapply:workday',
+  'stapply:greenhouse',
+  'stapply:icims',
+  'stapply:adp'
+];
+
+/**
+ * Route a job search to the right JobPond endpoint and rank the result.
+ *
+ * @param {string} baseUrl JobPond base URL
+ * @param {{keywords?: string[], limit?: number}} params whitelisted search parameters
+ * @param {{
+ *   getResume: () => ({title?: string, skills?: string[], summary?: string, text?: string} | null),
+ *   fetchImpl?: typeof fetch,
+ *   onProgress?: (source: string|null, countSoFar: number) => void,
+ * }} deps
+ * @returns {Promise<{jobs: unknown[]}>}
+ */
+export async function runJobPondSearch(baseUrl, params = {}, deps) {
+  const { searchJobs, fetchFreshJobs, fetchFreshJobsBySource } = await import('./client.js');
+  const { rankJobs } = await import('./fit-score.js');
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  const parsedResume = deps.getResume();
+  const keywords = Array.isArray(params.keywords)
+    ? params.keywords.filter((k) => typeof k === 'string' && k.trim().length > 0)
+    : [];
+
+  let jobs;
+  if (keywords.length > 0) {
+    // Issue #243: the query's terms must reach the service. /pool/fresh takes
+    // no query, so keyword flows use /pool/search — with or without a parsed
+    // resume (the resume only re-ranks locally afterwards).
+    jobs = await searchJobs(baseUrl, { keywords, limit: params.limit }, fetchImpl);
+  } else if (parsedResume != null) {
+    // Issue #112 defect 1: fetch source-by-source with progress so the chat
+    // can narrate ("checking adp… 30 jobs so far") during the wait.
+    jobs = await fetchFreshJobsBySource(
+      baseUrl,
+      SEARCH_SOURCES,
+      { limit: params.limit ?? 50 },
+      deps.onProgress,
+      fetchImpl
+    );
+  } else {
+    jobs = await fetchFreshJobs(baseUrl, { limit: params.limit ?? 50 }, fetchImpl);
+  }
+
+  if (!parsedResume) {
+    // No resume parsed yet: return jobs unscored rather than failing.
+    return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
+  }
+  return { jobs: rankJobs(parsedResume, jobs) };
+}

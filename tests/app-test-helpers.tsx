@@ -15,7 +15,12 @@ const baseApi: Api = {
   listConversations: () => Promise.resolve([]),
   createConversation: () => Promise.resolve({ id: 1, title: '' }),
   loadConversation: () => Promise.resolve({ conversation: { id: 1, title: '' }, messages: [] }),
+  deleteConversation: () => Promise.resolve({ ok: true }),
+  renameConversation: () => Promise.resolve({ ok: true }),
+  getAppVersion: () => Promise.resolve('0.0.0-test'),
   sendMessage: () => Promise.resolve({ assistant: { role: 'assistant', content: 'ok' }, user: { role: 'user', content: '' } }),
+  proceedPlan: () => Promise.resolve({ ok: true, started: true, queued: 0, message: 'Started' }),
+  cancelPlan: () => Promise.resolve({ ok: true, message: 'Cancelled — nothing was started.' }),
   getResume: () => Promise.resolve(null),
   uploadResume: () => Promise.resolve({ ok: true }),
   clearResume: () => Promise.resolve({ ok: true }),
@@ -23,28 +28,108 @@ const baseApi: Api = {
   onApplyQueue: () => () => {},
   onApplyReview: () => () => {},
   onDelta: () => () => {},
+  onChatStatus: () => () => {},
+  // Round 3: agent activity
+  getAgentActivitySnapshot: () => Promise.resolve([]),
+  onAgentActivity: () => () => {},
   getApplyQueue: () => Promise.resolve([]),
+  // Actify replication §1.4-1: durable run-outcomes ledger — App recovers
+  // the last run's counts from the ledger on launch.
+  getRunOutcomes: () => Promise.resolve(null),
   approveJob: () => Promise.resolve({ ok: true }),
   startApply: () => Promise.resolve({ ok: true, started: false }),
+  // Issue #153: named Chrome profile registry
+  listProfiles: () => Promise.resolve([]),
+  createProfile: () => Promise.resolve({ ok: true, profile: null }),
+  deleteProfile: () => Promise.resolve({ ok: true }),
+  getLastUsedProfile: () => Promise.resolve({ profileId: null, session: null }),
   submitApplication: () => Promise.resolve({ ok: true }),
+  cancelApplication: () => Promise.resolve({ ok: true }),
+  // Issue #172: global stop
+  cancelAllApplications: () => Promise.resolve({ ok: true, cancelled: 0 }),
   retryApplication: () => Promise.resolve({ ok: true }),
   learnAnswer: () => Promise.resolve({ ok: true }),
-  // auto-update (BUG-4 port): banner hidden by default in tests
+  listLearnedAnswers: () => Promise.resolve([]),
+  // Issue #154: interview scan
+  interviewScan: () => Promise.resolve({ ok: true, classified: [], reviewList: [], flipped: [] }),
+  deleteLearnedAnswer: () => Promise.resolve({ ok: true }),
+  onLearnedSaved: () => () => {},
+  getSettings: () =>
+    Promise.resolve({
+      profile: { name: '', email: '', phone: '', location: '' },
+      answers: [],
+      emailConfigured: false,
+      email: null,
+      onboardingStatus: 'completed',
+      prefs: { showApplyBrowser: null, chromeProfile: null }
+    }),
+  setProfile: () => Promise.resolve({ ok: true }),
+  saveSettingsAnswer: () => Promise.resolve({ ok: true }),
+  deleteSettingsAnswer: () => Promise.resolve({ ok: true }),
+  setEmailConfig: () => Promise.resolve({ ok: true }),
+  clearEmailConfig: () => Promise.resolve({ ok: true }),
+  // Issue #114: inbox watch
+  emailAccounts: () => Promise.resolve([]),
+  emailAddAccount: () => Promise.resolve({ ok: true }),
+  emailRemoveAccount: () => Promise.resolve({ ok: true }),
+  emailTestConnection: () => Promise.resolve({ ok: true }),
+  emailFeed: () => Promise.resolve([]),
+  emailMarkSeen: () => Promise.resolve({ ok: true }),
+  emailPollNow: () => Promise.resolve([]),
+  onEmailFeedUpdated: () => () => {},
+  // Issue #123: blocker modal (CAPTCHA / OTP timeout)
+  onApplyBlocker: () => () => {},
+  continueAfterBlocker: () => Promise.resolve({ ok: true }),
+  // Actify replication §1.4-2: persisted outstanding-blocker registry —
+  // App re-shows unresolved blockers on launch.
+  getOutstandingBlockers: () => Promise.resolve([]),
+  // Feature 5 (Actify replication): per-job log
+  getJobLog: () => Promise.resolve([]),
+  onJobLog: () => () => {},
+  setOnboardingStatus: () => Promise.resolve({ ok: true }),
+  seedOnboardingAnswers: () => Promise.resolve({ ok: true }),
+  setPreference: () => Promise.resolve({ ok: true }),
+  getPreference: () => Promise.resolve(null),
+  // Issue #157: memory gateway status
+  getMemoryStatus: () =>
+    Promise.resolve({ enabled: false, url: '', lastSyncOk: null, lastSyncAt: null, localCount: 0 }),
+  resetSettings: () => Promise.resolve({ ok: true }),
+  checkApplyGate: () => Promise.resolve({ ok: true }),
+  // Auto-update (v0.3.3)
   getUpdateState: () => Promise.resolve({ status: 'idle' }),
+  checkForUpdates: () => Promise.resolve({ ok: true, state: { status: 'idle' } }),
   onUpdateState: () => () => {},
-  onDismissUpdate: () => () => {},
+  // User choice (v0.3.3): banner actions + dismissal broadcast
   installUpdate: () => Promise.resolve({ ok: true }),
-  dismissUpdate: () => Promise.resolve({ ok: true })
+  dismissUpdate: () => Promise.resolve({ ok: true }),
+  onDismissUpdate: () => () => {}
 };
 
 let overrides: Api = {};
+let callLog: string[] = [];
+
+function logged(name: string, fn: (...args: unknown[]) => unknown): (...args: unknown[]) => unknown {
+  return (...args: unknown[]) => {
+    callLog.push([name, ...args.map((a) => String(a))].join(':'));
+    return fn(...args);
+  };
+}
+
+/** Issue #172 tests: last call to a fake API method, "name:arg1:arg2". */
+export function __lastApiCall(pattern: string): string | undefined {
+  return callLog.filter((c) => c.startsWith(pattern)).pop();
+}
 
 export function __setApiOverride(patch: Api): void {
-  overrides = { ...overrides, ...patch };
+  overrides = {
+    ...overrides,
+    ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, logged(k, v)]))
+  };
 }
 
 export function resetApiOverrides(): void {
   overrides = {};
+  callLog = [];
 }
 
 // Installed at module load (jsdom window is per-file here); tests add
@@ -60,6 +145,7 @@ function installFakeApi(): void {
     get: (_t, prop: string) => (...args: unknown[]) => {
       const fn = overrides[prop] ?? baseApi[prop];
       if (!fn) throw new Error(`no fake jobly impl for ${prop}`);
+      callLog.push([prop, ...args.map((a) => String(a))].join(':'));
       return fn(...args);
     }
   });

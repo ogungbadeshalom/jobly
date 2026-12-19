@@ -62,14 +62,14 @@ describe('security-1: job URL scheme validation at the client boundary', () => {
     ).resolves.toBeTruthy();
   });
 
-  it('the apply agent validates the url before win.loadURL (defense in depth)', () => {
+  it('the apply agent validates the url before page.goto (defense in depth)', () => {
     const src = readFileSync(
       join(__dirname, '..', 'src', 'main', 'apply-agent.ts'),
       'utf8'
     );
-    // the loadURL call site must be guarded by an http(s) scheme check
+    // the goto call site must be guarded by an http(s) scheme check
     expect(src).toMatch(/assertHttpUrl|isHttpUrl|validateJobUrl/);
-    expect(src).toMatch(/loadURL/);
+    expect(src).toMatch(/page\.goto\(/);
   });
 
   it('exports a reusable http(s) URL validator used at both boundaries', async () => {

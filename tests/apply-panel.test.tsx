@@ -26,6 +26,24 @@ const REVIEW: ReviewPayloadView = {
 };
 
 describe('ApplyPanel', () => {
+  it('issue #157: shows memory-derived company context in the review panel when present', () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={{ ...REVIEW, companyContext: 'User applied to Acme (SWE) — rejected' }}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+      />
+    );
+    expect(screen.getByTestId('company-context').textContent).toContain('rejected');
+  });
+
+  it('issue #157: hides the company-context line when memory has nothing stored', () => {
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    expect(screen.queryByTestId('company-context')).toBeNull();
+  });
+
   it('renders queue rows with their states', () => {
     render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
     expect(screen.getByText('Senior Software Engineer')).toBeTruthy();
@@ -34,8 +52,13 @@ describe('ApplyPanel', () => {
   });
 
   it('renders nothing when queue is empty and nothing is in review', () => {
+    // Issue #148: the remembered-answers surface moved to Settings; with no
+    // queue and no review the ApplyPanel renders nothing at all.
     const { container } = render(<ApplyPanel queue={[]} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
     expect(container.firstChild).toBeNull();
+    expect(container.textContent).toBe('');
+    expect(document.querySelector('.remembered')).toBeNull();
+    expect(document.querySelector('.apply-remembered-dock')).toBeNull();
   });
 
   it('shows the review panel with filled fields and the unmapped question prompt', () => {
@@ -59,11 +82,18 @@ describe('ApplyPanel', () => {
     expect(onLearn).toHaveBeenCalledWith('Why do you want to work at Acme?', 'Great team and stack.');
   });
 
-  it('submit button calls onSubmit with the review jobId', () => {
+  it('submit button calls onSubmit with the review jobId and typed answers (issue #32)', () => {
     const onSubmit = vi.fn();
     render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
+    // Issue #32 (features-6): a required unmapped question must be answered
+    // before Submit is enabled.
+    const submit = screen.getByText('Submit application') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
+      target: { value: 'Great team and stack.' }
+    });
     fireEvent.click(screen.getByText('Submit application'));
-    expect(onSubmit).toHaveBeenCalledWith('j1');
+    expect(onSubmit).toHaveBeenCalledWith('j1', { q1: 'Great team and stack.' });
   });
 
   it('submit button is disabled while submitting (issue #23 double-submit race)', () => {
@@ -75,11 +105,18 @@ describe('ApplyPanel', () => {
     expect(btn.disabled).toBe(true);
     fireEvent.click(btn);
     expect(onSubmit).not.toHaveBeenCalled();
+    // The review has an unanswered required question, so Submit also stays
+    // disabled after submitting=false (issue #32: required-question guard).
     rerender(<ApplyPanel queue={QUEUE} review={REVIEW} submitting={false} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
     const enabled = screen.getByText('Submit application') as HTMLButtonElement;
-    expect(enabled.disabled).toBe(false);
-    fireEvent.click(enabled);
-    expect(onSubmit).toHaveBeenCalledWith('j1');
+    expect(enabled.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
+      target: { value: 'Great team and stack.' }
+    });
+    const ready = screen.getByText('Submit application') as HTMLButtonElement;
+    expect(ready.disabled).toBe(false);
+    fireEvent.click(ready);
+    expect(onSubmit).toHaveBeenCalledWith('j1', { q1: 'Great team and stack.' });
   });
 
   it('start button is enabled only when something is queued', () => {
@@ -88,6 +125,36 @@ describe('ApplyPanel', () => {
     fireEvent.click(screen.getByText('Start applying'));
     expect(onStart).toHaveBeenCalled();
     rerender(<ApplyPanel queue={[QUEUE[0]]} review={null} onStart={onStart} onSubmit={() => {}} onLearn={() => {}} />);
-    expect((screen.getByText('Nothing queued') as HTMLButtonElement).disabled).toBe(true);
+    // Issue #112 defect 2: rows exist (awaiting-review) so the button must not
+    // claim "Nothing queued" — it shows the queue count and stays disabled.
+    const startBtn = screen.getByText(/in queue|Start applying/) as HTMLButtonElement;
+    expect(startBtn.disabled).toBe(true);
+  });
+
+  // v12 QA blocker D3: a row stuck in `Filling…` had no Cancel button, so a
+  // hung apply was un-cancellable from the UI.
+  it('shows a Cancel button on filling rows and wires it to onCancel (v12 D3)', () => {
+    const onCancel = vi.fn();
+    render(
+      <ApplyPanel
+        queue={[
+          { job_id: 'j3', title: 'Stuck Job', company: 'Initech', url: 'https://ats.example/j3', source: 'greenhouse', state: 'filling', error: '' }
+        ]}
+        review={null}
+        onStart={() => {}}
+        onSubmit={() => {}}
+        onCancel={onCancel}
+        onLearn={() => {}}
+      />
+    );
+    const cancel = screen.getByText('Cancel') as HTMLButtonElement;
+    expect(cancel).toBeTruthy();
+    fireEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledWith('j3');
+  });
+
+  it('does not show Cancel on non-filling, non-review rows', () => {
+    render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onCancel={() => {}} onLearn={() => {}} />);
+    expect(screen.queryByText('Cancel')).toBeNull();
   });
 });

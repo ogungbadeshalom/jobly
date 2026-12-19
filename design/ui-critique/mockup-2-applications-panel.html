@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Mockup 2 — Applications panel: human errors, filters, bulk retry</title><style>
+:root{--bg:#101113;--surface:#16181b;--accent:#6e79f4;--text:#e6e8ee;--muted:#8b90a0;--border:#262930;--fail:#f47067;--ok:#3ecf8e}
+html[data-theme=light]{--bg:#f7f8fa;--surface:#fff;--text:#1a1c22;--muted:#5c6270;--border:#e3e5ea}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+.toggle{position:fixed;top:16px;right:16px;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer;z-index:2}
+.panel{width:380px;margin:40px auto;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);overflow:hidden}
+header{padding:16px 18px 10px}
+h2{margin:0;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.pill{font-size:12px;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:3px 10px}
+/* progress bar */
+.bar{height:4px;background:var(--bg);border-radius:2px;margin:12px 0 4px;overflow:hidden}
+.bar i{display:block;height:100%;width:38%;background:var(--accent);border-radius:2px}
+.sub{font-size:12px;color:var(--muted);margin:4px 0 0}
+/* filters */
+.filters{display:flex;gap:6px;padding:8px 18px;border-bottom:1px solid var(--border)}
+.f{font-size:12px;padding:4px 11px;border-radius:999px;border:1px solid var(--border);color:var(--muted);cursor:pointer}
+.f.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.f .n{opacity:.75}
+/* bulk retry */
+.bulk{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;background:color-mix(in srgb,var(--fail) 8%,var(--surface));border-bottom:1px solid var(--border);font-size:13px}
+.bulk button{background:var(--fail);border:0;color:#fff;border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer}
+/* cards */
+.card{padding:13px 18px;border-bottom:1px solid var(--border)}
+.card .t{font-weight:600}
+.card .c{font-size:12.5px;color:var(--muted);margin-top:1px}
+.card .s{font-size:13px;margin-top:5px}
+.card .s.ok{color:var(--ok)}.card .s.skip{color:var(--muted)}
+.err{display:flex;gap:8px;align-items:flex-start;margin-top:6px;font-size:13px;color:var(--fail)}
+.err .info{margin-left:auto;font-size:12px;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:1px 8px;cursor:pointer;flex:none}
+.err .details{display:none;font-size:12px;color:var(--muted);margin-top:4px;font-family:ui-monospace,monospace}
+.card.showdetails .details{display:block}
+.retry{margin-top:8px;background:transparent;border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:4px 14px;font-size:12.5px;cursor:pointer}
+</style></head><body>
+<button class="toggle" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='light'?'':'light'">◐ Theme</button>
+<div class="panel">
+  <header>
+    <h2>Applications <span class="pill">3 running</span></h2>
+    <div class="bar"><i></i></div><div class="sub">2 of 5 applications finished · est. 6 min left</div>
+  </header>
+  <div class="filters">
+    <span class="f on">All <span class="n">5</span></span><span class="f">Running <span class="n">3</span></span><span class="f">Needs attention <span class="n">2</span></span><span class="f">Done <span class="n">2</span></span>
+  </div>
+  <div class="bulk"><span>2 applications failed</span><button>Retry failed</button></div>
+
+  <div class="card"><div class="t">Senior Software Engineer</div><div class="c">ServiceNow</div>
+    <div class="s ok">✓ Applied · 14:34</div></div>
+  <div class="card"><div class="t">Sr. Software Engineer II, AI Experience</div><div class="c">Smartsheet</div>
+    <div class="s ok">✓ Applied · 14:35</div></div>
+  <div class="card" onclick="this.classList.toggle('showdetails')"><div class="t">Senior Software Engineer</div><div class="c">ZoomInfo</div>
+    <div class="s err">⚠ Couldn't open the application page<span class="info">Details</span></div>
+    <div class="details">Chrome debug endpoint did not open at http://127.0.0.1:60165</div>
+    <button class="retry">Retry</button></div>
+  <div class="card"><div class="t">Software Engineer</div><div class="c">Product.ai</div>
+    <div class="s">Answering application questions…</div></div>
+  <div class="card"><div class="t">Senior Software Engineer, Backend</div><div class="c">Siro</div>
+    <div class="s skip">Marked "won't apply"</div></div>
+</div>
+</body></html>

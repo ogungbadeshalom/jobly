@@ -8,6 +8,7 @@ import {
   MOCK_EXPERIENCE_QUESTION,
   startMockJobPond
 } from '../src/main/mock-jobpond';
+import { resolveJobPondUrl, JOBPOND_VPS_DEFAULT } from '../src/main/jobpond-url';
 import { assertAgentWindowIsolated } from '../src/main/apply-agent';
 
 /**
@@ -54,38 +55,57 @@ describe('QA blocker 2: agent never touches the main window', () => {
     expect(() => assertAgentWindowIsolated({ id: 2, isVisible: () => true }, [])).not.toThrow();
   });
 
-  it('ApplyAgent wires its own window (visibility per config) and a dedicated partition', () => {
+  it('v2: ApplyAgent runs in a separate real-browser process — no Electron window, dedicated profile dir', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
-    expect(src).toMatch(/assertAgentWindowIsolated\(this\.win/);
-    expect(src).toContain("partition: APPLY_PARTITION");
-    expect(src).toContain('visibleApplyBrowser()');
-    // every navigation goes through this.win — never a global window lookup
+    // B1: attach over CDP to the user's real browser instead of a
+    // Playwright-hosted persistent context.
+    expect(src).toContain('connectOverCDP');
+    expect(src).toContain('chrome-profile');
+    // no Electron BrowserWindow in the agent at all — isolation is structural
+    expect(src).not.toMatch(/new BrowserWindow\(/);
     expect(src).not.toMatch(/BrowserWindow\.getAllWindows/);
   });
 
-  it('main index registers the main window id as forbidden for the agent', () => {
+  it('main index passes a persistent chrome-profile dir to the agent', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
-    expect(src).toContain('setForbiddenWindowIds([win.id])');
+    expect(src).toContain('chrome-profile');
   });
 });
 
-describe('QA blocker 4: mock mode defaults on without JOBLY_JOBPOND_URL', () => {
-  it('defaults on when no URL is set', () => {
-    expect(shouldUseMockJobPond({})).toBe(true);
+describe('QA blocker 4 → v4 F1: mock mode is opt-in only (VPS is the default)', () => {
+  it('fresh install — no env vars at all — is NOT mock (VPS default)', () => {
+    expect(shouldUseMockJobPond({})).toBe(false);
   });
 
-  it('stays on with explicit MOCK=1 even when a URL is set', () => {
+  it('explicit MOCK=1 turns mock on, even when a URL is also set', () => {
     expect(
       shouldUseMockJobPond({ JOBLY_JOBPOND_MOCK: '1', JOBLY_JOBPOND_URL: 'http://vps:8787' })
     ).toBe(true);
   });
 
-  it('MOCK=0 opts out', () => {
+  it('MOCK=0 is not mock', () => {
     expect(shouldUseMockJobPond({ JOBLY_JOBPOND_MOCK: '0' })).toBe(false);
   });
 
-  it('a configured URL disables the mock default', () => {
+  it('a configured URL alone is not mock', () => {
     expect(shouldUseMockJobPond({ JOBLY_JOBPOND_URL: 'http://vps:8787' })).toBe(false);
+  });
+
+  it('main index does not overwrite JOBLY_JOBPOND_URL with the mock URL unconditionally', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+    // the mock URL assignment must sit inside the mock-mode guard
+    expect(src).toMatch(/if \(shouldUseMockJobPond\(process\.env\)\) \{[\s\S]*?JOBLY_JOBPOND_URL = mockPond\.url/);
+  });
+});
+
+describe('v4 F1 regression: default resolution precedence', () => {
+  it('fresh install (no env) resolves to the VPS URL, not the mock loopback', () => {
+    expect(resolveJobPondUrl({})).toBe(JOBPOND_VPS_DEFAULT);
+    expect(resolveJobPondUrl({})).not.toContain('127.0.0.1');
+  });
+
+  it('MOCK=1 resolves to the mock loopback', () => {
+    expect(resolveJobPondUrl({ JOBLY_JOBPOND_MOCK: '1' })).toBe('http://127.0.0.1:8787');
   });
 });
 

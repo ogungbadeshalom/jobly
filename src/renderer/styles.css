@@ -1,11 +1,14 @@
+﻿@import 'tailwindcss';
+
 /*
- * jobly — Direction A "Linear-clean" re-skin.
+ * jobly â€” Direction A "Linear-clean" re-skin.
  * Tokens (docs/design-proposals.md, dark palette):
- *   bg #08090a · surface #101113 · surface2 #16181b · border #232629
- *   text #f7f8f8 · muted #9ca0a6 · accent #6e79f4 (soft rgba(110,121,244,.14))
- *   success #4cb782 · warning #d8a03d · mono: JetBrains Mono for numbers
+ *   bg #08090a Â· surface #101113 Â· surface2 #16181b Â· border #232629
+ *   text #f7f8f8 Â· muted #9ca0a6 Â· accent #6e79f4 (soft rgba(110,121,244,.14))
+ *   success #4cb782 Â· warning #d8a03d Â· mono: JetBrains Mono for numbers
  */
-:root {
+:root,
+[data-theme='dark'] {
   --bg: #08090a;
   --surface: #101113;
   --surface2: #16181b;
@@ -15,16 +18,60 @@
   --faint: #6b7076;
   --accent: #6e79f4;
   --accent-soft: rgba(110, 121, 244, 0.14);
+  --accent-hover: #6e79f4;
+  --overlay: rgba(8, 9, 10, 0.55);
   --success: #4cb782;
   --warning: #d8a03d;
   --danger: #e5484d;
+  --on-accent: #fff;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  color-scheme: dark;
+}
+
+/* UI round 2 #6: light theme â€” same structure, light palette. */
+[data-theme='light'] {
+  --bg: #f9f9f8;
+  --surface: #ffffff;
+  --surface2: #f1f1ef;
+  --border: #e0e0de;
+  --text: #1c1c1a;
+  --muted: #6b7076;
+  --faint: #9ca0a6;
+  --accent: #5a64e8;
+  --accent-soft: rgba(90, 100, 232, 0.12);
+  --accent-hover: #6e79f4;
+  --overlay: rgba(240, 240, 238, 0.7);
+  --success: #2f9e6a;
+  --warning: #b07c22;
+  --danger: #d13438;
+  --on-accent: #fff;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* One consistent keyboard-focus treatment for every interactive control
+   (buttons, tabs, checkboxes, conversation items). */
+button:not(.conv-item):focus-visible,
+input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input[type='text']:focus-visible,
+input[type='email']:focus-visible,
+input[type='password']:focus-visible,
+input[type='number']:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+/* Visually hidden but exposed to screen readers (issue #34 live region). */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 html, body, #root { height: 100%; }
 body {
   font-family: 'Segoe UI', system-ui, sans-serif;
@@ -32,97 +79,444 @@ body {
   color: var(--text);
 }
 
-.app { display: flex; height: 100%; }
+.app { display: flex; height: 100%; min-width: 0; }
 
-/* ── Sidebar ─────────────────────────────────────────────────────────── */
+/* â”€â”€ Sidebar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .sidebar {
-  width: 240px; background: var(--surface); border-right: 1px solid var(--border);
+  width: 240px; min-width: 0; flex-shrink: 0;
+  background: var(--surface); border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
+  transition: width 220ms ease-out;
+  overflow: hidden;
 }
-.new-chat {
-  margin: 12px; padding: 10px; background: var(--accent); color: #fff;
-  border: none; border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; font-weight: 500;
-}
-.new-chat:hover { background: #7d87f6; }
-.new-chat:disabled { opacity: 0.5; cursor: default; }
-.conv-list { flex: 1; overflow-y: auto; }
-.conv-item {
-  padding: 10px 14px; cursor: pointer; font-size: 13px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; color: var(--muted);
-}
-.conv-item:hover { background: var(--surface2); }
-.conv-item.active { background: var(--accent-soft); color: var(--text); }
+.sidebar.collapsed { width: 56px; }
 
-.resume-card {
-  margin: 0 12px 12px; padding: 12px; background: var(--surface2);
-  border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 13px;
+/* Issue #138: draggable divider between the sidebar and the chat â€” a 6px hit
+   area carrying a 1px hairline visual (editorial design language). Pointer
+   events on the whole strip so the drag is forgiving. */
+.sidebar-resize-handle {
+  width: 6px; flex-shrink: 0; margin-left: -3px; z-index: 5;
+  cursor: col-resize; position: relative;
+  touch-action: none; user-select: none;
 }
-.resume-title { font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.sidebar-resize-handle::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 2px;
+  width: 1px; background: var(--border);
+  transition: background 150ms ease-out;
+}
+.sidebar-resize-handle:hover::before,
+.sidebar-resize-handle[aria-grabbed]::before { background: var(--faint); }
+
+/* Issue #136: responsive collapse â€” below 640px the sidebar auto-collapses to
+   the icon rail (never removed from the DOM); the header toggle re-opens it as
+   an overlay so it never squeezes or disappears. */
+.sidebar.narrow { width: 56px; min-width: 56px; }
+.sidebar.narrow.overlay {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 55;
+  width: 240px; min-width: 240px;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
+.sidebar-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 6px; padding: 10px 10px 6px; flex-wrap: wrap;
+}
+.sidebar-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.sidebar-logo { width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0; }
+.sidebar-wordmark { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
+.sidebar-search {
+  display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 3px 6px; color: var(--muted);
+}
+.sidebar-search input {
+  border: none; background: transparent; color: var(--text);
+  font-size: 12px; width: 100%; min-width: 0; outline: none; font-family: inherit;
+}
+/* Analytics link sits directly under the search field â€” quiet editorial
+   sidebar link, not a heavy full-width button. Spans the full sidebar width
+   below the single header row without breaking that row's alignment. */
+.sidebar-analytics-link {
+  display: inline-flex; align-items: center; gap: 8px;
+  width: 100%; padding: 9px 10px; margin: 4px 0 6px;
+  background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  color: var(--text); font-size: 13px; font-weight: 550; font-family: inherit;
+  letter-spacing: -0.005em;
+  cursor: pointer; text-align: left;
+  transition: color 150ms ease-out, background 150ms ease-out, border-color 150ms ease-out;
+}
+.sidebar-analytics-link .sidebar-btn-icon { color: var(--muted); }
+.sidebar-analytics-link:hover { background: var(--surface2); border-color: var(--faint); }
+.sidebar-analytics-link:hover .sidebar-btn-icon { color: var(--text); }
+.sidebar-analytics-link .sidebar-btn-icon { transition: color 150ms ease-out; }
+.sidebar-analytics-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* v0.4.0: Applications joined Analytics/Inbox watch as a sidebar tab strip. */
+.sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px 8px; }
+.sidebar-tab {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 7px 8px; background: transparent; border: 1px solid transparent;
+  border-radius: var(--radius-sm); color: var(--muted); font-size: 12px;
+  font-weight: 550; font-family: inherit; cursor: pointer; text-align: left;
+  transition: color 150ms ease-out, background 150ms ease-out, border-color 150ms ease-out;
+}
+.sidebar-tab:hover { background: var(--surface2); color: var(--text); }
+.sidebar-tab.active {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--text);
+}
+.sidebar-tab .sidebar-btn-icon { color: var(--muted); flex-shrink: 0; }
+.sidebar-tab.active .sidebar-btn-icon { color: var(--accent); }
+.sidebar-tab-count {
+  margin-left: auto; font-size: 10px; font-family: var(--font-mono);
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.sidebar-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sidebar-bottom { padding: 0 8px 8px; }
+.new-chat.icon-size {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; margin: 0; flex-shrink: 0;
+  background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.new-chat.icon-size:hover { background: var(--accent-hover); }
+.new-chat.icon-size:disabled { opacity: 0.5; cursor: default; }
+/* Collapse toggle: icon-only button on the logo row, top-right of the
+   sidebar (Linear/Slack/Notion/VS Code pattern). Muted by default, lights
+   up on hover; tooltip comes from the title attribute. */
+.sidebar-collapse-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; margin: 0; flex-shrink: 0;
+  background: none; color: var(--muted); border: none;
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.sidebar-collapse-toggle:hover { background: var(--surface2); color: var(--text); }
+.conv-list { flex: 1; overflow-y: auto; padding: 0 8px; }
+
+/* Themed scrollbar (Linear/Slack-style overlay feel) â€” scoped to the sidebar
+   chat list. Thumb uses border/faint tokens so it adapts to both themes. */
+.conv-list::-webkit-scrollbar { width: 8px; }
+.conv-list::-webkit-scrollbar-track { background: transparent; }
+.conv-list::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.conv-list::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
+.conv-list::-webkit-scrollbar-thumb:active { background: var(--accent); background-clip: padding-box; }
+.conv-list::-webkit-scrollbar-corner { background: transparent; }
+
+/* Main chat transcript scrollbar â€” same treatment for consistency. */
+.messages::-webkit-scrollbar { width: 8px; }
+.messages::-webkit-scrollbar-track { background: transparent; }
+.messages::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.messages::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
+.messages::-webkit-scrollbar-thumb:active { background: var(--accent); background-clip: padding-box; }
+
+/* Modal / panel scroll areas â€” same themed treatment for consistency
+   (Analytics body, Settings tabs, onboarding, jobs panel, activity feed). */
+.analytics-body::-webkit-scrollbar,
+.tab-panel::-webkit-scrollbar,
+.onboarding-modal::-webkit-scrollbar,
+.jobs-panel::-webkit-scrollbar,
+.activity::-webkit-scrollbar { width: 8px; }
+.analytics-body::-webkit-scrollbar-track,
+.tab-panel::-webkit-scrollbar-track,
+.onboarding-modal::-webkit-scrollbar-track,
+.jobs-panel::-webkit-scrollbar-track,
+.activity::-webkit-scrollbar-track { background: transparent; }
+.analytics-body::-webkit-scrollbar-thumb,
+.tab-panel::-webkit-scrollbar-thumb,
+.onboarding-modal::-webkit-scrollbar-thumb,
+.jobs-panel::-webkit-scrollbar-thumb,
+.activity::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.analytics-body::-webkit-scrollbar-thumb:hover,
+.tab-panel::-webkit-scrollbar-thumb:hover,
+.onboarding-modal::-webkit-scrollbar-thumb:hover,
+.jobs-panel::-webkit-scrollbar-thumb:hover,
+.activity::-webkit-scrollbar-thumb:hover { background: var(--faint); background-clip: padding-box; }
+/* Editorial round: uppercase + tracked section labels, roomier rows. */
+.conv-group-heading {
+  font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--faint); padding: 16px 10px 6px; margin: 0;
+}
+.conv-empty { color: var(--faint); font-size: 12px; padding: 10px 10px; }
+/* Issue #147: "Chats" label above the chats list — same style as group
+   headings, slightly tighter top padding since it leads the list. */
+.conv-list-heading { padding-top: 10px; }
+.rename-input {
+  width: calc(100% - 16px); margin: 2px 8px; padding: 6px 8px;
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--accent); border-radius: var(--radius-sm);
+  font-size: 13px; font-family: inherit; outline: none;
+}
+/* Collapsed rail: single-column, icons only. Logo on top, collapse toggle
+   (now PanelLeftOpen) directly beneath it â€” same button that collapsed it. */
+.sidebar.collapsed .sidebar-head { flex-direction: column; padding: 10px 6px; gap: 8px; }
+.sidebar.collapsed .sidebar-head-left { flex-direction: column; }
+.sidebar.collapsed .sidebar-collapse-toggle { justify-content: center; }
+.sidebar.collapsed .sidebar-btn { justify-content: center; padding: 8px 0; }
+/* Rail mode: hide chat titles + group headings, show a compact dot per chat. */
+.sidebar.collapsed .conv-group-heading { display: none; }
+.sidebar.collapsed .conv-item {
+  font-size: 0; padding: 8px 0; text-align: center; position: relative;
+}
+.sidebar.collapsed .conv-item::before {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--muted); font-size: 0;
+}
+.sidebar.collapsed .conv-item.active::before { background: var(--accent); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.settings-version { color: var(--muted); font-size: 12px; margin-left: auto; }
+.jobs-entry { margin: 0; }
+.conv-item {
+  display: block; width: 100%; text-align: left;
+  padding: 8px 10px; margin-bottom: 1px; cursor: pointer; font-size: 13.5px;
+  line-height: 1.45; white-space: nowrap; letter-spacing: -0.005em;
+  overflow: hidden; text-overflow: ellipsis; color: var(--muted);
+  background: none; border: none; border-radius: var(--radius-sm); font-family: inherit;
+}
+.conv-item:hover { background: var(--surface2); color: var(--text); }
+.conv-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.conv-item.active { background: var(--accent-soft); color: var(--text); }
+/* Hover kebab on chat rows: hidden until row hover, opens the same
+   Rename/Delete actions as the right-click context menu. */
+.conv-item-wrap { position: relative; display: flex; align-items: center; }
+.conv-item-wrap .conv-item { flex: 1; margin-bottom: 1px; }
+.conv-kebab {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--muted);
+  opacity: 0; visibility: hidden;
+  transition: opacity 120ms ease-out;
+}
+.conv-item-wrap:hover .conv-kebab,
+.conv-kebab:focus-visible { opacity: 1; visibility: visible; }
+.conv-kebab:hover { color: var(--text); background: var(--surface2); }
+.conv-kebab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Shared resume display styles (Settings â†’ Resume tab + onboarding wizard) */
 .resume-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .skill-chip {
   background: var(--accent-soft); color: var(--accent); border-radius: var(--radius-sm);
   padding: 2px 8px; font-size: 11px; font-family: var(--font-mono);
 }
-.resume-file { color: var(--faint); font-size: 11px; margin-bottom: 8px; font-family: var(--font-mono); }
-.resume-btn {
-  width: 100%; padding: 8px; background: var(--surface2); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px;
-}
-.resume-btn:hover { border-color: var(--accent); }
-.resume-btn:disabled { opacity: 0.5; cursor: default; }
 
-/* ── Chat ────────────────────────────────────────────────────────────── */
-.chat { flex: 1; display: flex; flex-direction: column; }
-.messages {
-  flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px;
+/* â”€â”€ Chat â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* Editorial round: the conversation column gets a comfortable reading
+   measure â€” generous whitespace, centered content, typography-led. */
+/* Issue #122: the composer is width:100% of this column, so the column must
+   carry the side gutter â€” otherwise the composer sits flush against the
+   window edge at small widths (only .messages had its own padding). */
+.chat { flex: 1; display: flex; flex-direction: column; padding: 0 24px; min-width: 0; }
+.chat-view, .applications-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-view[hidden], .applications-view[hidden] { display: none; }
+.applications-view { overflow-y: auto; padding: 20px 24px 28px; }
+.apply-panel.apply-panel-tab {
+  position: static; width: 100%; max-width: 860px; max-height: none;
+  margin: 0 auto; box-shadow: none; overflow: visible;
 }
-.empty { margin: auto; color: var(--faint); }
+.messages {
+  flex: 1; overflow-y: auto; padding: 32px 48px; display: flex; flex-direction: column;
+  gap: 20px; max-width: 860px; width: 100%; margin: 0 auto;
+}
+/* Editorial empty state â€” a typographic moment, not a dead centered line. */
+.empty-state {
+  margin: auto; display: flex; flex-direction: column; align-items: center;
+  text-align: center; padding: 0 24px;
+}
+.empty-logo {
+  width: 44px; height: 44px; border-radius: 11px;
+  margin-bottom: 18px; display: block;
+}
+.empty-headline {
+  font-size: 24px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3;
+  color: var(--text); margin-top: 0; min-height: 1.3em;
+}
+/* Typewriter caret â€” subtle editorial blink, disabled under reduced motion. */
+.typing-caret {
+  display: inline-block; width: 2px; height: 1em;
+  margin-left: 3px; vertical-align: -0.12em;
+  background: var(--accent); animation: caret-blink 1.1s steps(2, start) infinite;
+}
+@keyframes caret-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .typing-caret { animation: none; opacity: 0.6; }
+}
+.empty-subline {
+  font-size: 14px; color: var(--muted); line-height: 1.6;
+  margin-top: 10px; max-width: 420px;
+}
 .msg { display: flex; }
+.msg.status-line .bubble {
+  color: var(--muted); font-size: 12px; font-style: italic;
+  background: transparent; border: 1px dashed var(--border);
+}
 .msg.user { justify-content: flex-end; }
-.msg.assistant { justify-content: flex-start; }
+.msg.assistant { justify-content: flex-start; flex-direction: column; align-items: flex-start; }
 .bubble {
   max-width: 75%; padding: 10px 14px; border-radius: var(--radius-md);
   white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.5;
 }
 .msg.user .bubble { background: var(--accent); color: #fff; }
-.msg.assistant .bubble { background: var(--surface2); border: 1px solid var(--border); }
+/* Chat layout redesign: assistant replies are plain text on the chat surface â€”
+   no background, no border, no bubble. Comfortable spacing under the bubble. */
+/* Editorial round: replies read like text on a page â€” larger type, refined
+   line-height, no chrome. Still transparent (plain-text contract). */
+.plan-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 12px 14px;
+  margin: 8px 0 12px;
+  max-width: 720px;
+}
+.plan-card-title {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.plan-card-jobs {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-card-job {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.plan-card-job-action {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.plan-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.plan-card-empty {
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.plan-card-message {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.plan-card-actions {
+  display: flex;
+  gap: 8px;
+}
+.assistant-text {
+  max-width: 85%; padding: 2px 4px; margin-top: 2px;
+  white-space: pre-wrap; word-wrap: break-word; font-size: 15px; line-height: 1.65;
+  letter-spacing: -0.005em; color: var(--text); background: transparent;
+}
+.assistant-actions { display: flex; align-items: center; gap: 2px; margin-top: 10px; margin-bottom: 6px; opacity: 0.7; }
+.assistant-actions:hover { opacity: 1; }
+.assistant-actions button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0;
+  background: transparent; border: none; border-radius: var(--radius-sm);
+  color: var(--muted); cursor: pointer;
+}
+.assistant-actions button:hover { color: var(--text); background: var(--surface2); }
+.assistant-actions-copied { color: var(--muted); font-size: 11px; margin-left: 4px; }
 
-.composer { display: flex; gap: 10px; padding: 14px; border-top: 1px solid var(--border); }
+/* v2 QA defect 2: inline status lines (chat transcript) fade/slide in */
+.msg.status-line .bubble {
+  color: var(--muted);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 12px;
+  animation: status-line-in 240ms ease-out both;
+}
+@keyframes status-line-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Editorial round: the composer is the focus â€” centered, minimal, no heavy
+   borders. Borderless textarea inside a bordered container. */
+.composer {
+  display: flex; align-items: flex-end; gap: 10px;
+  max-width: 760px; width: 100%; margin: 0 auto 20px;
+  padding: 10px 10px 10px 16px; border: 1px solid var(--border);
+  border-radius: var(--radius-lg); background: var(--surface);
+  transition: border-color 150ms ease-out;
+}
+.composer:focus-within { border-color: var(--accent); }
 .composer textarea {
-  flex: 1; resize: none; height: 60px; padding: 10px; border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: var(--surface2); color: var(--text);
-  font-family: inherit; font-size: 14px;
+  flex: 1; resize: none; height: 60px; padding: 10px 0; border-radius: var(--radius-sm);
+  border: none; background: transparent; color: var(--text);
+  font-family: inherit; font-size: 14.5px; line-height: 1.5;
 }
-.composer textarea:focus { outline: none; border-color: var(--accent); }
+.composer textarea:focus { outline: none; }
+/* Issue #112 defect 3: a modal-open composer is visibly blocked, not silently dead. */
+.composer textarea:disabled {
+  opacity: 0.45; cursor: not-allowed;
+}
 .composer button {
-  padding: 0 24px; background: var(--accent); color: #fff; border: none;
-  border-radius: var(--radius-sm); cursor: pointer; font-size: 14px; font-weight: 500;
+  padding: 0 20px; height: 40px; background: var(--accent); color: #fff; border: none;
+  border-radius: var(--radius-md); cursor: pointer; font-size: 14px; font-weight: 500;
+  flex: none;
 }
-.composer button:hover { background: #7d87f6; }
+.composer button:hover { background: var(--accent-hover); }
 .composer button:disabled { opacity: 0.5; cursor: default; }
-
-/* ── Update banner (auto-update, BUG-4 port) ─────────────────────────── */
-.update-banner {
-  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  background: var(--accent-soft); border-bottom: 1px solid var(--border);
-  font-size: 13px; color: var(--text);
+/* Send as a compact icon button inside the composer (live-review). */
+.composer .composer-send {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; margin-bottom: 3px;
+  background: var(--accent); color: var(--on-accent); border: none;
+  border-radius: var(--radius-sm); cursor: pointer; flex: none;
+  transition: background 150ms ease-out, opacity 150ms ease-out;
 }
-.update-link {
-  background: none; border: none; color: var(--accent); cursor: pointer;
-  font-size: 13px; font-weight: 500; padding: 0;
-}
-.update-link:hover { text-decoration: underline; }
+.composer .composer-send:hover { background: var(--accent-hover); }
+.composer .composer-send:disabled { opacity: 0.4; cursor: default; }
+.composer .composer-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* ── Jobs modal ──────────────────────────────────────────────────────── */
+/* â”€â”€ Jobs modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .jobs-overlay {
-  position: fixed; inset: 0; background: rgba(8, 9, 10, 0.7);
+  position: fixed; inset: 0; background: var(--overlay);
   display: flex; align-items: center; justify-content: center; z-index: 100;
+  animation: jobs-overlay-in 160ms ease-out;
+}
+@keyframes jobs-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .jobs-modal {
   width: 640px; max-height: 80vh; display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  animation: jobs-modal-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+@keyframes jobs-modal-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* v2 QA defect 2: modal + status lines get entrance animation (already
+   referenced above via jobs-modal-in; kept here for the QA stylesheet test). */
+.modal-entrance { animation-name: jobs-modal-in; }
 .jobs-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 20px 24px 12px;
@@ -153,12 +547,16 @@ body {
   font-size: 13px;
 }
 .jobs-retry:hover { background: rgba(110, 121, 244, 0.25); }
-.resume-error {
-  color: var(--danger);
-  font-size: 12px;
-  margin-bottom: 8px;
-  overflow-wrap: anywhere;
+/* Issue #234: kept-keywords strip on the failed-search error state (reuses
+   the job-card "why it fits" chip look, muted error-tinted label). */
+.jobs-error-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
+.jobs-error-keywords .why-label { color: var(--muted); }
 .job-card {
   display: block; background: var(--surface2); border: 1px solid var(--border);
   border-radius: var(--radius-md); padding: 14px; cursor: pointer;
@@ -167,6 +565,8 @@ body {
 .job-top { display: flex; align-items: flex-start; gap: 10px; }
 .job-top input { accent-color: var(--accent); margin-top: 3px; }
 .job-headline { flex: 1; }
+.job-link { color: var(--accent); font-size: 12px; text-decoration: none; }
+.job-link:hover { text-decoration: underline; }
 .job-title { display: block; font-weight: 600; color: var(--text); font-size: 15px; }
 .job-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .job-score {
@@ -193,10 +593,10 @@ body {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
   padding: 10px 22px; font-weight: 600; font-size: 14px; cursor: pointer; font-family: inherit;
 }
-.jobs-approve:hover { background: #7d87f6; }
+.jobs-approve:hover { background: var(--accent-hover); }
 .jobs-approve:disabled { opacity: 0.45; cursor: default; }
 
-/* ── Apply panel ─────────────────────────────────────────────────────── */
+/* â”€â”€ Apply panel â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .apply-panel {
   position: fixed; right: 20px; bottom: 20px; width: 340px; max-height: 70vh;
   display: flex; flex-direction: column; z-index: 50;
@@ -204,25 +604,158 @@ body {
   padding: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); overflow-y: auto;
 }
 .apply-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+/* Actify replication §1.4-1: recovered last-run counts under the panel head. */
+.apply-last-run { color: var(--muted); font-size: 12px; margin: -6px 0 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+.apply-head-actions { display: flex; align-items: center; gap: 8px; }
+.apply-collapse {
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); width: 26px; height: 26px; cursor: pointer;
+  font-size: 12px; line-height: 1; padding: 0; font-family: inherit;
+}
+.apply-collapse:hover { color: var(--text); border-color: var(--muted); }
+.apply-expand {
+  /* UI fixes round 2 #3: sit fully above the composer (60px textarea + 2Ã—14px
+     padding + border = ~90px) so the Send button is never obstructed. */
+  position: fixed; right: 20px; bottom: 104px; z-index: 50;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 8px 14px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.apply-expand:hover { border-color: var(--accent); }
 .apply-head h3 { font-size: 15px; font-weight: 600; color: var(--text); margin: 0; }
 .apply-start {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
   padding: 6px 14px; font-weight: 600; font-size: 12px; cursor: pointer; font-family: inherit;
 }
-.apply-start:hover { background: #7d87f6; }
+.apply-start:hover { background: var(--accent-hover); }
 .apply-start:disabled { opacity: 0.45; cursor: default; }
+/* Issue #153: named Chrome profile picker (applications panel head). */
+.profile-picker { display: flex; flex-direction: column; gap: 6px; margin-right: 10px; }
+.profile-picker-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+.profile-picker-select {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 5px 8px; font-size: 12px; font-family: inherit;
+}
+.profile-picker-delete {
+  background: transparent; border: 1px solid var(--border); color: var(--danger);
+  border-radius: var(--radius-sm); padding: 4px 10px; font-size: 11px; font-weight: 600;
+  cursor: pointer; font-family: inherit;
+}
+.profile-picker-delete:disabled { opacity: 0.4; cursor: default; }
+.profile-picker-new { display: flex; flex-direction: column; gap: 6px; }
+.profile-picker-name {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 6px 8px; font-size: 12px; font-family: inherit;
+}
+.profile-picker-seed { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.profile-picker-create {
+  background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
+  padding: 5px 12px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.profile-picker-create:disabled { opacity: 0.45; cursor: default; }
+.profile-picker-error { color: var(--danger); font-size: 11px; }
 .apply-queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .apply-row {
   background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: 10px 12px; display: flex; flex-direction: column; gap: 2px;
 }
 .apply-title { font-weight: 600; color: var(--text); font-size: 13px; }
+/* ── v0.4.1 Applications tab redesign: grouped compact layout ── */
+/* Section header rows: clickable collapse toggles with counts. */
+.apply-section-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  background: transparent; border: none; cursor: pointer; font-family: inherit;
+  padding: 8px 4px 4px; margin-top: 6px;
+}
+.apply-section:first-child .apply-section-head { margin-top: 0; padding-top: 0; }
+.apply-section-caret { color: var(--muted); font-size: 10px; width: 12px; }
+.apply-section-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted);
+}
+.apply-section-count {
+  font-size: 10px; font-weight: 700; color: var(--text);
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 0 7px; line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.apply-section-head:hover .apply-section-label { color: var(--text); }
+.apply-show-more-wrap { display: flex; justify-content: center; padding: 4px 0 2px; }
+.apply-show-more {
+  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  border-radius: var(--radius-sm); padding: 4px 12px; font-size: 11px; font-weight: 600;
+  cursor: pointer; font-family: inherit; font-variant-numeric: tabular-nums;
+}
+.apply-show-more:hover { border-color: var(--accent); color: var(--accent); }
+/* Compact one-line rows (tab variant): title + company inline, status chip and
+   actions right-aligned, subtext (error / interview preview) as line two. */
+.apply-row.compact {
+  flex-direction: column; gap: 3px; padding: 8px 12px;
+}
+.apply-row.compact .apply-row-main {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.apply-row.compact .apply-title {
+  font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+.apply-row.compact .apply-company { font-size: 12px; white-space: nowrap; flex-shrink: 10000; }
+.apply-row.compact .apply-row-actions {
+  margin-left: auto; display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+}
+.apply-row.compact .apply-row-actions .apply-exclude,
+.apply-row.compact .apply-row-actions .apply-reinclude,
+.apply-row.compact .apply-row-actions .apply-retry,
+.apply-row.compact .apply-row-actions .apply-remove,
+.apply-row.compact .apply-row-actions .apply-cancel-row {
+  margin-top: 0; align-self: center;
+}
+/* Status chip: pill treatment so the state reads at a glance in one line. */
+.apply-row.compact .apply-state {
+  margin-top: 0; margin-left: auto; font-size: 11px; font-weight: 600;
+  border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px;
+  background: var(--surface); flex-shrink: 0; font-variant-numeric: tabular-nums;
+}
+.apply-row.compact .apply-state.state-awaiting-review { border-color: var(--accent); }
+.apply-row.compact .apply-state.state-filling { border-color: var(--warning); }
+.apply-row.compact .apply-state.state-submitted { border-color: var(--success); }
+.apply-row.compact .apply-state.state-interview { border-color: #818cf8; }
+.apply-row.compact .apply-state.state-failed { border-color: var(--danger); }
+.apply-row.compact .apply-state.state-excluded { border-color: var(--warning); margin-left: 0; }
+.apply-row.compact .apply-row-actions .apply-state { margin-left: 0; }
+/* Subtext line under a compact row (failure reasons, interview previews). */
+.apply-row-subtext {
+  font-size: 11px; color: var(--muted); word-break: break-word;
+  padding-left: 2px;
+}
+.apply-row-subtext-error { color: var(--danger); }
+/* Issue #155: fit% chip — ordering rationale on each queue row. */
+.apply-fit-chip {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  background: var(--accent-soft); color: var(--accent);
+  border-radius: 999px; font-size: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums; vertical-align: middle;
+}
+
+/* Issue #189: armed destructive button — visible confirm state before the
+   action fires (two-step confirm). */
+.danger-btn.armed {
+  background: rgba(229, 72, 77, 0.14);
+  border-color: var(--danger);
+  color: var(--danger);
+}
 .apply-company { color: var(--muted); font-size: 12px; }
 .apply-state { font-size: 12px; font-weight: 600; margin-top: 4px; }
 .apply-state.state-queued { color: var(--muted); }
 .apply-state.state-filling { color: var(--warning); }
 .apply-state.state-awaiting-review { color: var(--accent); }
 .apply-state.state-submitted { color: var(--success); }
+/* Issue #154: interview badge — indigo, distinct from submitted's green. */
+.apply-state.state-interview { color: #818cf8; }
+.apply-interview-preview {
+  font-size: 12px; color: var(--muted); word-break: break-word;
+  border-left: 2px solid #818cf8; padding-left: 8px; margin-top: 2px;
+}
 .apply-state.state-failed { color: var(--danger); }
 .apply-retry {
   align-self: flex-start; margin-top: 6px; background: transparent;
@@ -230,14 +763,67 @@ body {
   padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
 }
 .apply-retry:hover { background: var(--accent-soft); }
+/* Cancel-mid-fill button keeps the retry ghost treatment (unslop). */
+.apply-cancel-row {
+  align-self: flex-start; margin-top: 6px; background: transparent;
+  border: 1px solid var(--accent); color: var(--accent); border-radius: var(--radius-sm);
+  padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.apply-cancel-row:hover { background: var(--accent-soft); }
+/* Approve-inverted queue toggles (V14-1: shared by ApplyPanel and JobsModal). */
+.apply-exclude, .apply-reinclude {
+  align-self: flex-start; margin-top: 6px; background: transparent;
+  border: 1px solid var(--border); color: var(--muted); border-radius: var(--radius-sm);
+  padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.apply-exclude:hover { border-color: var(--danger); color: var(--danger); }
+.apply-reinclude { border-color: var(--accent); color: var(--accent); }
+.apply-reinclude:hover { background: var(--accent-soft); }
+.apply-state.state-excluded { color: var(--warning); }
+/* V14-1: queue status + toggle strip inside the search results modal rows. */
+.job-queue-status { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.job-queue-status .apply-exclude, .job-queue-status .apply-reinclude { margin-top: 0; align-self: center; }
+.job-queue-status .apply-state { margin-top: 0; }
 .apply-review { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
 .apply-review h4 { font-size: 14px; font-weight: 600; color: var(--text); margin: 0 0 8px; }
+/* Feature 5: per-job log dialog (read-only evidence of the agent's work). */
+.apply-view-log { align-self: center; }
+.job-log-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+/* Issue #241: filter box + Export log toolbar at the top of the log dialog. */
+.job-log-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.job-log-filter {
+  flex: 1;
+  background: var(--bg, #08090a);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.job-log-filter::placeholder { color: var(--muted); }
+.job-log-export {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.job-log-export:hover:not(:disabled) { border-color: var(--accent, #6e79f4); color: var(--accent, #6e79f4); }
+.job-log-export:disabled { opacity: 0.4; cursor: default; }
+.job-log-entry { display: flex; gap: 10px; }
+.job-log-ts { color: var(--muted); font-family: var(--font-mono); white-space: nowrap; }
+.job-log-message { color: var(--text); word-break: break-word; }
 .apply-fields { width: 100%; border-collapse: collapse; font-size: 12px; }
 .apply-fields td { padding: 4px 6px; vertical-align: top; }
 .apply-field-label { color: var(--muted); font-weight: 600; width: 40%; }
 .apply-field-value { color: var(--text); word-break: break-word; }
 .apply-unmapped { margin-top: 10px; }
 .apply-unmapped p { font-size: 12px; color: var(--muted); margin: 4px 0; }
+/* Issue #187: the required-unanswered count line reads as a warning. */
+.apply-unanswered-required { color: var(--warning, #e2b341) !important; font-weight: 500; }
+.apply-company-context { font-size: 12px; color: var(--muted); margin: 4px 0 8px; white-space: pre-wrap; }
 .apply-question { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .apply-question label { font-size: 12px; font-weight: 600; color: var(--text); }
 .apply-question input {
@@ -254,9 +840,701 @@ body {
 .apply-screenshot {
   width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-top: 10px;
 }
+.apply-saved { font-size: 12px; color: var(--success); }
+.apply-learn-error { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.apply-submit-error { color: var(--danger); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .apply-review-actions { margin-top: 12px; display: flex; justify-content: flex-end; }
 .apply-submit {
   background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
   padding: 10px 22px; font-weight: 600; font-size: 13px; cursor: pointer; font-family: inherit;
 }
-.apply-submit:hover { background: #7d87f6; }
+.apply-submit:hover { background: var(--accent-hover); }
+
+/* â”€â”€ Remembered answers (issue #33 features-10) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* Issue #148: the Remembered answers panel lives in the Settings tab now.
+   The v0.3.5 scatter dock (.apply-remembered-dock) is gone — nothing from
+   the remembered-answers surface renders in the chat area anymore. */
+.remembered { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
+.remembered-toggle {
+  background: transparent; border: none; color: var(--muted); font-size: 12px;
+  font-weight: 600; cursor: pointer; padding: 0; font-family: inherit;
+}
+.remembered-toggle:hover { color: var(--text); }
+.remembered-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.remembered-row {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 2px;
+}
+.remembered-question { font-size: 12px; font-weight: 600; color: var(--text); word-break: break-word; }
+.remembered-answer { font-size: 12px; color: var(--muted); word-break: break-word; }
+.remembered-delete {
+  align-self: flex-start; margin-top: 4px; background: transparent;
+  border: 1px solid var(--danger); color: var(--danger); border-radius: var(--radius-sm);
+  padding: 2px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.remembered-delete:hover { background: rgba(255, 99, 99, 0.12); }
+
+/* â”€â”€ v2: Sidebar utility buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* Editorial round: quiet ghost rows, no borders or scale pop. */
+.sidebar-btn {
+  margin: 0 8px 2px; padding: 8px 10px; background: transparent; color: var(--muted);
+  border: none; border-radius: var(--radius-sm); cursor: pointer;
+  font-size: 13.5px; font-family: inherit; text-align: left;
+  display: flex; align-items: center; gap: 9px;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+.sidebar-btn:hover { background: var(--surface2); color: var(--text); }
+.sidebar-btn:hover .sidebar-btn-icon { color: var(--text); }
+.sidebar-btn-icon { transition: color 150ms ease-out; flex-shrink: 0; }
+.sidebar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sidebar-btn:first-child { margin-top: 8px; }
+
+/* â”€â”€ v2: Gate banner ("fill in the required details first") â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.gate-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px; background: rgba(216, 160, 61, 0.12);
+  border-bottom: 1px solid var(--warning); color: var(--warning); font-size: 13px;
+}
+.gate-banner .link-btn {
+  background: none; border: none; color: var(--accent); cursor: pointer;
+  font-size: 13px; font-weight: 600; font-family: inherit; text-decoration: underline;
+  white-space: nowrap;
+}
+
+/* â”€â”€ v2: Settings modal (7 tabs) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.modal-overlay {
+  position: fixed; inset: 0; background: var(--overlay);
+  display: flex; align-items: center; justify-content: center; z-index: 200;
+}
+/* Fix 2: blur behind modals. The dark palette keeps the overlay mostly
+   opaque, so also blur whatever shows through; Electron (Chromium) renders
+   backdrop-filter natively â€” verified with an on-screen probe. */
+.blur-overlay {
+  background: color-mix(in srgb, var(--overlay) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+.modal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); overflow: hidden;
+}
+/* Fixed height keeps the modal from resizing when switching tabs; tabs scroll internally (.tab-panel). */
+.settings-modal { width: 720px; height: 620px; max-width: 92vw; max-height: 85vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.settings-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 22px 12px; border-bottom: 1px solid var(--border);
+}
+.settings-head h2 { font-size: 18px; font-weight: 600; }
+.icon-btn {
+  background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer;
+  /* Fix 3: icon hover animations â€” smooth color + lift on hover. */
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm);
+  transition: color 150ms ease-out, background-color 150ms ease-out, transform 150ms ease-out;
+}
+.icon-btn:hover { color: var(--text); background: var(--surface2); transform: scale(1.08); }
+.icon-btn:active { transform: scale(0.94); }
+.settings-body { display: flex; min-height: 0; flex: 1; }
+.tab-list {
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 0;
+  width: 170px; border-right: 1px solid var(--border);
+}
+.tab-btn {
+  background: none; border: none; color: var(--muted); text-align: left; padding: 8px 16px;
+  font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.tab-btn:hover { background: var(--surface2); color: var(--text); }
+.tab-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tab-panel { flex: 1; padding: 18px 22px; overflow-y: auto; min-height: 320px; }
+.form-col { display: flex; flex-direction: column; gap: 8px; }
+.form-col label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.form-col input {
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;
+  background: var(--surface2); color: var(--text); font-family: inherit; font-size: 13px;
+}
+.form-col input:focus { outline: none; border-color: var(--accent); }
+.primary-btn {
+  margin-top: 6px; background: var(--accent); color: #fff; border: none;
+  border-radius: var(--radius-sm); padding: 9px 16px; font-weight: 600; font-size: 13px;
+  cursor: pointer; font-family: inherit; align-self: flex-start;
+}
+.primary-btn:hover { background: var(--accent-hover); }
+.primary-btn:disabled { opacity: 0.45; cursor: default; }
+.secondary-btn {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 9px 16px; font-size: 13px; cursor: pointer;
+  font-family: inherit; align-self: flex-start;
+}
+.secondary-btn:hover { border-color: var(--accent); }
+/* Issue #156: learned-answers export/import row (Settings → Data). */
+.learned-portability { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.danger-btn {
+  background: transparent; border: 1px solid var(--danger); color: var(--danger);
+  border-radius: var(--radius-sm); padding: 8px 14px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; align-self: flex-start;
+}
+.danger-btn:hover { background: rgba(229, 72, 77, 0.12); }
+.danger-btn.small { padding: 3px 10px; font-size: 11px; }
+.hint { font-size: 12px; color: var(--muted); }
+.warning-line { font-size: 12px; color: var(--warning); }
+.success-line { font-size: 12px; color: var(--success); }
+.save-flash {
+  background: var(--accent-soft); color: var(--accent); font-size: 12px;
+  border-radius: var(--radius-sm); padding: 6px 10px; margin-bottom: 8px;
+}
+.answer-row {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px;
+}
+.answer-q { font-size: 13px; font-weight: 600; color: var(--text); word-break: break-word; }
+.answer-a { font-size: 12px; color: var(--muted); word-break: break-word; }
+.provider-guides h3, .form-col h3 { font-size: 14px; margin-top: 10px; }
+.provider-guides p { font-size: 12px; color: var(--muted); margin: 4px 0; }
+.credits-line { font-size: 13px; color: var(--muted); }
+.toggle-row {
+  display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text);
+  font-weight: 500; cursor: pointer;
+}
+.toggle-row input { accent-color: var(--accent); }
+.contacts-line { font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+
+/* â”€â”€ v2: Onboarding wizard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* Fixed height keeps the wizard from resizing between steps; the modal itself scrolls. */
+.onboarding-modal { width: 520px; height: 560px; max-width: 92vw; max-height: 85vh; overflow-y: auto; padding: 24px; }
+.onboarding-head {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
+}
+.onboarding-head h2 { font-size: 20px; font-weight: 600; }
+.link-btn {
+  background: none; border: none; color: var(--accent); cursor: pointer;
+  font-size: 13px; font-family: inherit; text-decoration: underline;
+}
+.onboarding-modal .form-col { margin-top: 10px; }
+
+/* â”€â”€ UI round 2 #2: backdrop blur behind modals â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.modal-overlay {
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+
+/* â”€â”€ UI round 2 #3: conversation context menu â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.ctx-overlay {
+  position: fixed; inset: 0; z-index: 300;
+}
+.ctx-menu {
+  position: fixed; min-width: 160px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+}
+.ctx-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  background: none; border: none; color: var(--danger);
+  padding: 7px 10px; font-size: 13px; font-family: inherit;
+  cursor: pointer; border-radius: var(--radius-sm); text-align: left;
+  transition: background-color 150ms ease-out, transform 150ms ease-out;
+}
+.ctx-item:hover { background: rgba(229, 72, 77, 0.12); transform: translateX(2px); }
+
+/* â”€â”€ UI round 2 #4: analytics view â†’ fix 1: full dashboard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* UI fixes round 2 #1: cap the modal height (X stays reachable) and favor
+   width; the body scrolls while the head stays pinned. */
+.analytics-modal {
+  width: 640px; max-width: 92vw; max-height: 80vh;
+  display: flex; flex-direction: column; padding: 0; overflow: hidden;
+}
+.analytics-body { padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; min-height: 0; flex: 1; }
+.analytics-metrics {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+}
+.analytics-tile {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 14px 10px; text-align: center;
+}
+.analytics-tile-accent { border-color: var(--accent); background: var(--accent-soft); }
+.analytics-num {
+  font-size: 22px; font-weight: 600; color: var(--text); font-family: var(--font-mono);
+}
+.analytics-label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.analytics-section-title {
+  font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.05em; margin-bottom: 8px;
+}
+.analytics-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.analytics-row-label { width: 110px; font-size: 12px; color: var(--muted); }
+.analytics-row-bar {
+  flex: 1; height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden;
+}
+.analytics-row-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.analytics-row-fill.state-failed { background: var(--danger); }
+.analytics-row-fill.state-submitted { background: var(--success); }
+.analytics-row-fill.state-interview { background: #818cf8; }
+.analytics-row-fill.state-awaiting-review { background: var(--warning); }
+.analytics-row-num { width: 28px; text-align: right; font-size: 12px; font-family: var(--font-mono); }
+.analytics-activity { display: flex; align-items: flex-end; gap: 4px; height: 64px; }
+.analytics-day { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.analytics-day-bar {
+  width: 100%; max-width: 18px; background: var(--accent); border-radius: 3px 3px 0 0;
+  min-height: 3px; opacity: 0.85;
+}
+.analytics-day-label { font-size: 9px; color: var(--faint); }
+.analytics-sessions-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.analytics-session-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.analytics-session-title { flex: 1; font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analytics-session-company { font-size: 12px; color: var(--muted); }
+.analytics-session-state {
+  font-size: 11px; font-family: var(--font-mono); padding: 2px 8px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+}
+.analytics-session-state.state-submitted { color: var(--success); border-color: var(--success); }
+.analytics-session-state.state-interview { color: #818cf8; border-color: #818cf8; }
+.analytics-session-state.state-failed { color: var(--danger); border-color: var(--danger); }
+.analytics-session-state.state-awaiting-review { color: var(--warning); border-color: var(--warning); }
+.analytics-session-state.state-queued { color: var(--accent); border-color: var(--accent); }
+
+/* Chat history â€” editorial list of the user's chats inside Analytics,
+   same surface/row language as "Recent applications". Rows are clickable
+   and jump to the conversation. */
+.analytics-chats-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.analytics-chat-row {
+  padding: 8px 10px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: 13px; color: var(--text); cursor: pointer;
+  transition: background 150ms ease-out, border-color 150ms ease-out;
+}
+.analytics-chat-row:hover { background: var(--surface); border-color: var(--faint); }
+.analytics-chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+
+/* â”€â”€ Fix 4: theme switch top bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.chat-topbar {
+  display: flex; align-items: center; justify-content: flex-end;
+  padding: 8px 14px 0; min-height: 34px;
+}
+.chat-topbar-spacer { flex: 1; }
+.theme-switch-label { display: inline-flex; align-items: center; gap: 8px; }
+.theme-icon { color: var(--faint); transition: color 150ms ease-out; }
+.theme-icon.active { color: var(--accent); }
+
+/* â”€â”€ UI round 2 #1: settings tab icons + C.Q preset rows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.tab-btn { display: flex; align-items: center; gap: 8px; }
+.tab-btn-icon { flex-shrink: 0; }
+.tab-btn.active .tab-btn-icon { color: var(--accent); }
+.cq-presets { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cq-presets h3 { font-size: 14px; margin-top: 4px; }
+.cq-preset-row input {
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px;
+  background: var(--bg); color: var(--text); font-family: inherit; font-size: 12px;
+}
+.cq-preset-row input:focus { outline: none; border-color: var(--accent); }
+.cq-preset-row .secondary-btn { align-self: flex-start; }
+
+/* â”€â”€ Round 3: Agent Activity block â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.agent-activity {
+  margin: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface2);
+  overflow: hidden;
+  /* Round 4: flex item inside .messages (flex column) â€” never let the
+     collapsed summary row shrink to nothing when the transcript overflows. */
+  flex-shrink: 0;
+  animation: status-line-in 240ms ease-out both;
+}
+.agent-activity-live { border-color: rgba(110, 121, 244, 0.35); }
+.activity-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.activity-toggle:hover { color: var(--text); }
+/* Round 4: compact collapsed summary ("âœ“ 4 steps Â· 12s") */
+.activity-summary {
+  color: var(--faint);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.activity-chevron { margin-left: auto; color: var(--faint); }
+/* Redesign: collapsed single-line status (the line is both status and toggle). */
+.activity-status-line {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.activity-status-line:hover { color: var(--accent); }
+.activity-status-line-open { color: var(--muted); }
+.activity-status-dot-running,
+.activity-status-dot-pending {
+  width: 7px; height: 7px; border-radius: 50%;
+  flex: none;
+}
+.activity-status-dot-running {
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+.activity-status-dot-pending { border: 1px solid var(--faint); }
+.activity-status-dot-done,
+.activity-status-dot-failed {
+  display: inline-flex; justify-content: center;
+  width: 14px; flex: none; font-size: 11px;
+}
+.activity-status-dot-done { color: var(--success); }
+.activity-status-dot-failed { color: var(--danger); }
+.activity-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-status-text-muted { color: var(--faint); font-size: 12px; }
+.activity-live-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+@keyframes activity-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.activity-list {
+  padding: 4px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  min-height: 24px;
+  animation: status-line-in 200ms ease-out both;
+}
+.activity-row-nested { padding-left: 20px; color: var(--muted); }
+.activity-connector { color: var(--faint); font-size: 11px; }
+.activity-row-pending .activity-text { color: var(--faint); }
+.activity-row-failed .activity-text { color: var(--danger); }
+.activity-mark { width: 14px; display: inline-flex; justify-content: center; flex: none; }
+.activity-mark-done { color: var(--success); font-size: 11px; }
+.activity-mark-failed { color: var(--danger); font-size: 11px; }
+.activity-mark-running,
+.activity-mark-pending {
+  width: 7px; height: 7px; border-radius: 50%;
+}
+.activity-mark-running {
+  background: var(--accent);
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+.activity-mark-pending { border: 1px solid var(--faint); }
+.activity-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-duration {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  margin-left: auto;
+  flex: none;
+}
+.activity-error { color: var(--danger); font-size: 11.5px; }
+
+/* â•â•â• shadcn/ui adoption (0.3.1) â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+   Tailwind v4 + shadcn primitives, themed onto the EXISTING tokens above
+   (--surface/--surface2/--accent #6e79f4/--radius-*) so the Linear-clean
+   look is preserved exactly. Component classes use the shad- prefix. */
+
+/* shadcn token bridge â†’ existing design tokens (no new palette). */
+:root,
+[data-theme='dark'],
+[data-theme='light'] {
+  --shad-background: var(--bg);
+  --shad-foreground: var(--text);
+  --shad-card: var(--surface);
+  --shad-card-foreground: var(--text);
+  --shad-primary: var(--accent);
+  --shad-primary-foreground: var(--on-accent);
+  --shad-secondary: var(--surface2);
+  --shad-secondary-foreground: var(--text);
+  --shad-muted: var(--surface2);
+  --shad-muted-foreground: var(--muted);
+  --shad-accent: var(--surface2);
+  --shad-accent-foreground: var(--text);
+  --shad-destructive: var(--danger);
+  --shad-border: var(--border);
+  --shad-input: var(--border);
+  --shad-ring: var(--accent);
+  --shad-radius: var(--radius-md);
+}
+
+.shad-overlay {
+  position: fixed; inset: 0; z-index: 90;
+  background: color-mix(in srgb, var(--overlay, rgba(0, 0, 0, 0.6)) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+.shad-dialog-content {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  z-index: 100; width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px); overflow-y: auto;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 20px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  animation: shad-dialog-in 160ms ease-out both;
+}
+@keyframes shad-dialog-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+.shad-dialog-close {
+  position: absolute; top: 12px; right: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--muted); cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+.shad-dialog-close:hover { background: var(--surface2); color: var(--text); }
+.shad-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shad-dialog-header { margin-bottom: 12px; }
+.shad-dialog-footer {
+  display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
+}
+.shad-dialog-title { font-size: 16px; font-weight: 600; color: var(--text); }
+.shad-dialog-description { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.shad-alert-content { width: min(420px, calc(100vw - 32px)); }
+
+/* Buttons */
+.shad-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
+  font-size: 13px; font-weight: 500; font-family: inherit; cursor: pointer;
+  padding: 8px 14px; transition: background 150ms ease, color 150ms ease,
+    border-color 150ms ease, opacity 150ms ease;
+}
+.shad-btn:disabled { opacity: 0.5; cursor: default; pointer-events: none; }
+.shad-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shad-btn-default { background: var(--accent); color: var(--on-accent); }
+.shad-btn-default:hover { background: var(--accent-hover, var(--accent)); }
+.shad-btn-destructive { background: var(--danger); color: #fff; }
+.shad-btn-destructive:hover { filter: brightness(1.1); }
+.shad-btn-outline { background: transparent; color: var(--text); border-color: var(--border); }
+.shad-btn-outline:hover { background: var(--surface2); }
+.shad-btn-secondary { background: var(--surface2); color: var(--text); }
+.shad-btn-secondary:hover { background: var(--border); }
+.shad-btn-ghost { background: transparent; color: var(--text); }
+.shad-btn-ghost:hover { background: var(--surface2); }
+.shad-btn-link { background: transparent; color: var(--accent); text-decoration: underline; }
+.shad-size-sm { padding: 5px 10px; font-size: 12px; }
+.shad-size-lg { padding: 12px 20px; font-size: 14px; }
+.shad-size-icon { padding: 8px; width: 34px; height: 34px; }
+
+/* Dropdown / Context menus */
+.shad-menu-content {
+  z-index: 110; min-width: 160px; padding: 4px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  animation: shad-menu-in 120ms ease-out both;
+}
+@keyframes shad-menu-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.shad-menu-item {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 8px 10px; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); font-size: 13px; font-family: inherit;
+  text-align: left; cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+.shad-menu-item:hover, .shad-menu-item[data-highlighted] { background: var(--surface2); }
+.shad-menu-item[data-disabled] { color: var(--faint); pointer-events: none; }
+.shad-menu-separator { height: 1px; background: var(--border); margin: 4px 0; }
+
+/* Switch */
+.shad-switch {
+  position: relative; display: inline-flex; align-items: center; flex-shrink: 0;
+  width: 36px; height: 20px; border-radius: 999px; cursor: pointer;
+  background: var(--surface2); border: 1px solid var(--border);
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.shad-switch:hover { background: var(--border); }
+.shad-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shad-switch[data-state='checked'] { background: var(--accent); border-color: var(--accent); }
+.shad-switch-thumb {
+  display: block; width: 14px; height: 14px; border-radius: 999px;
+  background: var(--muted); transition: transform 150ms ease, background 150ms ease;
+  transform: translateX(3px);
+}
+.shad-switch[data-state='checked'] .shad-switch-thumb {
+  background: var(--on-accent, #fff); transform: translateX(17px);
+}
+
+/* Tabs */
+.shad-tabs-list { display: flex; gap: 2px; border-bottom: 1px solid var(--border); }
+.shad-tabs-trigger {
+  padding: 8px 12px; border: none; background: transparent; color: var(--muted);
+  font-size: 13px; font-family: inherit; cursor: pointer; border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  transition: background 150ms ease, color 150ms ease;
+}
+.shad-tabs-trigger:hover { background: var(--surface2); color: var(--text); }
+.shad-tabs-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.shad-tabs-trigger[data-state='active'] { color: var(--accent); border-bottom: 2px solid var(--accent); }
+.shad-tabs-content { padding-top: 12px; }
+
+/* Card */
+.shad-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 16px;
+}
+.shad-card-header { margin-bottom: 8px; }
+.shad-card-title { font-size: 13px; font-weight: 600; color: var(--muted); }
+.shad-card-description { font-size: 12px; color: var(--faint); }
+.shad-card-content { font-size: 14px; }
+
+/* Tooltip */
+.shad-tooltip-content {
+  z-index: 120; padding: 5px 9px; font-size: 12px;
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: shad-menu-in 120ms ease-out both;
+}
+
+/* Input / Separator */
+.shad-input {
+  width: 100%; padding: 8px 10px; font-size: 13px; font-family: inherit;
+  background: var(--surface2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+.shad-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.shad-separator { background: var(--border); }
+.shad-separator[data-orientation='horizontal'] { height: 1px; width: 100%; }
+.shad-separator[data-orientation='vertical'] { width: 1px; height: 100%; }
+
+/* â”€â”€ Issue #102: run progress modal (jobs-modal design language) â”€â”€â”€â”€â”€â”€â”€ */
+.run-modal { width: 520px; }
+.run-body { gap: 14px; padding-bottom: 20px; }
+.run-progress-count {
+  font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--accent);
+  background: rgba(110, 121, 244, 0.12); border: 1px solid rgba(110, 121, 244, 0.35);
+  border-radius: 999px; padding: 2px 10px; white-space: nowrap;
+}
+.run-current { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; }
+.run-current-head { display: flex; align-items: center; gap: 10px; }
+.run-current-company { font-size: 14px; font-weight: 600; color: var(--text); }
+.run-stages { display: flex; gap: 6px; margin-top: 12px; }
+.run-stage {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+}
+.run-stage-active { color: var(--accent); border-color: var(--accent); background: rgba(110, 121, 244, 0.12); }
+.run-stage-done { color: var(--success); border-color: rgba(75, 183, 130, 0.4); }
+.run-stage-detail { margin-top: 10px; font-size: 12px; color: var(--muted); }
+/* Issue #187: unanswered-required enumeration at the review stage. */
+.run-unanswered { color: var(--warning, #e2b341); }
+.run-cancel {
+  margin-top: 12px; font-size: 12px; cursor: pointer;
+  background: none; border: 1px solid var(--danger); color: var(--danger);
+  border-radius: var(--radius-md); padding: 6px 12px;
+}
+.run-cancel:hover { background: rgba(229, 72, 77, 0.12); }
+.run-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.run-item {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 10px 12px; font-size: 13px;
+}
+.run-item-current { border-color: var(--accent); }
+.run-item-company { font-weight: 600; color: var(--text); }
+.run-item-title { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-item-state { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--muted); }
+.run-state-submitted { color: var(--success); border-color: rgba(75, 183, 130, 0.4); }
+.run-state-failed { color: var(--danger); border-color: rgba(229, 72, 77, 0.4); }
+.run-state-filling { color: var(--accent); border-color: var(--accent); }
+.run-item-error { font-size: 11px; color: var(--danger); }
+/* Actify replication #3: terminal run-report block inside the run modal. */
+.run-report { flex-direction: column; align-items: stretch; gap: 6px; }
+.run-report-line { display: flex; gap: 10px; justify-content: center; }
+.run-report-duration { font-size: 13px; color: var(--muted); }
+.run-report-failures-title { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.run-report-failures ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.run-report-failures li { font-size: 12px; color: var(--muted); }
+.run-report-final { font-size: 13px; font-weight: 600; text-align: center; padding-top: 4px; border-top: 1px solid var(--border); }
+.run-summary { display: flex; gap: 10px; font-size: 13px; justify-content: center; padding: 6px 0; }
+.run-summary-ok { color: var(--success); }
+.run-summary-fail { color: var(--danger); }
+.run-summary-cancel { color: var(--muted); }
+
+/* â”€â”€ Issue #172: minimize + global stop + floating indicator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.run-head-actions { display: flex; align-items: center; gap: 8px; }
+.run-minimize {
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); width: 26px; height: 26px; cursor: pointer;
+  font-size: 12px; line-height: 1; padding: 0; font-family: inherit;
+}
+.run-minimize:hover { color: var(--text); border-color: var(--muted); }
+.run-stop-all-row {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+}
+.run-stop-confirm-label { font-size: 12px; color: var(--danger); margin-right: auto; }
+.run-stop-all {
+  font-size: 12px; cursor: pointer; background: none;
+  border: 1px solid var(--danger); color: var(--danger);
+  border-radius: var(--radius-md); padding: 6px 12px;
+}
+.run-stop-all:hover { background: rgba(229, 72, 77, 0.12); }
+.run-stop-keep {
+  font-size: 12px; cursor: pointer; background: none;
+  border: 1px solid var(--border); color: var(--muted);
+  border-radius: var(--radius-md); padding: 6px 12px;
+}
+.run-stop-keep:hover { color: var(--text); border-color: var(--muted); }
+.run-indicator {
+  position: fixed; right: 20px; bottom: 20px; z-index: 60;
+  display: flex; align-items: center; gap: 8px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--accent);
+  border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.run-indicator:hover { border-color: var(--accent-hover); }
+.run-indicator-dot {
+  width: 8px; height: 8px; border-radius: 999px; background: var(--accent);
+  animation: run-indicator-pulse 1.6s ease-in-out infinite;
+}
+@keyframes run-indicator-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* â”€â”€ Issue #114: inbox watch feed â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.inbox-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-muted, #888); padding: 24px 12px; text-align: center; }
+.inbox-accounts { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.inbox-account-chip { border: 1px solid var(--border, #333); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.inbox-account-chip.active { background: var(--accent, #4c7dff); color: #fff; border-color: transparent; }
+.inbox-feed { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+.inbox-row { display: flex; align-items: center; gap: 10px; text-align: left; background: transparent; border: 1px solid var(--border, #2a2a2a); border-radius: 8px; padding: 8px 10px; color: inherit; cursor: pointer; width: 100%; }
+.inbox-row-unread { border-left: 3px solid var(--accent, #4c7dff); }
+.inbox-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inbox-row-subject { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inbox-row-meta { font-size: 11px; color: var(--text-muted, #888); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inbox-tag { flex: 0 0 auto; font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; border-radius: 4px; padding: 2px 6px; background: rgba(128,128,128,0.15); }
+.inbox-tag-interview { background: rgba(76,175,80,0.2); color: #4caf50; }
+.inbox-tag-recruiter { background: rgba(33,150,243,0.2); color: #2196f3; }
+.inbox-tag-confirmation { background: rgba(128,128,128,0.2); }
+.inbox-tag-rejection { background: rgba(244,67,54,0.15); color: #f44336; }
+.inbox-tag-offer { background: rgba(255,193,7,0.2); color: #ffc107; }

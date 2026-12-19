@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
+import { useDialogA11y } from './dialog-a11y';
+import { ApplicationRowView } from './ApplyPanel';
 
 export interface FitInfo {
   score: number;
@@ -22,37 +24,35 @@ interface Props {
   jobs: Job[];
   busy: boolean;
   searchError?: string | null;
+  /** Issue #234: keywords kept from the failed search, shown on the error
+   * state so the chat's "I kept your keywords" points at visible state. */
+  searchKeywords?: string[];
+  /** Apply-queue rows matching these jobs (approve-inverted queue) — each
+   * result is queued by default; the row shows Queued / Excluded status. */
+  queue: ApplicationRowView[];
   onClose: () => void;
-  onApprove: (jobs: Job[]) => void;
+  /** Toggle the "don't apply" exclusion flag (same model as ApplyPanel). */
+  onToggleExcluded?: (jobId: string, excluded: boolean) => void;
   onRetry?: () => void;
 }
 
 /**
  * Jobs review modal — Direction A ("Linear-clean") tokens:
  * near-black #08090a canvas, purple #6e79f4 accent, JetBrains Mono numbers.
+ * V14-1: no checkboxes / "Approve selected" — search results are queued by
+ * default; each row shows Queued / Excluded with the same Don't-apply /
+ * Re-include toggle used in ApplyPanel.
  */
-export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, onRetry }: Props): React.ReactElement | null {
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (open) setSelected(new Set());
-  }, [open]);
+export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
+  const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
 
-  const toggle = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const selectedJobs = jobs.filter((j) => selected.has(j.id));
+  const queueFor = (jobId: string): ApplicationRowView | undefined =>
+    queue.find((r) => r.job_id === jobId);
 
   return (
-    <div className="jobs-overlay" role="dialog" aria-modal="true">
+    <div className="jobs-overlay" role="dialog" aria-modal="true" aria-label="Jobs found for you" ref={dialogRef}>
       <div className="jobs-modal">
         <header className="jobs-header">
           <h2>Jobs found for you</h2>
@@ -65,6 +65,16 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
           {!busy && searchError && (
             <div className="jobs-error" role="alert">
               <div className="jobs-error-text">Job search failed: {searchError}</div>
+              {/* Issue #234: show the kept keywords — the chat copy promises
+                  "I kept your keywords", so the panel must show them. */}
+              {searchKeywords && searchKeywords.length > 0 && (
+                <div className="jobs-error-keywords">
+                  <span className="why-label">Keywords kept:</span>
+                  {searchKeywords.slice(0, 8).map((k) => (
+                    <span key={k} className="why-chip">{k}</span>
+                  ))}
+                </div>
+              )}
               {onRetry && (
                 <button className="jobs-retry" onClick={onRetry}>
                   Try again
@@ -75,20 +85,29 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
           {!busy && !searchError && jobs.length === 0 && (
             <div className="jobs-empty">No jobs yet — ask me to find roles in chat.</div>
           )}
-          {jobs.map((job) => (
-            <label key={job.id} className="job-card">
+          {jobs.map((job) => {
+            const row = queueFor(job.id);
+            return (
+            <div key={job.id} className="job-card">
               <div className="job-top">
-                <input
-                  type="checkbox"
-                  checked={selected.has(job.id)}
-                  onChange={() => toggle(job.id)}
-                />
                 <div className="job-headline">
                   <span className="job-title">{job.title}</span>
                   <span className="job-meta">
                     {job.company}
                     {job.location ? ` · ${job.location}` : ''} · {job.source}
                   </span>
+                  <a
+                    className="job-link"
+                    href={job.url}
+                    onClick={(e) => {
+                      // Open ATS links in the user's real browser (Chrome) via
+                      // the main process — never navigate the app window.
+                      e.preventDefault();
+                      void window.jobly.openExternal(job.url);
+                    }}
+                  >
+                    View application page
+                  </a>
                 </div>
                 {job.fit && (
                   <span
@@ -96,6 +115,38 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
                     title={job.fit.reasons.join('; ')}
                   >
                     {job.fit.score}% match
+                  </span>
+                )}
+                {/* Approve-inverted queue: every result is queued by default;
+                    show its status + the same Don't-apply / Re-include toggle
+                    used in ApplyPanel (one consistent model across surfaces). */}
+                {row && onToggleExcluded && (
+                  <span className="job-queue-status">
+                    {!!row.excluded ? (
+                      <>
+                        {/* Issue #242: chip wording matches the chat/guide
+                            vocabulary ("Don't apply"), not "Excluded". */}
+                        <span className="apply-state state-excluded">Don&apos;t apply</span>
+                        <button
+                          className="apply-reinclude"
+                          onClick={() => onToggleExcluded(job.id, false)}
+                          title="Return this job to the apply queue"
+                        >
+                          Re-include
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="apply-state state-queued">Queued</span>
+                        <button
+                          className="apply-exclude"
+                          onClick={() => onToggleExcluded(job.id, true)}
+                          title="Don't apply to this job — skip it in the queue"
+                        >
+                          Don&apos;t apply
+                        </button>
+                      </>
+                    )}
                   </span>
                 )}
               </div>
@@ -107,18 +158,12 @@ export function JobsModal({ open, jobs, busy, searchError, onClose, onApprove, o
                   ))}
                 </div>
               )}
-            </label>
-          ))}
+            </div>
+            );
+          })}
         </div>
         <footer className="jobs-footer">
-          <span className="jobs-count">{selected.size} selected</span>
-          <button
-            className="jobs-approve"
-            disabled={selected.size === 0}
-            onClick={() => onApprove(selectedJobs)}
-          >
-            Approve selected
-          </button>
+          <span className="jobs-count">{queue.filter((r) => !r.excluded).length} queued</span>
         </footer>
       </div>
     </div>

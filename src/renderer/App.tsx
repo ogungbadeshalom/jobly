@@ -1,7 +1,69 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { default as BarChart3 } from 'lucide-react/dist/esm/icons/bar-chart-3';
+import { default as Mail } from 'lucide-react/dist/esm/icons/mail';
+import { default as MessageSquare } from 'lucide-react/dist/esm/icons/message-square';
+import { default as ClipboardList } from 'lucide-react/dist/esm/icons/clipboard-list';
+import { InboxPanel } from './InboxPanel';
+import { default as Settings } from 'lucide-react/dist/esm/icons/settings';
+import { default as SearchIcon } from 'lucide-react/dist/esm/icons/search';
+import { default as PlusIcon } from 'lucide-react/dist/esm/icons/plus';
+import { default as SendHorizonal } from 'lucide-react/dist/esm/icons/send-horizonal';
+import { default as PencilIcon } from 'lucide-react/dist/esm/icons/pencil';
+import { default as PanelLeftClose } from 'lucide-react/dist/esm/icons/panel-left-close';
+import { default as PanelLeftOpen } from 'lucide-react/dist/esm/icons/panel-left-open';
+import { default as Sun } from 'lucide-react/dist/esm/icons/sun';
+import { default as Moon } from 'lucide-react/dist/esm/icons/moon';
+import { default as Trash2 } from 'lucide-react/dist/esm/icons/trash-2';
+import { default as MoreVertical } from 'lucide-react/dist/esm/icons/more-vertical';
+import { default as X } from 'lucide-react/dist/esm/icons/x';
+import { default as Copy } from 'lucide-react/dist/esm/icons/copy';
+import { default as ThumbsUp } from 'lucide-react/dist/esm/icons/thumbs-up';
+import { default as ThumbsDown } from 'lucide-react/dist/esm/icons/thumbs-down';
+import { default as RefreshCw } from 'lucide-react/dist/esm/icons/refresh-cw';
+import { default as MoreHorizontal } from 'lucide-react/dist/esm/icons/more-horizontal';
+import { plainAssistantText } from './lib/plain-text';
+import {
+  DEFAULT_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  clampSidebarWidth,
+  parseSidebarWidth
+} from './sidebar-width';
+// Bundled by Vite so the built renderer ships the logo (a runtime
+// ../resources path doesn't resolve inside out/renderer).
+import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
 import { JobsModal, Job } from './JobsModal';
-import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from './ApplyPanel';
+import {
+  ApplyPanel,
+  ApplicationRowView,
+  ReviewPayloadView,
+  RunOutcomeCountsView,
+  JobLogEntryView
+} from './ApplyPanel';
+import type { ApplicationRow } from '../main/apply-queue';
+import AgentActivity, { type ActivityEventView } from './AgentActivity';
+import RunProgressModal, { RunIndicator } from './RunProgressModal';
+import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
+import { MemoizedMessageRow } from './message-row';
+import PlanCard from './PlanCard';
+import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-plan';
+import { deriveRunView, type RunView } from '../main/apply-run';
+import { buildRunReport, type RunReport } from '../main/run-report';
+import SettingsModal from './SettingsModal';
+import OnboardingWizard from './OnboardingWizard';
+import { Switch } from './components/ui/switch';
+import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction
+} from './components/ui/alert-dialog';
 
 declare global {
   interface Window {
@@ -12,19 +74,71 @@ declare global {
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+  plan?: PlanCardModel;
+}
+
+// Chat layout redesign: small muted action row under each assistant reply
+// (copy / thumbs up / thumbs down / retry / more), like the reference image.
+function AssistantActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable — no-op
+    }
+  };
+  return (
+    <div className="assistant-actions">
+      <button type="button" title="Copy" aria-label="Copy" onClick={copy}>
+        <Copy size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Good response" aria-label="Good response">
+        <ThumbsUp size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Bad response" aria-label="Bad response">
+        <ThumbsDown size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="Retry" aria-label="Retry">
+        <RefreshCw size={13} aria-hidden="true" />
+      </button>
+      <button type="button" title="More" aria-label="More">
+        <MoreHorizontal size={13} aria-hidden="true" />
+      </button>
+      {copied && <span className="assistant-actions-copied">Copied</span>}
+    </div>
+  );
 }
 
 interface Conversation {
   id: number;
   title: string;
+  created_at: string;
+  updated_at?: string;
+  /** First user message, truncated (~120 chars) — shown in the chat-history strip. */
+  preview?: string;
 }
 
-interface ResumeProfileView {
-  title: string;
-  skills: string[];
-  summary: string;
-  fileName: string;
+/**
+ * Sidebar date grouping: bucket a conversation's last-activity timestamp into
+ * Today / Yesterday / Last 7 days / Last 30 days / Older. Calendar-day based
+ * (local time), so "Yesterday" means the previous calendar day, not 24h ago.
+ */
+export function conversationBucket(updatedAt: string, now = new Date()): string {
+  const t = new Date(String(updatedAt).replace(' ', 'T') + (String(updatedAt).includes('Z') ? '' : 'Z'));
+  if (Number.isNaN(t.getTime())) return 'Older';
+  const startOfDay = (d: Date): number =>
+    Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 864e5);
+  const days = startOfDay(now) - startOfDay(t);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days <= 7) return 'Last 7 days';
+  if (days <= 30) return 'Last 30 days';
+  return 'Older';
 }
+const BUCKET_ORDER = ['Today', 'Yesterday', 'Last 7 days', 'Last 30 days', 'Older'];
 
 interface MessageRow {
   role: 'user' | 'assistant';
@@ -37,81 +151,397 @@ export default function App(): React.ReactElement {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [resume, setResume] = useState<ResumeProfileView | null>(null);
-  const [resumeBusy, setResumeBusy] = useState(false);
+  // Round 3: real-time agent activity events (sanitized, from the main proc).
+  const [activityEvents, setActivityEvents] = useState<ActivityEventView[]>([]);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
   const [jobsError, setJobsError] = useState<string | null>(null);
-  const [resumeError, setResumeError] = useState<string | null>(null);
+  /** Issue #234: keywords kept from the failed search — shown on the panel's
+   * error state so "I kept your keywords" points at real, visible state. */
+  const [jobsErrorKeywords, setJobsErrorKeywords] = useState<string[]>([]);
+  // v2 item 2: pipeline narration ("Searching job feeds…") shown inline in the
+  // chat before the modal opens.
+  const [statusLines, setStatusLines] = useState<string[]>([]);
   const [applyQueue, setApplyQueue] = useState<ApplicationRowView[]>([]);
+  // Applications is a sidebar tab view (v0.4.0): switching tabs is the
+  // minimize; the run state lives in applyQueue, so it survives tab switches.
+  const [sidebarTab, setSidebarTab] = useState<'chat' | 'applications'>('chat');
+  const applyFillingRef = useRef<Set<string>>(new Set());
+  // Issue #102: run progress modal — replaces per-step chat narration.
+  const [runDismissed, setRunDismissed] = useState(false);
+  // Issue #172: minimized = hidden while the run continues; the floating
+  // RunIndicator re-opens it. Survives close/open — run state lives in the
+  // queue broadcast, not the modal.
+  const [runMinimized, setRunMinimized] = useState(false);
+  const [unansweredByJob, setUnansweredByJob] = useState<Map<string, string[]>>(new Map());
+  // Explicit-count plan scope (#239 follow-up): the jobIds of the active plan
+  // card, so the run modal counts "N of <plan size>" instead of the whole
+  // queue. Cleared by an unscoped "Start applying".
+  const [planScope, setPlanScope] = useState<Set<string> | null>(null);
+  const runView: RunView = React.useMemo(
+    () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob, planScope),
+    [applyQueue, unansweredByJob, planScope]
+  );
+  // Actify replication #3: terminal run-report card. The run's started-at is
+  // the updated_at of the oldest row that left 'queued' — pure derivation
+  // from the same queue snapshot the modal already consumes.
+  const runReport: RunReport | null = React.useMemo(() => {
+    if (runView.phase !== 'complete') return null;
+    const rows = applyQueue as unknown as ApplicationRow[];
+    const started = Math.min(
+      ...rows.map((r) => Date.parse(r.updated_at)).filter((t) => !Number.isNaN(t))
+    );
+    return buildRunReport(rows, {
+      startedAt: Number.isFinite(started) ? started : Date.now(),
+      endedAt: Date.now()
+    });
+  }, [runView.phase, applyQueue]);
   const [applyReview, setApplyReview] = useState<ReviewPayloadView | null>(null);
+  // Issue #123: human-in-the-loop blocker modal (CAPTCHA / OTP timeout).
+  const [applyBlocker, setApplyBlocker] = useState<{ jobId: string; kind?: string; message: string } | null>(null);
+  // Actify replication §1.4-2: remaining recovered blockers, surfaced one at
+  // a time as the user continues through them.
+  const [applyBlockerQueue, setApplyBlockerQueue] = useState<
+    Array<{ jobId: string; kind?: string; message: string }>
+  >([]);
+  // Actify replication §1.4-1: last run's counts from the durable JSONL
+  // ledger — recovered once on mount so a reload keeps the run narrative.
+  const [lastRunOutcomes, setLastRunOutcomes] = useState<RunOutcomeCountsView | null>(null);
+  // v8 QA D3: bumped when any learned answer is saved (panel or chat-driven).
+  // Issue #148: the remembered-answers tab in Settings listens to the
+  // apply:learned broadcast directly; this state remains as the wiring
+  // contract pinned by tests/b2-b6-f1.test.ts.
+  const [learnedRefreshKey, setLearnedRefreshKey] = useState(0);
   // Issue #23 (bugs-7): true while the submit IPC is in flight — disables the
   // Submit button so a second click cannot race the first.
   const [submitting, setSubmitting] = useState(false);
-  // Auto-update (BUG-4 port): 'ready' shows the "Update ready" banner. User
-  // choice: installing requires consent — "Restart to update" installs now,
-  // "Not now" only hides the banner for this session (never forces).
+  // Issue #32 (ux-3): a failed submit must surface in the review dialog, not
+  // disappear — the dialog stays open with the typed answers intact.
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  // v2: settings page + onboarding
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string>('Profile');
+  // Issue #112 defect 3 (qa-05): while a modal is open, keystrokes belong to
+  // the modal. The composer is visibly blocked (disabled + dimmed) so typing
+  // can never be silently discarded — the user can SEE it is not usable.
+  const [modalOpen, setModalOpen] = useState(false);
+  // UI round 2 #4: the Analytics button opens the analytics view (submission
+  // stats from the apply queue) instead of Settings.
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  // UI round 2 #3: right-click context menu on a sidebar conversation.
+  const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
+  // Sidebar round: chat search filter, inline rename state, collapse state.
+  const [chatFilter, setChatFilter] = useState('');
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Issue #138: draggable divider between sidebar and chat — width persisted
+  // via the settings store, applied only while wide + expanded (the collapse
+  // rail and the #136 narrow mode keep their fixed widths).
+  const [sidebarWidth, setSidebarWidth] = useState<number>(DEFAULT_SIDEBAR_WIDTH);
+  // Issue #136: the sidebar has a fixed 240px width and the chat column has
+  // intrinsic min-content widths, so below SIDEBAR_BREAKPOINT the flex row
+  // overflows and the sidebar gets clipped off-screen entirely. Below the
+  // breakpoint the sidebar auto-collapses to the icon rail (never removed)
+  // and re-expands as an overlay; the user's manual collapse preference is
+  // only applied while wide.
+  const SIDEBAR_BREAKPOINT = 640;
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < SIDEBAR_BREAKPOINT
+  );
+  const [narrowOverlay, setNarrowOverlay] = useState(false);
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < SIDEBAR_BREAKPOINT);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const [appVersion, setAppVersion] = useState('');
+  // Auto-update (v0.3.3): 'ready' shows the "Update ready" banner. User choice:
+  // installing requires consent — "Restart to update" installs now, "Not now"
+  // dismisses for the session (a later re-offer never forces anything).
   const [updateReady, setUpdateReady] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    window.jobly
+      .getUpdateState?.()
+      .then((s) => {
+        if (!disposed && (s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
+      })
+      .catch(() => {});
+    const off = window.jobly.onUpdateState?.((s) => {
+      if ((s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
+    });
+    // "Not now" from any window hides every banner for this session.
+    const offDismiss = window.jobly.onDismissUpdate?.(() => setUpdateDismissed(true));
+    return () => {
+      disposed = true;
+      off?.();
+      offDismiss?.();
+    };
+  }, []);
+  const restartToUpdate = async (): Promise<void> => {
+    try {
+      await window.jobly.installUpdate?.();
+    } catch {
+      // nothing to install (stale banner) — leave the state as-is
+    }
+  };
+  const notNowUpdate = async (): Promise<void> => {
+    setUpdateDismissed(true);
+    try {
+      await window.jobly.dismissUpdate?.();
+    } catch {
+      // dismissal is best-effort; the local state already hides the banner
+    }
+  };
+  // UI round 2 #6: 'dark' (default) | 'light' — persisted via the settings store.
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
+  );
+  // 'unknown' until the first checkApplyGate resolves — banner hidden then.
+  const [gateBlocked, setGateBlocked] = useState<string[] | null | 'unknown'>('unknown');
+  // Issue #153: selected named Chrome profile for apply runs ('default' = legacy).
+  const [applyProfile, setApplyProfile] = useState('default');
+  // null = onboarding not started yet / done; 'wizard' = show it
+  const [onboarding, setOnboarding] = useState<'pending' | 'wizard' | 'done'>('pending');
   const listRef = useRef<HTMLDivElement>(null);
+
+  // Empty-state typewriter: types the base phrase, pauses, deletes, cycles
+  // through alternates. Subtle/editorial; disabled under reduced motion.
+  const EMPTY_PHRASES = [
+    'Chat with us to get started',
+    'Find your next role',
+    'Track your applications',
+    'Polish your resume',
+    'Land the interview',
+  ];
+  const [typedPhrase, setTypedPhrase] = useState('');
+  // Issue #147 follow-up: the motion preference must be tracked reactively.
+  // The effect originally read matchMedia once on mount (deps=[]) — if the
+  // user toggled Windows "Animation effects" (or the OS handed the renderer a
+  // reduced-motion setting) AFTER launch, the mounted effect kept its stale
+  // branch: on v0.3.6 that was "type phrase 0 once and hold forever", the
+  // reported permanent pause. A media-query listener re-runs the effect when
+  // the preference flips so neither branch can go stale.
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    // addEventListener is the modern API; addListener covers older Chromium.
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+  useEffect(() => {
+    if (reducedMotion) {
+      // Issue #96: under reduced motion there is no type/delete animation.
+      // Issue #147: do NOT type the first phrase once and hold it — users
+      // with Windows "Animation effects" off (prefers-reduced-motion: reduce)
+      // saw exactly that: "Chat with us to get started" frozen forever, read
+      // as a stalled typewriter. Instead show full phrases and swap them on a
+      // slow interval — the line always shows a complete phrase, and it
+      // visibly progresses without any per-character motion.
+      let i = 0;
+      setTypedPhrase(EMPTY_PHRASES[0]);
+      const timer = setInterval(() => {
+        i = (i + 1) % EMPTY_PHRASES.length;
+        setTypedPhrase(EMPTY_PHRASES[i]);
+      }, 6000);
+      return () => clearInterval(timer);
+    }
+    let i = 0;
+    let pos = 0;
+    let deleting = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const phrase = EMPTY_PHRASES[i];
+      if (!deleting) {
+        pos++;
+        setTypedPhrase(phrase.slice(0, pos));
+        if (pos === phrase.length) {
+          deleting = true;
+          timer = setTimeout(tick, 2200); // hold the full phrase
+          return;
+        }
+        timer = setTimeout(tick, 55);
+      } else {
+        pos--;
+        setTypedPhrase(phrase.slice(0, pos));
+        if (pos === 0) {
+          deleting = false;
+          i = (i + 1) % EMPTY_PHRASES.length;
+          timer = setTimeout(tick, 500); // breath before the next phrase
+          return;
+        }
+        timer = setTimeout(tick, 28);
+      }
+    };
+    timer = setTimeout(tick, 400);
+    return () => clearTimeout(timer);
+  }, [reducedMotion]);
+
+  const refreshGate = async () => {
+    const g = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
+    setGateBlocked(g?.ok ? null : (g?.blocked ?? null));
+  };
+
+  const openSettings = (tab: string) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+    setModalOpen(true);
+  };
 
   const refreshConversations = async () => {
     setConversations(await window.jobly.listConversations());
   };
 
-  const refreshResume = async () => {
-    setResume((await window.jobly.getResume()) as ResumeProfileView | null);
+  // Sidebar round: commit an inline rename (Enter) or cancel it (Esc).
+  const commitRename = async () => {
+    if (renamingId === null) return;
+    const title = renameValue.trim();
+    setRenamingId(null);
+    if (!title) return;
+    await window.jobly.renameConversation(renamingId, title);
+    await refreshConversations();
   };
 
-  const uploadResume = async () => {
-    setResumeBusy(true);
-    setResumeError(null);
+  // Item 7: a persistent "Jobs for you" entry point — clicking it re-opens
+  // the panel with the latest fetched jobs even after it was closed.
+  const openJobsPanel = async () => {
     try {
-      const result = (await window.jobly.uploadResume()) as {
-        ok: boolean;
-        error?: string;
-        profile?: ResumeProfileView;
-      };
-      if (result?.ok && result.profile) setResume(result.profile);
-      else if (result?.error) setResumeError(result.error);
-    } catch (err) {
-      // Surface parse/copy failures — a corrupt PDF must not look like
-      // nothing happened.
-      setResumeError((err as Error).message || 'Resume upload failed');
-    } finally {
-      setResumeBusy(false);
+      const latest = (await window.jobly.getLatestJobs()) as
+        | { jobs?: Job[]; error?: string; keywords?: string[] }
+        | null;
+      setJobsError(latest?.error ?? null);
+      setJobsErrorKeywords(latest?.keywords ?? []);
+      setJobs(latest?.jobs ?? []);
+    } catch {
+      setJobs([]);
+      setJobsErrorKeywords([]);
     }
+    setJobsOpen(true);
   };
 
-  const clearResume = async () => {
-    await window.jobly.clearResume();
-    setResume(null);
+  // UI round 2 #6: apply the theme to <html data-theme> and persist it.
+  const applyTheme = (next: 'dark' | 'light', persist: boolean) => {
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+    if (persist) void window.jobly.setPreference('theme', next);
   };
 
-  const approveJobs = async (selected: Job[]) => {
-    for (const job of selected) {
+  // UI round 2 #3 → fix 5: right-click on a chat → shadcn AlertDialog confirm →
+  // delete chat + messages (replaces window.confirm, which rendered as an
+  // ugly default dialog in Electron).
+  const [pendingDelete, setPendingDelete] = useState<{ id: number; title: string } | null>(null);
+  const deleteConversation = async (id: number) => {
+    await window.jobly.deleteConversation(id);
+    setContextMenu(null);
+    setPendingDelete(null);
+    if (activeId === id) {
+      // A deleted active chat clears the message pane (nothing to fall back to).
+      setActiveId(null);
+      setMessages([]);
+    }
+    await refreshConversations();
+  };
+
+  const clearChatHistory = async () => {
+    for (const c of conversations) {
+      if (c.id !== activeId) await window.jobly.deleteConversation(c.id);
+    }
+    await refreshConversations();
+  };
+
+  // V14-1 (approve-inverted queue): search results are queued by default —
+  // every fetched job is auto-enqueued (enqueueJob is idempotent on job_id,
+  // so re-fetched jobs just update their row) and the apply queue is shown.
+  // Consent rule: enqueueing NEVER starts the apply run — the agent only
+  // launches Chrome/forms when the user presses "Start applying" in the
+  // Applications panel (see startApply below).
+  const autoEnqueueJobs = async (results: Job[]) => {
+    if (!results || results.length === 0) return;
+    for (const job of results) {
       await window.jobly.approveJob(job);
     }
-    setJobsOpen(false);
-    // slice #5: approvals feed the apply queue — show progress immediately
-    await window.jobly.startApply();
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
   const startApply = async () => {
-    await window.jobly.startApply();
+    // v2 user decision: applications blocked until profile + email exist —
+    // never guess. Open Settings at the first missing requirement instead.
+    const gate = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
+    if (!gate?.ok) {
+      setGateBlocked(gate?.blocked ?? ['profile']);
+      openSettings(gate.blocked?.includes('email') ? 'Email access' : 'Profile');
+      return;
+    }
+    setGateBlocked(null);
+    // Issue #153: pass the selected named Chrome profile through the run API.
+    // Actify replication #4: a profile-in-use pre-flight block surfaces as a
+    // dialog instead of a silent no-op (the run never started).
+    const outcome = (await window.jobly.startApply({ profileId: applyProfile })) as {
+      ok: boolean;
+      blocked?: string[];
+      error?: string;
+    };
+    if (!outcome?.ok && outcome?.blocked?.includes('profile-in-use')) {
+      setApplyBlocker({
+        jobId: '',
+        kind: 'profile-in-use',
+        message: 'Chrome profile in use — close other Jobly-launched Chrome windows or retry.'
+      });
+      return;
+    }
+    // Unscoped explicit run — the whole queue is the scope again.
+    setPlanScope(null);
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
-  const submitApplication = async (jobId: string) => {
+  const submitApplication = async (jobId: string, answers: Record<string, string>) => {
     setSubmitting(true);
+    setSubmitError(null);
     try {
-      await window.jobly.submitApplication(jobId);
+      const result = (await window.jobly.submitApplication(jobId, answers)) as {
+        ok: boolean;
+        error?: string;
+      };
+      if (!result?.ok) {
+        // IPC-level failure reported as a result rather than a throw.
+        setSubmitError(result?.error || 'Submit failed');
+        return;
+      }
       setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
       setApplyReview(null);
+    } catch (err) {
+      setSubmitError((err as Error).message || 'Submit failed');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // Issue #32 (ux-1): "Don't apply" — take the row out of awaiting-review
+  // without touching the page, and close the review dialog.
+  // Lens fix: a failed cancel IPC must be visible in the review panel, not
+  // silently swallowed — and the dialog must stay open (the row is still
+  // awaiting-review, so there is nothing to fall back to).
+  const cancelApplication = async (jobId: string) => {
+    try {
+      await window.jobly.cancelApplication(jobId);
+      setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+      setApplyReview(null);
+    } catch (err) {
+      setSubmitError((err as Error).message || "Couldn't cancel — try again");
     }
   };
 
@@ -120,86 +550,217 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
+  // Issue #188: remove a failed/cancelled row from the queue entirely.
+  const removeApplication = async (jobId: string) => {
+    await window.jobly.removeApplication(jobId);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
+  // Issue #172: global stop — cancel the current job AND every queued job.
+  // The modal's confirm step has already happened; the main handler does the
+  // cancel-all and broadcasts the queue, which drives the "run stopped" end
+  // state (every row terminal → phase 'complete').
+  const stopEntireRun = async () => {
+    try {
+      await window.jobly.cancelAllApplications();
+      setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+    } catch (err) {
+      setSubmitError((err as Error).message || "Couldn't stop the run — try again");
+    }
+  };
+
+  // Approve-inverted queue: toggle the "don't apply" exclusion flag on a
+  // queued row (exclude = agent skips it; re-include = back to queued).
+  const toggleExcluded = async (jobId: string, excluded: boolean) => {
+    await window.jobly.toggleExcluded(jobId, excluded);
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   const learnAnswer = async (question: string, answer: string) => {
     await window.jobly.learnAnswer(question, answer);
   };
 
-  // ── Auto-update (BUG-4 port) ───────────────────────────────────────────
   useEffect(() => {
-    let disposed = false;
-    window.jobly
-      .getUpdateState?.()
-      .then((s) => {
-        if (!disposed && (s as { status?: string } | null)?.status === 'ready') {
-          setUpdateReady(true);
-        }
-      })
-      .catch(() => {});
-    const off = window.jobly.onUpdateState?.((s) => {
-      if ((s as { status?: string } | null)?.status === 'ready') setUpdateReady(true);
-    });
-    const offDismiss = window.jobly.onDismissUpdate?.(() => setUpdateDismissed(true));
-    return () => {
-      disposed = true;
-      off?.();
-      offDismiss?.();
-    };
-  }, []);
-
-  const restartToUpdate = async (): Promise<void> => {
-    try {
-      await window.jobly.installUpdate?.();
-    } catch {
-      // dismissal is best-effort; the main process drives the install
-    }
-  };
-  const notNowUpdate = async (): Promise<void> => {
-    setUpdateDismissed(true);
-    try {
-      await window.jobly.dismissUpdate?.();
-      // dismissal is best-effort; the local state already hides the banner
-    } catch {
-      // ignore
-    }
-  };
-
-  useEffect(() => {
-    refreshResume();
     refreshConversations();
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Actify replication §1.4-2: re-show any unresolved blocker modal from
+    // main's persisted registry — a reload must not hide a waiting blocker.
+    // The modal shows one at a time; remaining ones queue in this state.
+    window.jobly
+      .getOutstandingBlockers?.()
+      .then((list) => {
+        const blockers = (list ?? []) as Array<{ jobId: string; kind?: string; message: string }>;
+        if (blockers.length > 0) setApplyBlockerQueue(blockers);
+      })
+      .catch(() => {});
+    // Actify replication §1.4-1: recover the last run's counts from the
+    // durable ledger on startup (a reload doesn't lose the narrative).
+    window.jobly
+      .getRunOutcomes?.()
+      .then((c) => setLastRunOutcomes((c as RunOutcomeCountsView) ?? null))
+      .catch(() => {});
+    // v2: gate + onboarding bootstrap — wizard shows on first launch only.
+    void refreshGate();
+    // UI round 2 #6: apply the persisted theme on launch (default dark).
+    window.jobly
+      .getPreference('theme')
+      .then((t) => {
+        const next = t === 'light' ? 'light' : 'dark';
+        setTheme(next);
+        document.documentElement.setAttribute('data-theme', next);
+      })
+      .catch(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    window.jobly
+      .getPreference('sidebarCollapsed')
+      .then((v) => setSidebarCollapsed(v === true))
+      .catch(() => setSidebarCollapsed(false));
+    // Issue #138: restore the user's splitter width (clamped on parse).
+    window.jobly
+      .getPreference('sidebarWidth')
+      .then((v) => setSidebarWidth(parseSidebarWidth(v)))
+      .catch(() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH));
+    window.jobly
+      .getAppVersion?.()
+      .then((v: string) => setAppVersion(v))
+      .catch(() => setAppVersion(''));
+    window.jobly
+      .getSettings()
+      .then((s) => {
+        const status = (s as { onboardingStatus?: string } | null)?.onboardingStatus;
+        setOnboarding(status === 'completed' || status === 'skipped' ? 'done' : 'wizard');
+      })
+      .catch(() => setOnboarding('done'));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as { jobs?: Job[]; error?: string } | null;
+      // Modal opens only AFTER the status lines have narrated the work.
+      setStatusLines([]);
       if (r?.error) {
         setJobsError(r.error);
+        // Issue #234: the failure payload carries the kept keywords.
+        setJobsErrorKeywords(r.keywords ?? []);
         setJobs([]);
       } else {
         setJobsError(null);
+        setJobsErrorKeywords([]);
         setJobs(r?.jobs ?? []);
+        // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
+        // default) — no approve step.
+        void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
       setJobsOpen(true);
     });
     const unsubQueue = window.jobly.onApplyQueue((rows) => {
-      setApplyQueue(rows as ApplicationRowView[]);
+      const next = (rows as ApplicationRowView[]) ?? [];
+      setApplyQueue(next);
+      // Auto-select Applications only on a new filling transition (a job
+      // newly in `filling`). A user who switches to Chat stays there until
+      // the next job starts filling.
+      const fillingIds = new Set(
+        next.filter((r) => r.state === 'filling').map((r) => r.job_id)
+      );
+      if ([...fillingIds].some((id) => !applyFillingRef.current.has(id))) {
+        setSidebarTab('applications');
+        // Issue #102: a new run re-opens the progress modal even if the
+        // previous run's end state was dismissed.
+        setRunDismissed(false);
+      }
+      applyFillingRef.current = fillingIds;
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
-      setApplyReview(payload as ReviewPayloadView);
+      const p = payload as ReviewPayloadView;
+      setApplyReview(p);
+      // Issue #187: remember each job's unanswered required fields so the run
+      // modal can enumerate them at the review stage.
+      setUnansweredByJob((prev) => {
+        const next = new Map(prev);
+        next.set(p.jobId, p.unansweredRequired ?? []);
+        return next;
+      });
     });
-    const unsub = window.jobly.onDelta((convId, delta) => {
-      if (convId !== activeId) return;
+    // Issue #123: human-in-the-loop blocker (CAPTCHA to solve / OTP not found).
+    // A modal shows the message; Continue releases the paused run.
+    const unsubBlocker = window.jobly.onApplyBlocker?.((blocker) => {
+      const b = blocker as { jobId: string; message: string };
+      setApplyBlocker(b);
+    });
+    const unsubLearned = window.jobly.onLearnedSaved?.(() => {
+      setLearnedRefreshKey((k) => k + 1);
+    });
+    // Issue #183: coalesce streaming deltas — flush at most once per
+    // animation frame, and always flush on stream end.
+    const deltaBuffer = new CoalescedDeltaBuffer((content) => {
       setMessages((prev) => {
         const last = prev[prev.length - 1];
         if (last?.role === 'assistant') {
-          return [...prev.slice(0, -1), { role: 'assistant', content: last.content + delta }];
+          return [...prev.slice(0, -1), { role: 'assistant', content }];
         }
-        return [...prev, { role: 'assistant', content: delta }];
+        return [...prev, { role: 'assistant', content }];
+      });
+    });
+    const unsub = window.jobly.onDelta((convId, delta) => {
+      if (convId !== activeId) return;
+      deltaBuffer.push(delta);
+    });
+    const unsubStatus = window.jobly.onChatStatus((text) => {
+      setStatusLines((prev) => [...prev, text]);
+    });
+    // Round 3: subscribe to the agent activity stream. The subscribe reply is
+    // the current snapshot (reconnect support); then events stream in.
+    // Bug fix (activity persists into new chats): events are scoped by
+    // executionId — chat turns are `chat-<conversationId>-…`, job searches
+    // `search-<conversationId>-…`, applies `<jobId>`. Only events belonging to
+    // the active conversation (or non-chat executions like applies, which are
+    // global) are shown; the snapshot is filtered the same way so reopening a
+    // conversation never replays another chat's tree. A brand-new chat
+    // (activeId null) shows nothing until its first turn runs.
+    const belongsToActive = (executionId: string): boolean => {
+      // Apply-flow executions key by jobId (no chat-/search- prefix) and are
+      // global — always show them.
+      if (!/^(chat|search)-/.test(executionId)) return true;
+      if (activeId === null) return false;
+      return (
+        executionId.startsWith(`chat-${activeId}-`) ||
+        executionId.startsWith(`search-${activeId}-`)
+      );
+    };
+    let unsubActivity: (() => void) | undefined;
+    void window.jobly.getAgentActivitySnapshot().then((snapshot) => {
+      const all = ((snapshot ?? []) as ActivityEventView[]) || [];
+      setActivityEvents(all.filter((e) => belongsToActive(e.executionId)));
+      unsubActivity = window.jobly.onAgentActivity((event) => {
+        const e = event as ActivityEventView;
+        if (!e || typeof e.executionId !== 'string') return;
+        if (!belongsToActive(e.executionId)) return;
+        setActivityEvents((prev) => {
+          // Fix 4: the main-process tracker pairs tool_call→completed/failed by
+          // mutating the row and re-emitting it. Upsert on
+          // executionId+operation+timestamp so the rebroadcast REPLACES the
+          // running row — appending left the original row stuck "running"
+          // forever (orphaned animated dot after every turn).
+          const idx = prev.findIndex(
+            (p) =>
+              p.executionId === e.executionId &&
+              p.operation === e.operation &&
+              p.timestamp === e.timestamp
+          );
+          if (idx === -1) return [...prev, e];
+          const next = prev.slice();
+          next[idx] = e;
+          return next;
+        });
       });
     });
     return () => {
+      deltaBuffer.dispose();
       unsub();
       unsubJobs();
       unsubQueue();
       unsubReview();
+      unsubBlocker?.();
+      unsubLearned?.();
+      unsubStatus();
+      unsubActivity?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -209,14 +770,22 @@ export default function App(): React.ReactElement {
   }, [messages]);
 
   const openConversation = async (id: number) => {
+    setSidebarTab('chat');
     setActiveId(id);
+    // Bug fix (activity persists into new chats): activity events carry an
+    // executionId scoped to the conversation that produced them — switching
+    // conversations must clear the view so another chat's tree never leaks in.
+    // Live events are dropped below while the fetch resolves.
+    setActivityEvents([]);
     const { messages: msgs } = await window.jobly.loadConversation(id);
     setMessages(msgs.map((m: MessageRow) => ({ role: m.role, content: m.content })));
   };
 
   const newChat = () => {
+    setSidebarTab('chat');
     setActiveId(null);
     setMessages([]);
+    setActivityEvents([]);
   };
 
   const send = async () => {
@@ -234,14 +803,21 @@ export default function App(): React.ReactElement {
         setActiveId(convId);
         await refreshConversations();
       }
-      const { assistant } = await window.jobly.sendMessage(convId as number, text);
+      const { assistant, plan } = (await window.jobly.sendMessage(convId as number, text)) as {
+        assistant: { content: string };
+        plan?: PlanCardModel | null;
+      };
       // replace streamed text with the persisted final message
       setMessages((prev) => {
+        const withPlan = plan ? { role: 'assistant' as const, content: assistant.content, plan } : null;
         const last = prev[prev.length - 1];
         if (last?.role === 'assistant') {
-          return [...prev.slice(0, -1), { role: 'assistant', content: assistant.content }];
+          return [...prev.slice(0, -1), withPlan ?? { role: 'assistant', content: assistant.content }];
         }
-        return [...prev, { role: 'assistant', content: assistant.content }];
+        return [
+          ...prev,
+          withPlan ?? { role: 'assistant' as const, content: assistant.content }
+        ];
       });
       await refreshConversations();
     } catch (err) {
@@ -254,76 +830,444 @@ export default function App(): React.ReactElement {
     }
   };
 
+  const handlePlanAction = async (
+    action: 'proceed' | 'cancel',
+    plan: PlanCardModel
+  ): Promise<PlanActionResult | void> => {
+    const res = (await (action === 'proceed'
+      ? window.jobly.proceedPlan(plan.id, { conversationId: activeId ?? undefined })
+      : window.jobly.cancelPlan(plan.id, { conversationId: activeId ?? undefined }))) as
+      | (PlanActionResult & { assistant?: { content: string } })
+      | undefined;
+    if (res?.assistant?.content) {
+      setMessages((prev) => [...prev, { role: 'assistant', content: res.assistant!.content }]);
+    }
+    // Plan scope for the run modal: a started plan scopes the run view to its
+    // jobs ("N of 3"); a cancelled plan releases the scope.
+    if (action === 'proceed' && res?.ok && res.plan?.jobs.length) {
+      setPlanScope(new Set(res.plan.jobs.map((j) => j.jobId)));
+    } else if (action === 'cancel') {
+      setPlanScope(null);
+    }
+    return (
+      res ?? {
+        ok: true,
+        message:
+          action === 'cancel'
+            ? 'Cancelled — nothing was started.'
+            : 'Started — watch the run progress for each step.',
+        plan
+      }
+    );
+  };
+
+  // Fix 1: real analytics dashboard — derived from the live apply queue.
+  const analytics = (() => {
+    const count = (state: string) => applyQueue.filter((r) => r.state === state).length;
+    const submitted = count('submitted');
+    const failed = count('failed');
+    const queued = count('queued');
+    const awaitingReview = count('awaiting-review');
+    const interview = count('interview');
+    const finished = submitted + failed;
+    const successRate = finished === 0 ? null : Math.round((submitted / finished) * 100);
+    // 14-day activity buckets (applications touched per day).
+    const days: Array<{ label: string; count: number; iso: string }> = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 864e5);
+      const iso = d.toISOString().slice(0, 10);
+      days.push({
+        label: d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2),
+        iso,
+        count: applyQueue.filter((r) => (r.updated_at || r.created_at || '').slice(0, 10) === iso)
+          .length
+      });
+    }
+    const maxDay = Math.max(1, ...days.map((d) => d.count));
+    const sessions = [...applyQueue]
+      .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+      .slice(0, 6);
+    return { submitted, failed, queued, awaitingReview, interview, successRate, days, maxDay, sessions };
+  })();
+
+  const toggleSidebar = () => {
+    // Issue #136: in narrow mode the toggle opens/closes the overlay rail and
+    // must not touch the persisted preference (which only applies while wide).
+    if (narrow) {
+      setNarrowOverlay((prev) => !prev);
+      return;
+    }
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      void window.jobly.setPreference('sidebarCollapsed', next);
+      return next;
+    });
+  };
+
+  // Issue #138: splitter drag. Width is tracked during the drag and committed
+  // to the settings store once, on pointerup (no write per move event).
+  const dragState = useRef<{ startX: number; startWidth: number } | null>(null);
+  const onResizeStart = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0) return;
+    dragState.current = { startX: e.clientX, startWidth: sidebarWidth };
+    // Pointer capture keeps the drag alive when the cursor outruns the 6px
+    // strip; guarded because jsdom (tests) doesn't implement it.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture unavailable — drag still works while over the handle */
+    }
+  };
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const d = dragState.current;
+    if (!d) return;
+    setSidebarWidth(clampSidebarWidth(d.startWidth + (e.clientX - d.startX)));
+  };
+  const onResizeEnd = (): void => {
+    if (!dragState.current) return;
+    dragState.current = null;
+    void window.jobly.setPreference('sidebarWidth', sidebarWidth);
+  };
+  const resetSidebarWidth = (): void => {
+    setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+    void window.jobly.setPreference('sidebarWidth', DEFAULT_SIDEBAR_WIDTH);
+  };
+
+  // Group filtered conversations under date headings (item 2).
+  const filteredConversations = conversations.filter((c) =>
+    c.title.toLowerCase().includes(chatFilter.trim().toLowerCase())
+  );
+  const grouped: Array<{ bucket: string; items: Conversation[] }> = [];
+  for (const c of filteredConversations) {
+    const bucket = conversationBucket(c.updated_at ?? c.created_at);
+    const g = grouped.find((x) => x.bucket === bucket);
+    if (g) g.items.push(c);
+    else grouped.push({ bucket, items: [c] });
+  }
+  grouped.sort((a, b) => BUCKET_ORDER.indexOf(a.bucket) - BUCKET_ORDER.indexOf(b.bucket));
+
+  // Issue #136: the sidebar body (search, list, footer) hides when collapsed —
+  // in narrow collapsed-rail mode as well as the manual wide collapse.
+  const sidebarBodyHidden = sidebarCollapsed || (narrow && !narrowOverlay);
+
   return (
     <div className="app">
-      <aside className="sidebar">
-        <button className="new-chat" onClick={newChat} disabled={streaming}>
-          + New chat
-        </button>
-        <div className="resume-card">
-          {resume ? (
-            <>
-              <div className="resume-title">{resume.title || 'Your profile'}</div>
-              {resume.skills.length > 0 && (
-                <div className="resume-skills">
-                  {resume.skills.slice(0, 8).map((s) => (
-                    <span key={s} className="skill-chip">{s}</span>
-                  ))}
-                </div>
-              )}
-              <div className="resume-file">{resume.fileName}</div>
-              <button className="resume-btn" onClick={clearResume}>
-                Remove resume
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="resume-title">No resume yet</div>
-              {resumeError && <div className="resume-error" role="alert">{resumeError}</div>}
-              <button className="resume-btn" onClick={uploadResume} disabled={resumeBusy}>
-                {resumeBusy ? 'Parsing…' : 'Upload resume (PDF / DOCX)'}
-              </button>
-            </>
-          )}
+      <aside
+        className={
+          `sidebar` +
+          (sidebarCollapsed && !narrow ? ' collapsed' : '') +
+          (narrow ? ' narrow' : '') +
+          (narrow && !narrowOverlay ? ' collapsed' : '') +
+          (narrow && narrowOverlay ? ' overlay' : '')
+        }
+        // Issue #138: user-resizable width only while wide + expanded — the
+        // collapsed rail and the narrow overlay keep their CSS-fixed widths.
+        style={!narrow && !sidebarCollapsed ? { width: sidebarWidth } : undefined}
+        data-collapsed={!narrow && sidebarCollapsed ? 'true' : 'false'}
+      >
+        <div className="sidebar-head">
+          <div className="sidebar-head-left">
+            <img
+              src={logoUrl}
+              alt="Jobly logo"
+              className="sidebar-logo"
+              data-testid="sidebar-logo"
+            />
+            {!sidebarBodyHidden && <span className="sidebar-wordmark">Jobly</span>}
+            {!sidebarBodyHidden && (
+              <div className="sidebar-search">
+                <SearchIcon size={13} aria-hidden="true" />
+                <input
+                  data-testid="sidebar-search"
+                  type="text"
+                  placeholder="Search chats…"
+                  value={chatFilter}
+                  onChange={(e) => setChatFilter(e.target.value)}
+                  aria-label="Search chats"
+                />
+              </div>
+            )}
+          </div>
+          {/* Header row: logo + search on the left; New chat then collapse
+              toggle on the right (live-review swap), all vertically aligned
+              on one row. Collapse stays icon-only with tooltip; the same
+              button expands the collapsed rail. */}
+          <button
+            className="new-chat icon-size"
+            onClick={newChat}
+            disabled={streaming}
+            aria-label="New chat"
+            title="New chat"
+          >
+            <PlusIcon size={15} aria-hidden="true" />
+            {!sidebarBodyHidden && <span className="sr-only">New chat</span>}
+          </button>
+          <button
+            className="sidebar-collapse-toggle"
+            onClick={toggleSidebar}
+            aria-label={sidebarBodyHidden ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarBodyHidden ? 'Expand sidebar' : 'Collapse sidebar'}
+            data-testid="sidebar-collapse-toggle"
+          >
+                {sidebarBodyHidden ? (
+              <PanelLeftOpen size={16} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={16} aria-hidden="true" />
+            )}
+          </button>
         </div>
-        <div className="conv-list">
-          {conversations.map((c) => (
-            <div
-              key={c.id}
-              className={`conv-item ${c.id === activeId ? 'active' : ''}`}
-              onClick={() => openConversation(c.id)}
+        {/* v0.4.0 design decision: Applications lives in the sidebar tab strip
+            with Analytics and Inbox watch (no floating overlay on the chat). */}
+        {!sidebarBodyHidden && (
+          <nav className="sidebar-tabs" aria-label="Workspace">
+            <button
+              type="button"
+              className={`sidebar-tab ${sidebarTab === 'chat' ? 'active' : ''}`}
+              aria-current={sidebarTab === 'chat' ? 'page' : undefined}
+              onClick={() => setSidebarTab('chat')}
+              data-testid="sidebar-chat"
             >
-              {c.title}
+              <MessageSquare size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Chat
+            </button>
+            <button
+              type="button"
+              className={`sidebar-tab ${sidebarTab === 'applications' ? 'active' : ''}`}
+              aria-current={sidebarTab === 'applications' ? 'page' : undefined}
+              onClick={() => setSidebarTab('applications')}
+              data-testid="sidebar-applications"
+            >
+              <ClipboardList size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Applications
+              {applyQueue.length > 0 && (
+                <span className="sidebar-tab-count" aria-hidden="true">
+                  {applyQueue.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="sidebar-tab"
+              onClick={() => setAnalyticsOpen(true)}
+              data-testid="sidebar-analytics"
+            >
+              <BarChart3 size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Analytics
+            </button>
+            {/* Issue #114: inbox watch — recruiter replies, interview invites, statuses. */}
+            <button
+              type="button"
+              className="sidebar-tab"
+              onClick={() => setInboxOpen(true)}
+              data-testid="sidebar-inbox"
+            >
+              <Mail size={14} aria-hidden="true" className="sidebar-btn-icon" />
+              Inbox watch
+            </button>
+          </nav>
+        )}
+        <div className="conv-list" role="list">
+          {/* Issue #147: label the chats list, matching the sidebar's other
+              section headings. */}
+          {!sidebarBodyHidden && (
+            <h3 className="conv-group-heading conv-list-heading" role="heading" aria-level={3}>
+              Chats
+            </h3>
+          )}
+          {grouped.map(({ bucket, items }) => (
+            <div key={bucket} className="conv-group">
+              {!sidebarBodyHidden && (
+                <h3 className="conv-group-heading" role="heading" aria-level={3}>
+                  {bucket}
+                </h3>
+              )}
+              {items.map((c) =>
+                renamingId === c.id ? (
+                  <input
+                    key={c.id}
+                    data-testid="rename-input"
+                    className="rename-input"
+                    value={renameValue}
+                    autoFocus
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void commitRename();
+                      if (e.key === 'Escape') setRenamingId(null);
+                    }}
+                    onBlur={() => void commitRename()}
+                    aria-label="Rename chat"
+                  />
+                ) : (
+                  <div
+                    key={c.id}
+                    className={`conv-item-wrap ${c.id === activeId ? 'active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className={`conv-item ${c.id === activeId ? 'active' : ''}`}
+                      aria-current={c.id === activeId ? 'true' : undefined}
+                      title={c.title}
+                      onClick={() => openConversation(c.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setContextMenu({ id: c.id, title: c.title, x: e.clientX, y: e.clientY });
+                      }}
+                    >
+                      {c.title}
+                    </button>
+                    {/* Live-review: hover kebab opens the same Rename/Delete
+                        actions as the right-click menu. Hover-only via CSS. */}
+                    <button
+                      type="button"
+                      className="conv-kebab"
+                      aria-label={`Chat actions: ${c.title}`}
+                      title="Chat actions"
+                      data-testid={`conv-kebab-${c.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        setContextMenu({ id: c.id, title: c.title, x: r.right + 4, y: r.top });
+                      }}
+                    >
+                      <MoreVertical size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                )
+              )}
             </div>
           ))}
+          {grouped.length === 0 && !sidebarBodyHidden && (
+            <p className="conv-empty">{chatFilter ? 'No chats match.' : 'No chats yet.'}</p>
+          )}
+        </div>
+        {/* Issue #147: the History section (PR #143) is removed from the
+            sidebar UI. ChatStore persistence stays in the codebase. */}
+        <div className="sidebar-bottom">
+          <button
+            className="sidebar-btn"
+            onClick={() => openSettings('Profile')}
+            data-testid="sidebar-settings"
+          >
+            <Settings size={16} aria-hidden="true" className="sidebar-btn-icon" />
+            {!sidebarBodyHidden && 'Settings'}
+          </button>
         </div>
       </aside>
+      {/* Issue #138: draggable divider — 6px hit area with a hairline visual.
+          Hidden when the sidebar is collapsed or in narrow rail mode, so the
+          collapse behavior from #136 is untouched. */}
+      {!sidebarBodyHidden && !narrow && (
+        <div
+          className="sidebar-resize-handle"
+          data-testid="sidebar-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onDoubleClick={resetSidebarWidth}
+        />
+      )}
       <main className="chat">
+        {/* Fix 4: light/dark mode as a Switch at the TOP RIGHT of the app. */}
+        <div className="chat-topbar">
+          <button
+            className="sidebar-btn jobs-entry"
+            onClick={() => void openJobsPanel()}
+            aria-label="Jobs for you"
+            title="Jobs for you"
+          >
+            Jobs for you
+          </button>
+          <span className="chat-topbar-spacer" aria-hidden="true" />
+          <label className="theme-switch-label">
+            <Sun size={14} aria-hidden="true" className={theme === 'light' ? 'theme-icon active' : 'theme-icon'} />
+            <Switch
+              checked={theme === 'light'}
+              onCheckedChange={(checked: boolean) => applyTheme(checked ? 'light' : 'dark', true)}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            />
+            <Moon size={14} aria-hidden="true" className={theme === 'dark' ? 'theme-icon active' : 'theme-icon'} />
+          </label>
+        </div>
         {updateReady && !updateDismissed && (
-          <div className="update-banner" role="status" data-testid="update-banner">
+          <div className="gate-banner update-banner" role="status" data-testid="update-banner">
             <span>Update ready — restart Jobly to apply it.</span>
-            <button className="update-link" onClick={() => void restartToUpdate()} data-testid="update-restart-btn">
+            <button className="link-btn" onClick={() => void restartToUpdate()} data-testid="update-restart-btn">
               Restart to update
             </button>
-            <button className="update-link" onClick={() => void notNowUpdate()} data-testid="update-dismiss-btn">
+            <button className="link-btn" onClick={() => void notNowUpdate()} data-testid="update-dismiss-btn">
               Not now
             </button>
           </div>
         )}
+        {gateBlocked && (
+          <div className="gate-banner" role="alert">
+            <span>
+              Fill in the required details first —{' '}
+              {gateBlocked.includes('profile') ? 'profile name + email' : 'email access'} is missing
+              before applications can run. Jobly never guesses your answers.
+            </span>
+            <button
+              className="link-btn"
+              onClick={() =>
+                openSettings(gateBlocked.includes('email') ? 'Email access' : 'Profile')
+              }
+            >
+              Open Settings
+            </button>
+          </div>
+        )}
+        <div className="chat-view" hidden={sidebarTab !== 'chat'} data-testid="chat-view">
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
-            <div className="empty">Chat with Jobly to get started.</div>
+            <div className="empty-state" data-testid="empty-state">
+              <img src={logoUrl} alt="Jobly logo" className="empty-logo" data-testid="empty-logo" />
+              <div className="empty-headline" data-testid="empty-headline">
+                {typedPhrase}
+                <span className="typing-caret" aria-hidden="true" />
+              </div>
+              <div className="empty-subline" data-testid="empty-subline">
+                Ask about roles, get resume feedback, or track your applications.
+              </div>
+            </div>
           )}
-          {messages.map((m, i) => (
-            <div key={i} className={`msg ${m.role}`}>
-              <div className="bubble">{m.content}</div>
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <MemoizedMessageRow key={i} role="user" content={m.content} />
+            ) : (
+              <React.Fragment key={i}>
+                <MemoizedMessageRow
+                  role="assistant"
+                  content={plainAssistantText(m.content)}
+                  actions={<AssistantActions text={m.content} />}
+                />
+                {m.plan && (
+                  <PlanCard
+                    plan={m.plan}
+                    queue={applyQueue}
+                    onProceed={(p) => handlePlanAction('proceed', p)}
+                    onCancel={(p) => handlePlanAction('cancel', p)}
+                  />
+                )}
+              </React.Fragment>
+            )
+          )}
+          {statusLines.map((s, i) => (
+            <div key={`status-${i}`} className="msg status-line" role="status">
+              <div className="bubble">{s}</div>
             </div>
           ))}
+          <AgentActivity events={activityEvents} running={streaming} />
         </div>
         <div className="composer">
           <textarea
             value={input}
-            placeholder="Type a message…"
+            placeholder={modalOpen ? 'Close the open dialog to chat…' : 'Message Jobly…'}
+            disabled={modalOpen}
+            aria-disabled={modalOpen ? 'true' : undefined}
+            data-testid="composer-input"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -332,9 +1276,48 @@ export default function App(): React.ReactElement {
               }
             }}
           />
-          <button onClick={send} disabled={streaming || !input.trim()}>
-            {streaming ? '…' : 'Send'}
+          {/* Live-review: Send is now a compact icon button (SendHorizonal)
+              attached inside the composer, not an oversized detached block. */}
+          <button
+            className="composer-send"
+            onClick={send}
+            disabled={streaming || !input.trim()}
+            aria-label="Send message"
+            data-testid="composer-send"
+          >
+            <SendHorizonal size={16} aria-hidden="true" />
           </button>
+        </div>
+        </div>
+        {/* Applications tab view: queue rows + review live in the main pane.
+            Kept mounted while hidden so unsaved review answers survive tab switches. */}
+        <div
+          className="applications-view"
+          hidden={sidebarTab !== 'applications'}
+          data-testid="applications-view"
+        >
+          <ApplyPanel
+            variant="tab"
+            queue={applyQueue}
+            lastRunOutcomes={lastRunOutcomes}
+            review={applyReview}
+            onStart={startApply}
+            profileId={applyProfile}
+            onProfileChange={setApplyProfile}
+            onSubmit={submitApplication}
+            submitting={submitting}
+            submitError={submitError}
+            onCancel={cancelApplication}
+            onRetry={retryApplication}
+            onRemove={removeApplication}
+            onToggleExcluded={toggleExcluded}
+            onLearn={learnAnswer}
+            onDismissReview={() => setApplyReview(null)}
+            onGetJobLog={
+              window.jobly.getJobLog as unknown as (jobId: string) => Promise<JobLogEntryView[]>
+            }
+            onJobLogEntry={window.jobly.onJobLog}
+          />
         </div>
       </main>
       <JobsModal
@@ -342,23 +1325,278 @@ export default function App(): React.ReactElement {
         jobs={jobs}
         busy={jobsBusy}
         searchError={jobsError}
+        searchKeywords={jobsErrorKeywords}
+        queue={applyQueue}
         onClose={() => setJobsOpen(false)}
-        onApprove={approveJobs}
+        onToggleExcluded={toggleExcluded}
         onRetry={async () => {
           setJobsBusy(true);
           setJobsError(null);
+          setJobsErrorKeywords([]);
           await window.jobly.retryJobSearch();
         }}
       />
-      <ApplyPanel
-        queue={applyQueue}
-        review={applyReview}
-        onStart={startApply}
-        onSubmit={submitApplication}
-        submitting={submitting}
-        onRetry={retryApplication}
-        onLearn={learnAnswer}
+      {/* Issue #102: run progress modal — the run's live process, NOT chat.
+          Issue #172: minimized hides it while the run continues (the floating
+          indicator re-opens); Stop entire run cancels everything. */}
+      {runMinimized ? (
+        <RunIndicator run={runView} onExpand={() => setRunMinimized(false)} />
+      ) : (
+        <RunProgressModal
+          run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
+          report={runReport}
+          onCancel={cancelApplication}
+          onDismiss={() => setRunDismissed(true)}
+          onMinimize={() => setRunMinimized(true)}
+          onStopAll={stopEntireRun}
+        />
+      )}
+      {/* Issue #123: human-in-the-loop blocker — CAPTCHA to solve in the
+          visible browser window, or OTP not found. Continue releases the run. */}
+      {applyBlocker && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" data-testid="apply-blocker-modal">
+          <div className="modal" style={{ width: 420, maxWidth: '90vw', padding: 22 }}>
+            <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 10 }}>
+              {applyBlocker.kind === 'captcha'
+                ? 'CAPTCHA detected'
+                : applyBlocker.kind === 'profile-in-use'
+                  ? 'Chrome profile in use'
+                  : 'Verification code needed'}
+            </h2>
+            <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 18 }}>{applyBlocker.message}</p>
+            <button
+              className="apply-submit"
+              data-testid="blocker-continue"
+              onClick={() => {
+                // profile-in-use is a pre-flight blocker — nothing to release;
+                // Retry re-runs the pre-flight (the run never started).
+                if (applyBlocker.kind === 'profile-in-use') {
+                  setApplyBlocker(null);
+                  void startApply();
+                  return;
+                }
+                window.jobly.continueAfterBlocker(applyBlocker.jobId);
+                setApplyBlocker(null);
+                // Actify replication §1.4-2: show the next recovered blocker,
+                // if any (one at a time — the modal is single-blocker).
+                setApplyBlockerQueue((q) => {
+                  if (q.length > 0) setApplyBlocker(q[0]);
+                  return q.slice(1);
+                });
+              }}
+            >
+              {applyBlocker.kind === 'profile-in-use' ? 'Retry' : 'Continue'}
+            </button>
+          </div>
+        </div>
+      )}
+      {contextMenu && (
+        <div
+          className="ctx-overlay"
+          onClick={() => setContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu(null);
+          }}
+        >
+          <div className="ctx-menu" role="menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
+            <button
+              className="ctx-item"
+              role="menuitem"
+              aria-label={`Rename chat: ${contextMenu.title}`}
+              onClick={() => {
+                setRenamingId(contextMenu.id);
+                setRenameValue(contextMenu.title);
+                setChatFilter('');
+                setContextMenu(null);
+              }}
+            >
+              <PencilIcon size={14} aria-hidden="true" />
+              Rename
+            </button>
+            <button
+              className="ctx-item"
+              role="menuitem"
+              aria-label={`Delete chat: ${contextMenu.title}`}
+              onClick={() => {
+                setPendingDelete({ id: contextMenu.id, title: contextMenu.title });
+                setContextMenu(null);
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              Delete chat
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Fix 5: delete-chat confirmation as a shadcn AlertDialog. */}
+      <AlertDialog open={pendingDelete !== null}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete chat?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete
+                ? `"${pendingDelete.title}" and all of its messages will be permanently removed. This cannot be undone.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setPendingDelete(null)}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingDelete) void deleteConversation(pendingDelete.id);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {/* UI fixes round 2 #2: shadcn Dialog — outside click + Esc both close. */}
+      <InboxPanel open={inboxOpen} onOpenChange={setInboxOpen} />
+      <Dialog open={analyticsOpen} onOpenChange={setAnalyticsOpen}>
+        <DialogContent className="analytics-modal" aria-label="Analytics">
+          <div className="settings-head">
+            <DialogTitle>Analytics</DialogTitle>
+          </div>
+          <div className="analytics-body">
+              {/* Fix 1: detailed dashboard — metric cards, status breakdown, 14-day activity, sessions. */}
+              <div className="analytics-metrics">
+                <div className="analytics-tile" data-testid="analytics-card-submitted">
+                  <div className="analytics-num">{analytics.submitted}</div>
+                  <div className="analytics-label">Submitted</div>
+                </div>
+                {/* Issue #154: the user's core brag metric — interview count. */}
+                <div className="analytics-tile" data-testid="analytics-card-interview">
+                  <div className="analytics-num">{analytics.interview}</div>
+                  <div className="analytics-label">Interviews</div>
+                </div>
+                <div className="analytics-tile" data-testid="analytics-card-queued">
+                  <div className="analytics-num">{analytics.queued}</div>
+                  <div className="analytics-label">Queued</div>
+                </div>
+                <div className="analytics-tile" data-testid="analytics-card-awaiting-review">
+                  <div className="analytics-num">{analytics.awaitingReview}</div>
+                  <div className="analytics-label">Awaiting review</div>
+                </div>
+                <div className="analytics-tile" data-testid="analytics-card-failed">
+                  <div className="analytics-num">{analytics.failed}</div>
+                  <div className="analytics-label">Failed</div>
+                </div>
+                <div className="analytics-tile analytics-tile-accent" data-testid="analytics-success-rate">
+                  <div className="analytics-num">
+                    {analytics.successRate === null ? '—' : `${analytics.successRate}%`}
+                  </div>
+                  <div className="analytics-label">Success rate</div>
+                </div>
+              </div>
+
+              <div className="analytics-section" data-testid="analytics-breakdown">
+                <h3 className="analytics-section-title">Status breakdown</h3>
+                {(['submitted', 'interview', 'queued', 'awaiting-review', 'failed'] as const).map((state) => {
+                  const total = Math.max(1, applyQueue.length);
+                  const n = applyQueue.filter((r) => r.state === state).length;
+                  return (
+                    <div className="analytics-row" key={state}>
+                      <span className="analytics-row-label">{state}</span>
+                      <span className="analytics-row-bar">
+                        <span
+                          className={`analytics-row-fill state-${state}`}
+                          style={{ width: `${Math.round((n / total) * 100)}%` }}
+                        />
+                      </span>
+                      <span className="analytics-row-num">{n}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="analytics-section" data-testid="analytics-activity-14d">
+                <h3 className="analytics-section-title">Last 14 days</h3>
+                <div className="analytics-activity">
+                  {analytics.days.map((d) => (
+                    <div
+                      key={d.iso}
+                      className="analytics-day"
+                      title={`${d.iso}: ${d.count} application${d.count === 1 ? '' : 's'}`}
+                    >
+                      <div
+                        className="analytics-day-bar"
+                        style={{ height: `${Math.max(3, Math.round((d.count / analytics.maxDay) * 44))}px` }}
+                      />
+                      <span className="analytics-day-label">{d.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="analytics-section" data-testid="analytics-sessions">
+                <h3 className="analytics-section-title">Recent applications</h3>
+                {analytics.sessions.length === 0 ? (
+                  <p className="hint">No applications yet — approve a job and I'll start applying.</p>
+                ) : (
+                  <ul className="analytics-sessions-list">
+                    {analytics.sessions.map((s) => (
+                      <li className="analytics-session-row" key={s.id}>
+                        <span className="analytics-session-title">{s.title || 'Untitled role'}</span>
+                        <span className="analytics-session-company">{s.company}</span>
+                        <span className={`analytics-session-state state-${s.state}`}>{s.state}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Live-review: editorial "Chat history" section listing the
+                  user's chats, same section styling as the rest of the
+                  dashboard. "Chat history" reads better than "Chats" — it
+                  matches the date-bucketed list language in the sidebar. */}
+              <div className="analytics-section" data-testid="analytics-chat-history">
+                <h3 className="analytics-section-title">Chat history</h3>
+                {conversations.length === 0 ? (
+                  <p className="hint">No chats yet — start one from the sidebar.</p>
+                ) : (
+                  <ul className="analytics-chats-list">
+                    {conversations.map((c) => (
+                      <li
+                        className="analytics-chat-row"
+                        key={c.id}
+                        onClick={() => {
+                          setAnalyticsOpen(false);
+                          openConversation(c.id);
+                        }}
+                      >
+                        <span className="analytics-chat-title">{c.title || 'Untitled chat'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+          <p className="hint">Counts come from your apply queue — cleared when you reset all data.</p>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        onClose={() => {
+          setSettingsOpen(false);
+          setModalOpen(false);
+          void refreshGate();
+        }}
       />
+      {onboarding === 'wizard' && (
+        <OnboardingWizard
+          onDone={() => {
+            setOnboarding('done');
+            void refreshGate();
+          }}
+          onSkip={() => {
+            setOnboarding('done');
+            void refreshGate();
+          }}
+        />
+      )}
     </div>
   );
 }

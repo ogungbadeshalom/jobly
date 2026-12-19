@@ -1,0 +1,95 @@
+/**
+ * Issue #109 — APPLY-HOP navigation.
+ *
+ * Every pool ATS posting URL is a landing page; the application form is 1-2
+ * clicks deeper (Workday: landing → Apply → "Apply manually" → wizard;
+ * ADP: landing → Apply button; iCIMS: Apply link inside
+ * #icims_content_iframe). apply-agent used to navigate once and wait 30s
+ * for a <form> that would never appear.
+ *
+ * Pure DOM: findApplyCandidate(doc) returns the best Apply-type control;
+ * the caller (apply-agent) clicks it via Playwright, then re-runs
+ * waitForFormReady. Chat narration stays banned — hops are reported only
+ * through the agent's onActivity feed (issue #102/#106 contract).
+ */
+
+/** Max Apply clicks per job. Workday needs exactly two (Apply → Apply manually). */
+export const MAX_APPLY_HOPS = 2;
+
+/** One findable Apply candidate. */
+export interface ApplyCandidate {
+  /** Human label (trimmed). */
+  text: string;
+  /** href when the candidate is an <a>, else ''. */
+  href: string;
+  /** Playwright-usable selector that resolves to exactly this element. */
+  selector: string;
+}
+
+/**
+ * Does an element look like an Apply control? Heuristics, in strength order:
+ *  1. href matches /apply|applyUrl/ (strongest signal — Workday, iCIMS, ADP)
+ *  2. visible text matches /^\s*(apply|apply now|apply manually|start your application|apply for this job)\b/i
+ *  3. class/id/data attributes mention apply (data-automation-id="ApplyButton")
+ */
+export function looksLikeApplyControl(el: Element): boolean {
+  const tag = el.tagName;
+  const isDivButton =
+    el.getAttribute('role') === 'button' || el.getAttribute('role') === 'link';
+  if (!isDivButton && tag !== 'A' && tag !== 'BUTTON' && tag !== 'INPUT') return false;
+  if (tag === 'INPUT') {
+    const t = (el.getAttribute('type') ?? '').toLowerCase();
+    if (t !== 'button' && t !== 'submit') return false;
+  }
+  const href = (el.getAttribute('href') ?? '').toLowerCase();
+  if (href && /apply|applyurl/i.test(href)) return true;
+  const text = (el.textContent ?? '').trim();
+  if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text)) return true;
+  const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${el.className} ${el.id}`;
+  return /apply/i.test(attrs) && text.length < 60;
+}
+
+/** Build a Playwright-usable selector for one candidate element. */
+export function applyCandidateToSelector(c: ApplyCandidate): string {
+  return c.selector;
+}
+
+/**
+ * Find the best Apply candidate in one document (page document or an
+ * iframe's document — the caller iterates frames; iCIMS's Apply lives in
+ * #icims_content_iframe). Preference: href match > text match > attr match.
+ * Returns null when the page has no apply-type control.
+ */
+export function findApplyCandidate(doc: {
+  querySelectorAll: (sel: string) => ArrayLike<Element>;
+}): ApplyCandidate | null {
+  const candidates = Array.from(
+    doc.querySelectorAll('a, button, input[type="button"], input[type="submit"], [role="button"]')
+  );
+  let hrefHit: ApplyCandidate | null = null;
+  let textHit: ApplyCandidate | null = null;
+  let attrHit: ApplyCandidate | null = null;
+  for (const el of candidates) {
+    if (!looksLikeApplyControl(el)) continue;
+    const text = (el.textContent ?? '').trim();
+    const href = (el.getAttribute('href') ?? '').trim();
+    // Playwright-usable selector, most specific that still resolves uniquely
+    // enough to click: id → href → text.
+    const selector =
+      el.id
+        ? `#${cssPathEscape(el.id)}`
+        : href
+          ? `a[href="${href.replace(/"/g, '\\"')}"]`
+          : `text=${text}`;
+    const c: ApplyCandidate = { text, href, selector };
+    if (href && /apply|applyurl/i.test(href) && !hrefHit) hrefHit = c;
+    else if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text) && !textHit) textHit = c;
+    else if (!attrHit) attrHit = c;
+  }
+  return hrefHit ?? textHit ?? attrHit;
+}
+
+/** CSS ident/string escape usable in Node (CSS.escape is browser-only). */
+function cssPathEscape(value: string): string {
+  return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
+}

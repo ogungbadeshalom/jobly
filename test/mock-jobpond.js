@@ -3,23 +3,25 @@ import { createServer } from 'node:http';
 /**
  * Start a mock JobPond HTTP server for tests.
  *
+ * Mimics the real JobPond VPS route map (probed 2026-12-06):
+ *   GET /pool/search?q=<keywords>&limit=<n>  -> { q, mode, days, count, jobs }
+ *
  * @param {object} options
- * @param {Array} options.jobs jobs to return
+ * @param {Array} options.jobs jobs to return (VPS-shaped entries are fine)
  * @param {number} [options.status=200] response status
  * @param {string} [options.body] raw response body override
- * @param {(body: object) => void} [options.onRequest] observe the parsed request body
+ * @param {(query: URLSearchParams, path: string, rawBody: string) => void} [options.onRequest] observe the request
  * @returns {Promise<{url: string, close: () => Promise<void>}>}
  */
 export function startMockJobPond({ jobs = [], status = 200, body, onRequest } = {}) {
   const server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
+    const parsed = new URL(req.url ?? '/', 'http://localhost');
+    let rawBody = '';
+    req.on('data', (chunk) => { rawBody += chunk; });
     req.on('end', () => {
-      if (onRequest) {
-        try { onRequest(JSON.parse(raw)); } catch { onRequest({}); }
-      }
+      if (onRequest) onRequest(parsed.searchParams, parsed.pathname, rawBody);
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(body ?? JSON.stringify({ jobs }));
+      res.end(body ?? JSON.stringify({ q: parsed.searchParams.get('q') ?? '', mode: 'keyword', days: 7, count: jobs.length, jobs }));
     });
   });
 

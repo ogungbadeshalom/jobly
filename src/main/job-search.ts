@@ -35,6 +35,32 @@ export function isJobIntent(message: string): boolean {
   return JOB_INTENT.test(message) || (JOB_INTENT2.test(message) && /\b(find|search|looking|show|any|got|get)\b/i.test(message));
 }
 
+/**
+ * Bug 2: for resume-match intents, narrate a resume study in chat BEFORE the
+ * search ("Studying your resume: title, key skills…"). Returns null when no
+ * resume is stored — the pipeline then searches keywords from the message
+ * alone, with no study line.
+ */
+export function resumeStudyNarration(
+  resume: ParsedResumeLite | null
+): string | null {
+  if (!resume || typeof resume !== 'object') return null;
+  const title = typeof resume.title === 'string' ? resume.title.trim() : '';
+  const skills = Array.isArray(resume.skills)
+    ? resume.skills.map((s) => String(s)).filter(Boolean)
+    : [];
+  if (!title && skills.length === 0 && !resume.summary) {
+    return 'Studying your resume… it looks light on detail, so I\'ll search broadly and score what I find against it.';
+  }
+  const parts: string[] = ['Studying your resume…'];
+  if (title) parts.push(`Profile: ${title}.`);
+  if (skills.length > 0) parts.push(`Key skills: ${skills.slice(0, 6).join(', ')}.`);
+  if (typeof resume.summary === 'string' && resume.summary.trim()) {
+    parts.push(`Background: ${resume.summary.trim()}`);
+  }
+  return parts.join(' ');
+}
+
 /** Extract keyword phrases from the free-text part of the message. */
 export function messageKeywords(message: string): string[] {
   const cleaned = (message || '')

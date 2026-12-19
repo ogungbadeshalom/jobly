@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<title>Option 2 — Claude-style rich tool-use blocks</title>
+<style>
+  :root, [data-theme='dark'] {
+    --bg:#08090a; --surface:#101113; --surface2:#16181b; --border:#232629;
+    --text:#f7f8f8; --muted:#9ca0a6; --faint:#6b7076; --accent:#6e79f4;
+    --accent-soft:rgba(110,121,244,.14); --success:#4cb782; --warning:#d8a03d;
+    --danger:#e5484d; --mono:'JetBrains Mono',Consolas,monospace;
+  }
+  [data-theme='light'] {
+    --bg:#f9f9f8; --surface:#ffffff; --surface2:#f1f1ef; --border:#e0e0de;
+    --text:#1c1c1a; --muted:#6b7076; --faint:#9ca0a6; --accent:#5a64e8;
+    --accent-soft:rgba(90,100,232,.12); --success:#2f9e6a; --warning:#b07c22; --danger:#d13438;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font:14px/1.45 -apple-system,'Segoe UI',Inter,sans-serif;
+         display:flex; justify-content:center; padding:40px 16px; }
+  .chat { width:660px; }
+  .chat-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
+  .chat-head h1 { font-size:15px; font-weight:600; }
+  .theme-btn { background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+               border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .theme-btn:hover { color:var(--text); }
+  .msg.user { display:flex; justify-content:flex-end; margin-bottom:20px; }
+  .msg.user .bubble { background:var(--accent-soft); border-radius:14px; padding:10px 14px; max-width:80%; }
+  .assistant-name { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:10px; }
+  .reply { margin-top:16px; }
+  .paused { display:flex; align-items:center; gap:10px; margin:14px 0; padding:10px 12px;
+            border:1px solid rgba(216,160,61,.4); background:rgba(216,160,61,.08);
+            border-radius:10px; font-size:13px; }
+  .paused .badge { font-size:11px; font-weight:600; color:var(--warning); text-transform:uppercase; letter-spacing:.04em; }
+  .paused button { margin-left:auto; background:var(--accent); color:#fff; border:none; border-radius:6px;
+                   padding:5px 12px; font-size:12px; cursor:pointer; }
+
+  /* ---- the pattern: each tool call is its own titled, bordered block with expandable body ---- */
+  .tool { border:1px solid var(--border); border-radius:10px; background:var(--surface);
+          margin-bottom:10px; overflow:hidden; }
+  .tool.live { border-color:rgba(110,121,244,.35); }
+  .tool-head { width:100%; display:flex; align-items:center; gap:9px; padding:10px 12px;
+               background:none; border:none; color:var(--text); font-size:13px; cursor:pointer;
+               font-family:inherit; text-align:left; }
+  .tool-head:hover { background:var(--surface2); }
+  .tool-ic { width:22px; height:22px; border-radius:6px; background:var(--accent-soft); color:var(--accent);
+             display:inline-flex; align-items:center; justify-content:center; font-size:12px; flex:none; }
+  .tool-verb { color:var(--muted); font-weight:500; }
+  .tool-obj { color:var(--text); font-weight:600; }
+  .tool-status { font-family:var(--mono); font-size:11px; color:var(--faint); margin-left:auto; flex:none; }
+  .tool-status.ok { color:var(--success); }
+  .tool-status.err { color:var(--danger); }
+  .chev { color:var(--faint); font-size:10px; transition:transform .15s; flex:none; }
+  .tool.open .chev { transform:rotate(90deg); }
+  .tool-body { display:none; border-top:1px solid var(--border); background:var(--surface2); }
+  .tool.open .tool-body { display:block; }
+  .tool-body .kv { display:flex; gap:12px; padding:8px 12px; font-family:var(--mono); font-size:11.5px; }
+  .tool-body .kv .k { color:var(--faint); width:76px; flex:none; }
+  .tool-body .kv .v { color:var(--muted); word-break:break-all; }
+  .tool-body .result { border-top:1px dashed var(--border); padding:8px 12px; font-family:var(--mono);
+                       font-size:11.5px; color:var(--muted); white-space:pre-wrap; }
+  .tool-body .result.err { color:var(--danger); }
+  .nested { margin:8px 12px 10px 34px; border-left:2px solid var(--border); padding-left:10px;
+            display:flex; flex-direction:column; gap:6px; }
+  .nrow { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); cursor:pointer; }
+  .nrow:hover { color:var(--text); }
+  .nrow .st { font-size:10px; width:12px; text-align:center; flex:none; }
+  .nrow.ok .st { color:var(--success); }
+  .nrow.run .st { color:var(--accent); }
+  .nrow .t { margin-left:auto; font-family:var(--mono); font-size:10.5px; color:var(--faint); }
+  .spin { width:11px; height:11px; border:1.5px solid var(--accent-soft); border-top-color:var(--accent);
+          border-radius:50%; animation:spin .8s linear infinite; display:inline-block; flex:none; }
+  @keyframes spin { to{transform:rotate(360deg)} }
+  .note { margin-top:24px; font-size:12px; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="chat">
+  <div class="chat-head">
+    <h1>Option 2 — Claude-style rich tool-use blocks</h1>
+    <button class="theme-btn" onclick="toggleTheme()">Toggle theme</button>
+  </div>
+
+  <div class="msg user"><div class="bubble">Apply to the Senior Frontend role at Linear</div></div>
+
+  <div class="msg">
+    <div class="assistant-name">jobly</div>
+
+    <div class="tool open" onclick="if(event.target===this.querySelector('.tool-head'))this.classList.toggle('open')">
+      <button class="tool-head" onclick="this.parentElement.classList.toggle('open')">
+        <span class="tool-ic">⌕</span>
+        <span class="tool-verb">Searched</span><span class="tool-obj">jobs — “senior frontend”, 3 boards</span>
+        <span class="tool-status ok">4.2s · 27 hits</span>
+        <span class="chev">▶</span>
+      </button>
+      <div class="tool-body">
+        <div class="kv"><span class="k">query</span><span class="v">senior frontend remote</span></div>
+        <div class="kv"><span class="k">boards</span><span class="v">LinkedIn · Greenhouse · Lever</span></div>
+        <div class="result">27 results → 12 after filters (React, TS, EU-friendly)
+top match: Senior Frontend Engineer — Linear (Greenhouse)</div>
+      </div>
+    </div>
+
+    <div class="tool" onclick="if(event.target===this.querySelector('.tool-head'))this.classList.toggle('open')">
+      <button class="tool-head" onclick="this.parentElement.classList.toggle('open')">
+        <span class="tool-ic">☰</span>
+        <span class="tool-verb">Read</span><span class="tool-obj">application form — Linear / Greenhouse</span>
+        <span class="tool-status ok">1.8s · 9 fields</span>
+        <span class="chev">▶</span>
+      </button>
+      <div class="tool-body">
+        <div class="kv"><span class="k">form</span><span class="v">#application</span></div>
+        <div class="kv"><span class="k">required</span><span class="v">6 of 9 · 1 file input (resume)</span></div>
+        <div class="result">name · email · phone · resume* · linkedin · portfolio ·
+years_experience* · cover_letter · why_linear*</div>
+      </div>
+    </div>
+
+    <div class="tool live open">
+      <button class="tool-head" onclick="this.parentElement.classList.toggle('open')" style="cursor:default">
+        <span class="tool-ic">✎</span>
+        <span class="tool-verb">Filling</span><span class="tool-obj">application fields</span>
+        <span class="tool-status">running · 12s</span>
+        <span class="spin"></span>
+      </button>
+      <div class="tool-body">
+        <div class="nested">
+          <div class="nrow ok"><span class="st">✓</span>name → “Shalom Ogungbade”<span class="t">0.3s</span></div>
+          <div class="nrow ok"><span class="st">✓</span>email → shalom@…<span class="t">0.2s</span></div>
+          <div class="nrow ok"><span class="st">✓</span>linkedin → /in/shalomogungbade<span class="t">0.4s</span></div>
+          <div class="nrow ok"><span class="st">✓</span>portfolio → shalom.dev<span class="t">0.3s</span></div>
+          <div class="nrow run"><span class="st"><span class="spin" style="width:9px;height:9px"></span></span>resume → upload resume_shalom.pdf<span class="t"></span></div>
+          <div class="nrow"><span class="st">·</span>years_experience → 6<span class="t"></span></div>
+          <div class="nrow"><span class="st">·</span>why_linear → generate draft<span class="t"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tool">
+      <button class="tool-head" onclick="this.parentElement.classList.toggle('open')">
+        <span class="tool-ic">✈</span>
+        <span class="tool-verb">Submit</span><span class="tool-obj">application for review</span>
+        <span class="tool-status">pending</span>
+        <span class="chev">▶</span>
+      </button>
+    </div>
+
+    <div class="paused">
+      <span class="badge">Paused</span>
+      Form filled — review before jobly submits.
+      <button onclick="alert('mock only')">Review</button>
+    </div>
+
+    <div class="reply">The form has 9 fields; I’ve completed 5 and am uploading your resume now. I’ll pause before submitting.</div>
+  </div>
+
+  <p class="note">Pattern source: Claude.ai tool-use blocks — every tool call becomes a titled card (icon + verb + object + result stat) that collapses to its header line when done and keeps a rich expandable body with inputs/results. Nested sub-steps indent inside the running card.</p>
+</div>
+
+<script>
+function toggleTheme(){
+  const h=document.documentElement;
+  h.dataset.theme = h.dataset.theme==='dark'?'light':'dark';
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Mockup 1 — Grouped activity block + assistant container</title><style>
+:root{--bg:#101113;--surface:#16181b;--accent:#6e79f4;--text:#e6e8ee;--muted:#8b90a0;--border:#262930;--radius:12px}
+html[data-theme=light]{--bg:#f7f8fa;--surface:#ffffff;--text:#1a1c22;--muted:#5c6270;--border:#e3e5ea}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:32px 20px}
+.toggle{position:fixed;top:16px;right:16px;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:28px 0 8px}
+/* assistant message container */
+.msg-user{display:flex;justify-content:flex-end;margin:16px 0}
+.msg-user span{background:var(--accent);color:#fff;padding:9px 14px;border-radius:16px 16px 4px 16px;max-width:70%}
+.msg-assistant{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 18px;max-width:86%;margin:12px 0;position:relative}
+.time{float:right;font-size:11px;color:var(--muted);font-weight:400;margin-left:12px}
+/* grouped activity block */
+.activity{border:1px solid var(--border);border-left:2px solid var(--accent);border-radius:10px;margin:12px 0;overflow:hidden;background:var(--surface)}
+.activity header{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer}
+.spinner{width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.activity .sum{flex:1;font-weight:500}
+.activity .count{color:var(--muted);font-size:12px}
+.chev{color:var(--muted);transition:transform .15s}
+.activity.open .chev{transform:rotate(90deg)}
+.rows{display:none;border-top:1px solid var(--border)}
+.activity.open .rows{display:block}
+.row{display:flex;align-items:center;gap:10px;padding:8px 14px;font-size:13px}
+.row+.row{border-top:1px solid var(--border)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.dot.done{background:#3ecf8e}.dot.fail{background:#f47067}.dot.run{background:var(--accent)}
+.row .why{margin-left:auto;color:var(--muted);font-size:12px}
+</style></head><body>
+<button class="toggle" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='light'?'':'light'">◐ Theme</button>
+<div class="wrap">
+  <div class="label">Transcript — grouped activity (click to expand)</div>
+  <div class="msg-user"><span>find me software engineering roles to apply for</span></div>
+  <div class="msg-assistant">I searched the job feeds and found 20 roles for you. The strongest match is Backend Software Engineer, TypeScript / Node.js at 17% — tick the ones you want me to apply to.<span class="time">14:32</span></div>
+  <div class="msg-user"><span>approve the top 6</span></div>
+  <div class="msg-assistant">Applying now — I'll report back as each one finishes.<span class="time">14:33</span></div>
+
+  <div class="activity open" onclick="this.classList.toggle('open')">
+    <header><div class="spinner"></div><div class="sum">Applying to 6 roles…</div><div class="count">2 done · 1 failed</div><span class="chev">›</span></header>
+    <div class="rows">
+      <div class="row"><span class="dot done"></span>ServiceNow — Senior Software Engineer<span class="why">applied 14:34</span></div>
+      <div class="row"><span class="dot done"></span>Smartsheet — Sr. Software Engineer II<span class="why">applied 14:35</span></div>
+      <div class="row"><span class="dot fail"></span>ZoomInfo — Senior Software Engineer<span class="why">couldn't open the browser · retry?</span></div>
+      <div class="row"><span class="dot run"></span>Product.ai — Software Engineer<span class="why">answering questions…</span></div>
+      <div class="row"><span class="dot run"></span>Maven Clinic — Software Engineer<span class="why">answering questions…</span></div>
+      <div class="row"><span class="dot run"></span>Travelers — Software Engineer<span class="why">queued</span></div>
+    </div>
+  </div>
+
+  <div class="label">Same state, collapsed</div>
+  <div class="activity" onclick="this.classList.toggle('open')">
+    <header><div class="spinner"></div><div class="sum">Applying to 6 roles…</div><div class="count">2 done · 1 failed</div><span class="chev">›</span></header>
+    <div class="rows"></div>
+  </div>
+</div>
+</body></html>
