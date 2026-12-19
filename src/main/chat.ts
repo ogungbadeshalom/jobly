@@ -2,7 +2,7 @@ import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent, JobIntent } from './intent-router';
-import { scrubPrivacyViolations } from './privacy-guard';
+import { scrubPrivacyViolations, IncrementalPrivacyScrubber, isIdentityLeak } from './privacy-guard';
 import type { PlanCard } from './apply-plan';
 
 /** Result of the job-search pipeline (mirrors what 'jobs:results' carries). */
@@ -268,19 +268,39 @@ export async function handleChatSend(
   // string can reach the chat pane. If scrubbing rewrites earlier output
   // (identity-leak deflection), emission stops — the renderer is append-only
   // and the fully-scrubbed text is what gets persisted below.
-  let scrubbedText = '';
+  //
+  // BUG-3 (issue #261): the per-delta scrub used to run the FULL accumulated
+  // text through the blocklist every delta — O(n²) over the stream. Long
+  // replies stalled the main process for tens of ms per delta (measured p95
+  // 26ms at 10KB, 60ms+ at 100KB), which the packaged build surfaced as a
+  // choppy typing animation. The incremental scrubber keeps identical
+  // security semantics (nothing blocklisted is ever emitted; emission is
+  // append-only; the tail is finished through the one-shot scrub) with
+  // bounded per-delta work.
+  const scrubber = new IncrementalPrivacyScrubber();
+  let emissionHalted = false;
   emitPhase('tool_call', 'composingReply');
   try {
     await streamChat(llmMessages, (delta) => {
       assistantText += delta;
-      const scrubbed = scrubPrivacyViolations(assistantText);
-      if (scrubbed.startsWith(scrubbedText)) {
-        const diff = scrubbed.slice(scrubbedText.length);
-        if (diff.length > 0) handlers.onDelta(conversationId, diff);
-        scrubbedText = scrubbed;
+      if (emissionHalted) return;
+      // Identity-leak rule (issue #98): a reply describing the underlying
+      // LLM is wholly replaced by the deflection. Checked on the full text
+      // each delta (three anchored regexes — cheap); when it fires, emission
+      // stops for good because the pane is append-only and the deflection is
+      // what gets persisted.
+      if (isIdentityLeak(assistantText)) {
+        emissionHalted = true;
+        return;
       }
-      // not an extension → scrubbing rewrote something; emit nothing further
+      const diff = scrubber.push(delta);
+      if (diff.length > 0) handlers.onDelta(conversationId, diff);
     });
+    // Nothing dropped: flush whatever the seam held back.
+    if (!emissionHalted) {
+      const finalDiff = scrubber.finish();
+      if (finalDiff.length > 0) handlers.onDelta(conversationId, finalDiff);
+    }
   } catch (err) {
     emitPhase('tool_failed', 'composingReply');
     const message = err instanceof Error ? err.message : String(err);

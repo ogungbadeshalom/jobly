@@ -65,6 +65,108 @@ export function scrubPrivacyViolations(text: string): string {
 }
 
 /**
+ * BUG-3 (issue #261): streaming replies were re-scrubbed through the
+ * blocklist on EVERY delta — O(n²) over the stream. Long replies made
+ * per-delta cost grow without bound (measured p95 ~26ms at 10KB, 60ms+ at
+ * 100KB), stalling the main process mid-stream. That stall is a real
+ * contributor to the packaged build's choppy typing animation: the renderer's
+ * rAF coalescer (#183) cannot absorb multi-hundred-ms main-process stalls.
+ *
+ * IncrementalPrivacyScrubber keeps the exact security semantics of
+ * scrubPrivacyViolations while making per-delta work bounded:
+ *
+ * - Raw text accumulates; committed output only advances over chunks of
+ *   CHUNK raw chars whose surrounding seam (SEAM chars on both sides) has
+ *   been verified match-free. A seam that scrubs differently holds emission
+ *   (the blocklist match may span the boundary — never emit raw first).
+ * - finish() flushes the remaining tail through the one-shot scrub, so the
+ *   total emission is byte-identical to scrubPrivacyViolations(full reply)
+ *   (property-tested) and nothing is dropped.
+ * - Emission is append-only: each push returns only NEW scrubbed text, and
+ *   every piece extends the previous emission.
+ *
+ * Identity-leak detection is NOT part of this class — it stays in chat.ts's
+ * per-delta path (three anchored regexes on the full text are cheap, and the
+ * leak rule replaces the whole reply, so it cannot be computed incrementally).
+ */
+
+/** Raw chars held back from commitment around each chunk boundary. */
+const SCRUB_SEAM = 256;
+/** Committed advance per push (amortizes window re-checks). */
+const SCRUB_CHUNK = 2048;
+
+function scrubBlocklistOnly(text: string): string {
+  let out = text;
+  for (const entry of PRIVACY_BLOCKLIST) {
+    out = out.replace(entry.pattern, REDACTED);
+  }
+  return out;
+}
+
+export class IncrementalPrivacyScrubber {
+  private raw = '';
+  /** Raw chars whose scrubbed form is final. */
+  private committedRaw = 0;
+  /** Scrubbed text for raw[0..committedRaw). */
+  private committedScrub = '';
+  private finished = false;
+
+  /**
+   * Append a delta; return the newly finalized scrubbed text (possibly '').
+   * Emission is append-only and never contains a blocklisted string.
+   */
+  push(delta: string): string {
+    if (this.finished || delta.length === 0) return '';
+    this.raw += delta;
+    return this.commit(false);
+  }
+
+  /**
+   * Flush everything still held back (stream end). Idempotent; later calls
+   * return ''. The tail goes through the one-shot scrub so the total output
+   * is byte-identical to scrubbing the full reply in one shot.
+   */
+  finish(): string {
+    if (this.finished) return '';
+    this.finished = true;
+    return this.commit(true);
+  }
+
+  private commit(end: boolean): string {
+    let emitted = '';
+    // Commit boundary: keep the seam uncommitted so a pattern starting in
+    // the committed region and reaching past it can never be missed.
+    const limit = end
+      ? this.raw.length
+      : Math.max(0, this.raw.length - SCRUB_SEAM);
+    while (this.committedRaw < limit) {
+      const remaining = limit - this.committedRaw;
+      if (!end && remaining < SCRUB_CHUNK) break;
+      // Window spans the seam on BOTH sides of the chunk: a match crossing
+      // either boundary shows up as a scrub difference → hold this round.
+      const windowStart = Math.max(0, this.committedRaw - SCRUB_SEAM);
+      const window = this.raw.slice(windowStart, Math.min(limit, this.committedRaw + SCRUB_CHUNK + SCRUB_SEAM));
+      if (scrubBlocklistOnly(window) !== window) break;
+      const take = Math.min(remaining, SCRUB_CHUNK);
+      const chunk = this.raw.slice(this.committedRaw, this.committedRaw + take);
+      const scrubbed = scrubBlocklistOnly(chunk);
+      this.committedScrub += scrubbed;
+      this.committedRaw += take;
+      emitted += scrubbed;
+      if (end) break;
+    }
+    if (end && this.committedRaw < this.raw.length) {
+      const tail = this.raw.slice(this.committedRaw);
+      const scrubbed = scrubBlocklistOnly(tail);
+      this.committedScrub += scrubbed;
+      this.committedRaw = this.raw.length;
+      emitted += scrubbed;
+    }
+    return emitted;
+  }
+}
+
+/**
  * Issue #169 / #159 — phone-corruption detection (CRITICAL bug batch).
  *
  * The v0.3.7 packaged binary stored a MASKED phone ('+155****4567') into

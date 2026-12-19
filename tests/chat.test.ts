@@ -34,7 +34,10 @@ describe('handleChatSend', () => {
       onDelta: (_id, d) => deltas.push(d)
     });
 
-    expect(deltas).toEqual(['Hel', 'lo ', 'there']);
+    // BUG-3: deltas are now coalesced by the incremental privacy scrubber —
+    // the stream may arrive as one chunk; the CONTRACT is that the deltas
+    // concatenate to the full reply (and both messages persist).
+    expect(deltas.join('')).toEqual('Hello there');
     expect(user.role).toBe('user');
     expect(user.content).toBe('hi');
     expect(assistant.role).toBe('assistant');
