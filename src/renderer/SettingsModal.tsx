@@ -12,6 +12,7 @@ import { default as Brain } from 'lucide-react/dist/esm/icons/brain';
 import { CQ_PRESETS } from './cq-presets';
 import { normalizeAutonomyMode, type AutonomyMode } from '../main/autonomy';
 import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
+import { Switch } from './components/ui/switch';
 
 /**
  * Settings modal (v2 item 1) — 8 tabs, Linear-clean dark (existing tokens).
@@ -931,15 +932,17 @@ function AppearanceTab(): React.ReactElement {
   return (
     <div className="form-col">
       <h3>Theme</h3>
-      <label className="toggle-row" htmlFor="theme-light">
-        <input
+      {/* Issue #280 S3: same Switch control as the chat topbar (was a raw
+          checkbox — two different controls for one setting). Same callback. */}
+      <div className="toggle-row">
+        <Switch
           id="theme-light"
-          type="checkbox"
           checked={theme === 'light'}
-          onChange={(e) => void set(e.target.checked ? 'light' : 'dark')}
+          onCheckedChange={(checked: boolean) => void set(checked ? 'light' : 'dark')}
+          aria-label="Light mode"
         />
         Light mode
-      </label>
+      </div>
       <p className="hint">Uncheck for dark mode (default). Your choice is remembered.</p>
     </div>
   );
