@@ -10,9 +10,9 @@
  * to any other endpoint. Email bodies/subjects/senders never appear in the
  * return values, activity details, or any IPC payload.
  *
- * Part B: CAPTCHA — detection only. Automated solving is deliberately NOT
- * implemented (ToS/compliance; research in PR). Detection pauses the run for
- * human-in-the-loop solving in the visible browser window.
+ * Part B: CAPTCHA — detection here; automated solving lives in
+ * captcha-solver.ts (issue #297) via the user's own 2Captcha account, with
+ * the human-in-the-loop pause as the fallback (no key / solve failure).
  *
  * Pure, dependency-free: everything here takes its data via parameters so it
  * is testable without a mail server or a live page.

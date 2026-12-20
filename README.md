@@ -120,6 +120,10 @@ Unlike the old Electron-window path, v2 attaches your resume to file inputs nati
 
 The agent makes **no attempt to evade anti-bot detection**. It fills Greenhouse-style structured application forms, pauses for your review before submitting, and stores everything (resume, learned answers, application history) locally on your machine.
 
+### CAPTCHA handling
+
+CAPTCHAs are solved automatically when a 2Captcha key is configured; otherwise Jobly pauses for you to solve them manually. Save the key (write-only — it is never displayed back) in **Settings → Preferences → CAPTCHA auto-solve**; it is stored encrypted on your machine and used with your own 2Captcha account (standard solve fees apply). Without a key, or if the auto-solve fails, the run pauses with the usual blocker modal.
+
 ## Protected areas
 
 The following are **out of bounds for ordinary PRs** — changes here require explicit approval:

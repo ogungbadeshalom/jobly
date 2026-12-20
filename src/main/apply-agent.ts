@@ -627,11 +627,18 @@ import { friendlyFailure } from './friendly-failure';
 import { collectFields } from './form-collect';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 import {
+  CAPTCHA_PAUSE_MESSAGE,
   detectCaptchaField,
   detectCaptchaInHtml,
   detectOtpField,
   pollForOtp
 } from './apply-otp';
+import {
+  extractCaptchaWidget,
+  injectCaptchaToken,
+  solveCaptcha
+} from './captcha-solver';
+import { redactCaptchaSecrets } from './captcha-secrets';
 
 /** Result of trying to fill one field (used by the Tier 3 planner). */
 export interface FillResult {
@@ -766,6 +773,14 @@ export interface AgentDeps {
   onBlocker?: (jobId: string, blocker: { kind: 'captcha' | 'otp-timeout'; message: string }) => void;
   /** Resolves an in-flight blocker wait (user clicked Continue / retried). */
   resolveBlocker?: (jobId: string) => void;
+  /**
+   * Issue #297: 2Captcha API key for auto-solving CAPTCHAs. Null/absent → the
+   * human-in-the-loop pause (issue #123) is the only path. Read per-run so a
+   * Settings change takes effect on the next run.
+   */
+  captchaApiKey?: () => string | null;
+  /** Issue #297: solver tuning (deadline/poll interval) — tests only. */
+  captchaSolverOptions?: { pollIntervalMs?: number; deadlineMs?: number };
   /** Issue #123: max wait for the OTP email. Default 120s. */
   otpTimeoutMs?: number;
   /**
@@ -1695,18 +1710,18 @@ export class ApplyAgent {
       }
 
       // ── Issue #123: form blockers ──
-      // CAPTCHA (Part B): detect → pause for the user to solve it in the
-      // visible browser window, then continue. No automated solving.
+      // CAPTCHA (Part B): detect → try auto-solve via the user's own 2Captcha
+      // account (issue #297) when a key is configured; on no key / solve
+      // failure / timeout → the human-in-the-loop pause, exactly as before.
       const captchaField = scrape.fields.find((f) => detectCaptchaField(f));
-      if (captchaField) {
-        await this.pauseForBlocker(jobId, 'captcha', 'CAPTCHA detected — solve it in the browser window, then continue');
-      } else {
-        const html = await page
-          .evaluate(() => document.documentElement.outerHTML)
-          .catch(() => '');
-        if (detectCaptchaInHtml(String(html))) {
-          await this.pauseForBlocker(jobId, 'captcha', 'CAPTCHA detected — solve it in the browser window, then continue');
-        }
+      const captchaHtml = captchaField
+        ? ''
+        : await page
+            .evaluate(() => document.documentElement.outerHTML)
+            .catch(() => '');
+      const captchaDetected = !!captchaField || detectCaptchaInHtml(String(captchaHtml));
+      if (captchaDetected && !(await this.tryAutoSolveCaptcha(jobId, page, String(captchaHtml)))) {
+        await this.pauseForBlocker(jobId, 'captcha', CAPTCHA_PAUSE_MESSAGE);
       }
 
       // OTP (Part A): if the form asks for a verification code, click a
@@ -1912,6 +1927,63 @@ export class ApplyAgent {
   }
 
   private blockerWaiters = new Map<string, () => void>();
+
+  /**
+   * Issue #297: attempt an automated solve of the detected CAPTCHA via the
+   * user's own 2Captcha account. Returns true when a token was obtained AND
+   * injected — the run continues without the blocker modal. Any failure
+   * (no key, submit error, poll timeout, injection failure) returns false and
+   * the caller falls back to the human-in-the-loop pause; the failure reason
+   * is scrubbed of the API key before it reaches any activity surface.
+   */
+  private async tryAutoSolveCaptcha(jobId: string, page: Page, html: string): Promise<boolean> {
+    const apiKey = this.deps.captchaApiKey?.() ?? null;
+    if (!apiKey) return false;
+    const htmlWidget = extractCaptchaWidget(html);
+    // Field-detected captcha without extractable widget markup: try the common
+    // h-captcha textarea case with the page url only (2Captcha needs a sitekey;
+    // without one we cannot submit → fallback).
+    const widget =
+      htmlWidget ??
+      (html ? null : await page.evaluate(() => document.documentElement.outerHTML).then((h) => extractCaptchaWidget(String(h))).catch(() => null));
+    if (!widget) return false;
+    const pageUrl = page.url();
+    this.deps.onActivity?.({
+      executionId: jobId,
+      type: 'tool_call',
+      operation: 'captchaSolve',
+      detail: '2Captcha auto-solve started'
+    });
+    try {
+      const token = await solveCaptcha({
+        apiKey,
+        kind: widget.kind,
+        sitekey: widget.sitekey,
+        pageUrl,
+        pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs,
+        deadlineMs: this.deps.captchaSolverOptions?.deadlineMs ?? 120_000
+      });
+      const injected = await injectCaptchaToken(page, widget.kind, token);
+      if (!injected) return false;
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_completed',
+        operation: 'captchaSolve',
+        detail: 'CAPTCHA solved automatically via 2Captcha'
+      });
+      return true;
+    } catch (err) {
+      // Hard rule: the API key never reaches any surface — scrub the error.
+      const reason = redactCaptchaSecrets(String((err as Error).message ?? err));
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_failed',
+        operation: 'captchaSolve',
+        detail: `2Captcha auto-solve failed — falling back to manual solve (${reason})`
+      });
+      return false;
+    }
+  }
 
   /** User clicked Continue in the blocker modal — release the paused run. */
   continueJob(jobId: string): void {

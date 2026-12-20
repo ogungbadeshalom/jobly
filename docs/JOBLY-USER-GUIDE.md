@@ -198,7 +198,7 @@ Some things Jobly will never do for you. When it hits one, a modal pops up and t
 
 | Blocker | What you'll see | What you do |
 |---|---|---|
-| **CAPTCHA** | "CAPTCHA detected — solve it in the browser window, then continue" | Solve the CAPTCHA in the visible Chrome window, then click **Continue** in Jobly. |
+| **CAPTCHA** | "CAPTCHA detected — solve it in the browser window, then continue" | Only if no 2Captcha key is configured (or auto-solve failed): solve the CAPTCHA in the visible Chrome window, then click **Continue** in Jobly. With a key configured, Jobly solves it automatically. |
 | **Verification code (OTP)** | "No verification code found — check your inbox manually" | If a code did arrive after a delay, Jobly picks it up when you click **Continue**; otherwise fill the code in the browser window yourself, then Continue. |
 | **Chrome profile in use** | "Chrome profile in use" (appears *before* the run starts) | Close other Jobly-launched Chrome windows, then click **Retry**. Jobly never kills your browsers or swaps profiles on its own. |
 
@@ -309,7 +309,7 @@ When a job fails, the row shows a friendly reason. Here's what each one means an
 **Hard rules built into the app (they apply in every autonomy mode):**
 
 1. **Nothing submits without review, unless you chose Full-auto** — and even Full-auto only auto-submits when *zero* required questions were left unanswered. Technically, "submitted" is reachable only from the "awaiting review" state; there is no code path that bypasses this.
-2. **CAPTCHA always stops the run** and asks you. The agent never solves CAPTCHAs itself.
+2. **CAPTCHA is handled transparently.** If you saved a 2Captcha API key in Settings → Preferences, Jobly solves CAPTCHAs automatically through your own 2Captcha account (standard solve fees apply). Without a key — or if the solve fails — the run stops and asks you to solve it in the browser window. Jobly never disguises itself to dodge a CAPTCHA.
 3. **Daily safety limits apply** in every mode — the agent works at a human pace, not machine speed.
 4. **No stealth, ever.** Jobly uses real Chrome with a real browser fingerprint and makes **no attempt to evade anti-bot detection**. If a site blocks automation, Jobly tells you instead of disguising itself.
 5. **LinkedIn is never automated** — jobs pointing at LinkedIn are excluded from apply runs, with the reason stated. Apply there yourself.
