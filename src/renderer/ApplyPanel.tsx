@@ -16,7 +16,7 @@ export interface ApplicationRowView {
   company: string;
   url: string;
   source: string;
-  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'interview' | 'failed' | 'cancelled';
+  state: 'queued' | 'filling' | 'awaiting-review' | 'submitted' | 'interview' | 'failed' | 'cancelled' | 'unknown-submit';
   /** Issue #154: preview of the matched interview email (state=interview). */
   interview_preview?: string;
   error: string;
@@ -89,6 +89,8 @@ interface Props {
   onSubmit: (jobId: string, answers: Record<string, string>) => void;
   /** "Don't apply": cancel without submitting (issue #32, ux-1). */
   onCancel?: (jobId: string) => void;
+  /** PR-C: verify/resolve an unknown-submit row (auto-verify or explicit outcome). */
+  onVerify?: (jobId: string, outcome?: 'submitted' | 'not-applied') => void;
   onRetry: (jobId: string) => void;
   /** Issue #188: remove a failed/cancelled row from the queue entirely. */
   onRemove?: (jobId: string) => void;
@@ -115,7 +117,8 @@ const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   submitted: 'Submitted ✓',
   interview: 'Interview 🎯',
   failed: 'Failed',
-  cancelled: "Won't apply"
+  cancelled: "Won't apply",
+  'unknown-submit': 'Outcome unknown — verify manually'
 };
 
 /** v0.4.1 redesign: rows shown per section before pagination kicks in.
@@ -144,6 +147,7 @@ export function ApplyPanel({
   onProfileChange,
   onSubmit,
   onCancel,
+  onVerify,
   onRetry,
   onRemove,
   onToggleExcluded,
@@ -398,7 +402,7 @@ export function ApplyPanel({
               <ApplyRow
                 key={row.job_id}
                 row={row}
-                {...{ onToggleExcluded, onRetry, onRemove, onCancel, onViewLog: onGetJobLog ? openJobLog : undefined }}
+                {...{ onToggleExcluded, onRetry, onRemove, onCancel, onVerify, onViewLog: onGetJobLog ? openJobLog : undefined }}
               />
             ))}
       </ul>
@@ -598,6 +602,9 @@ interface RowActionProps {
   onRetry: (jobId: string) => void;
   onRemove?: (jobId: string) => void;
   onCancel?: (jobId: string) => void;
+  /** PR-C: verify/resolve an unknown-submit row. Second arg = explicit user
+   * outcome ('submitted' | 'not-applied'); omitted = auto-verify. */
+  onVerify?: (jobId: string, outcome?: 'submitted' | 'not-applied') => void;
   /** Feature 5: open the per-job log dialog for a row (ApplyPanel-scoped). */
   onViewLog?: (jobId: string) => void;
 }
@@ -680,6 +687,36 @@ function ApplyRow({
               Retry
             </button>
           )}
+          {/* PR-C: UNKNOWN_SUBMIT — never auto-retried. The user verifies:
+              auto-check (page + inbox), or an explicit outcome. */}
+          {row.state === 'unknown-submit' && onVerify && (
+            <>
+              <button
+                className="apply-verify"
+                data-testid={`verify-${row.job_id}`}
+                onClick={() => onVerify(row.job_id)}
+                title="Check the application page and your inbox for a confirmation"
+              >
+                Verify
+              </button>
+              <button
+                className="apply-resolve-submitted"
+                data-testid={`resolve-submitted-${row.job_id}`}
+                onClick={() => onVerify(row.job_id, 'submitted')}
+                title="I applied manually / it's confirmed"
+              >
+                I applied manually
+              </button>
+              <button
+                className="apply-resolve-not-applied"
+                data-testid={`resolve-not-applied-${row.job_id}`}
+                onClick={() => onVerify(row.job_id, 'not-applied')}
+                title="It did not go through"
+              >
+                Didn&apos;t go through
+              </button>
+            </>
+          )}
           {/* Issue #188: dead failed/cancelled rows used to clog the queue
               forever. Remove deletes the row entirely (terminal states only). */}
           {(row.state === 'failed' || row.state === 'cancelled') && onRemove && (
@@ -723,6 +760,10 @@ function ApplyRow({
       {/* Issue #295: a queued row with a transient note (retry refused while
           another application is in flight) shows WHY it isn't moving yet. */}
       {row.state === 'queued' && row.error && (
+        <span className="apply-row-subtext">{row.error}</span>
+      )}
+      {/* PR-C: the unknown-submit row shows its resolution note. */}
+      {row.state === 'unknown-submit' && row.error && (
         <span className="apply-row-subtext">{row.error}</span>
       )}
     </li>

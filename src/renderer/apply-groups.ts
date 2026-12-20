@@ -29,6 +29,8 @@ function sectionOf(row: ApplicationRowView): SectionKey {
     case 'queued':
     case 'filling':
     case 'awaiting-review':
+    // PR-C: outcome unknown — needs user action, keep it visible up top.
+    case 'unknown-submit':
       return 'active';
     case 'submitted':
     case 'interview':

@@ -107,6 +107,10 @@ describe('PR-C: two-phase submit — post-click death → UNKNOWN_SUBMIT', () =>
   it('UNKNOWN_SUBMIT is terminal: retry refuses, stop() leaves it untouched', async () => {
     const store = await tmpStore();
     prime(store);
+    // legal path: awaiting-review → unknown-submit (the CAS marker state)
+    store.enableAutopilot();
+    store.casClaim(JOB.id, 'run-1', 0);
+    store.setState(JOB.id, 'awaiting-review');
     store.markUnknownSubmit(JOB.id, 'process died after submit click');
     // not reported as success
     expect(store.getByJobId(JOB.id)!.state).toBe('unknown-submit');

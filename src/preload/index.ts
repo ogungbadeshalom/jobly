@@ -56,6 +56,11 @@ const api = {
   submitApplication: (jobId: string, answers?: Record<string, string>) =>
     ipcRenderer.invoke('apply:submit', jobId, answers ?? {}),
   cancelApplication: (jobId: string) => ipcRenderer.invoke('apply:cancel', jobId),
+  // PR-C: resolve an UNKNOWN_SUBMIT row — auto-verify (page + inbox) or an
+  // explicit user outcome.
+  verifyUnknownSubmit: (jobId: string) => ipcRenderer.invoke('apply:verify', jobId),
+  resolveUnknownSubmit: (jobId: string, outcome: 'submitted' | 'not-applied') =>
+    ipcRenderer.invoke('apply:resolve-unknown', jobId, outcome),
   // Issue #172: global stop — cancel the current job and all queued jobs.
   cancelAllApplications: () => ipcRenderer.invoke('apply:cancel-all'),
   retryApplication: (jobId: string) => ipcRenderer.invoke('apply:retry', jobId),

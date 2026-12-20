@@ -39,7 +39,9 @@ describe('apply queue state machine', () => {
       'failed',
       'cancelled',
       // Issue #248 circuit breaker: paused rows wait for user Continue/Stop.
-      'paused'
+      'paused',
+      // PR-C: submit clicked, outcome unknown — manual resolution only.
+      'unknown-submit'
     ]);
   });
 

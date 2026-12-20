@@ -1,4 +1,6 @@
 import initSqlJs, { Database } from 'sql.js';
+import { canonicalReqId } from './verify-unknown';
+import { fingerprintAts } from './ats-recipes';
 
 /** States of an application in the apply queue (issue #17 scope item 6). */
 export type QueueState =
@@ -9,7 +11,9 @@ export type QueueState =
   | 'interview'
   | 'failed'
   | 'cancelled'
-  | 'paused';
+  | 'paused'
+  /** PR-C: the click may have gone through — outcome unknown, manual resolution only. */
+  | 'unknown-submit';
 
 export const QUEUE_STATES: QueueState[] = [
   'queued',
@@ -19,7 +23,8 @@ export const QUEUE_STATES: QueueState[] = [
   'interview',
   'failed',
   'cancelled',
-  'paused'
+  'paused',
+  'unknown-submit'
 ];
 
 /**
@@ -44,7 +49,7 @@ export const STATE_MAP = {
   SUBMITTED: 'submitted',
   FAILED: 'failed',
   CANCELLED: 'cancelled',
-  UNKNOWN_SUBMIT: 'new'
+  UNKNOWN_SUBMIT: 'unknown-submit'
 } as const;
 
 /** Attempt cap before a pre-click infra death marks the row failed. */
@@ -72,7 +77,10 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.
   filling: ['awaiting-review', 'failed', 'cancelled'],
-  'awaiting-review': ['submitted', 'failed', 'cancelled'],
+  // PR-C: 'unknown-submit' from awaiting-review — the pre-submit CAS keeps
+  // the row in awaiting-review while submitting=1, so a post-click anomaly
+  // transitions from there.
+  'awaiting-review': ['submitted', 'failed', 'cancelled', 'unknown-submit'],
   submitted: ['interview'],
   interview: [],
   failed: ['queued'],
@@ -80,7 +88,12 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
   // Issue #248 circuit breaker: a paused row returns to the queue on user
   // Continue, or is marked stopped (cancelled) by Stop. It survives restarts
   // because it lives in the same sqlite row as every other state.
-  paused: ['queued', 'cancelled']
+  paused: ['queued', 'cancelled'],
+  // PR-C §3: UNKNOWN_SUBMIT is terminal pending manual resolution. NEVER
+  // auto-retried (a guessed retry can duplicate a real application) — the
+  // only exits are explicit: verify → submitted, or the user's own
+  // "it did not go through" call → cancelled.
+  'unknown-submit': ['submitted', 'cancelled']
 };
 
 export function canTransition(from: QueueState, to: QueueState): boolean {
@@ -233,6 +246,7 @@ export class ApplyStore {
     this.ensureExcludedColumn();
     this.ensureFitScoreColumn();
     this.ensurePausedState();
+    this.ensureUnknownSubmitState();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -258,6 +272,7 @@ export class ApplyStore {
     this.ensureInterviewMigration();
     this.ensureControlTable();
     this.ensureEpochColumns();
+    this.ensureAppliedKeysTable();
   }
 
   /**
@@ -354,6 +369,60 @@ export class ApplyStore {
     const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
     if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
     this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
+  }
+
+  /**
+   * PR-C: dbs created before the 'unknown-submit' state carry a CHECK
+   * constraint that rejects it. SQLite can't ALTER a CHECK — same table
+   * rebuild as ensurePausedState.
+   */
+  private ensureUnknownSubmitState(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (!ddl || ddl.sql.includes('unknown-submit')) return;
+    this.db.run(`
+      CREATE TABLE applications_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        company TEXT NOT NULL,
+        url TEXT NOT NULL,
+        source TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued'
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused','unknown-submit')),
+        error TEXT NOT NULL DEFAULT '',
+        excluded INTEGER NOT NULL DEFAULT 0,
+        interview_preview TEXT NOT NULL DEFAULT '',
+        fit_score INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO applications_new (id, job_id, title, company, url, source, state, error, excluded, fit_score, created_at, updated_at)
+        SELECT id, job_id, title, company, url, source, state, error, excluded, fit_score, created_at, updated_at FROM applications;
+      DROP TABLE applications;
+      ALTER TABLE applications_new RENAME TO applications;
+    `);
+    this.ensureAppliedKeysTable();
+  }
+
+  /**
+   * PR-C §Dedupe: (user, ats, canonical_req_id) keys of every application
+   * that reached SUBMITTED or UNKNOWN_SUBMIT (or a user-confirmed outcome).
+   * Every queue-add checks it. Single-user app — user is a constant column
+   * kept in the key for the design's shape.
+   */
+  private ensureAppliedKeysTable(): void {
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS applied_keys (
+        user TEXT NOT NULL,
+        ats TEXT NOT NULL,
+        canonical_req_id TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        PRIMARY KEY (user, ats, canonical_req_id)
+      );
+    `);
+    this.flush();
   }
 
   /**
@@ -471,7 +540,23 @@ export class ApplyStore {
     source: string;
     /** Issue #155: optional fit score (0-100). Null/absent = unscored. */
     fitScore?: number | null;
-  }): void {
+  }): { enqueued: boolean; reason?: string } {
+    // PR-C §Dedupe: an existing SUBMITTED/UNKNOWN_SUBMIT item with the same
+    // (user, ats, canonical_req_id) key blocks the add — a duplicate of a
+    // real application must never be sent.
+    const ats = fingerprintAts(job.url);
+    const key = canonicalReqId(job.url);
+    const dup = this.all<{ job_id: string }>(
+      `SELECT ak.job_id FROM applied_keys ak
+       JOIN applications a ON a.job_id = ak.job_id
+       WHERE ak.user = ? AND ak.ats = ? AND ak.canonical_req_id = ?
+         AND a.state IN ('submitted', 'unknown-submit')
+       LIMIT 1`,
+      ['default', ats, key]
+    );
+    if (dup.length > 0) {
+      return { enqueued: false, reason: `duplicate of existing application (${dup[0].job_id})` };
+    }
     this.db.run(
       `INSERT INTO applications (job_id, title, company, url, source, state, fit_score)
        VALUES (?, ?, ?, ?, ?, 'queued', ?)
@@ -499,6 +584,7 @@ export class ApplyStore {
       ]
     );
     this.flush();
+    return { enqueued: true };
   }
 
   list(): ApplicationRow[] {
@@ -572,6 +658,43 @@ export class ApplyStore {
   }
 
   /**
+   * PR-C §3: mark an item UNKNOWN_SUBMIT — the click was issued but no
+   * confirmation arrived. Persisted, terminal-pending-resolution, never
+   * auto-retried. Writes the dedupe key immediately (the click may have
+   * created a real application — a duplicate must be blocked either way).
+   */
+  markUnknownSubmit(jobId: string, detail: string): ApplicationRow {
+    const row = this.setState(jobId, 'unknown-submit', detail);
+    this.markApplied(jobId);
+    return row;
+  }
+
+  /**
+   * PR-C §Dedupe: write the (user, ats, canonical_req_id) key for this row.
+   * Called when a row reaches SUBMITTED, UNKNOWN_SUBMIT, or a user-verified
+   * outcome.
+   */
+  markApplied(jobId: string): void {
+    const row = this.getByJobId(jobId);
+    if (!row) return;
+    this.db.run(
+      `INSERT OR IGNORE INTO applied_keys (user, ats, canonical_req_id, job_id)
+       VALUES ('default', ?, ?, ?)`,
+      [fingerprintAts(row.url), canonicalReqId(row.url), jobId]
+    );
+    this.flush();
+  }
+
+  /**
+   * PR-C §3 resolution: an explicit verification outcome (never a guess).
+   * 'submitted' → terminal success; 'not-applied' → terminal cancelled.
+   * Either way the dedupe key stays written (markUnknownSubmit wrote it).
+   */
+  verifyUnknownSubmit(jobId: string, outcome: 'submitted' | 'not-applied'): ApplicationRow {
+    return this.setState(jobId, outcome === 'submitted' ? 'submitted' : 'cancelled');
+  }
+
+  /**
    * Issue #295: a transient, non-terminal note on a queued row ("another
    * application is being processed…"). Writes the `error` column WITHOUT a
    * state transition — the row stays queued and the UI shows why it isn't
@@ -600,8 +723,20 @@ export class ApplyStore {
     const stuck = this.all<ApplicationRow>(
       "SELECT * FROM applications WHERE state IN ('filling','awaiting-review')"
     );
+    // PR-C: a row with submitting=1 that died before confirmation — the click
+    // may have gone through. UNKNOWN_SUBMIT, never requeued.
+    const midSubmit = this.all<RawRow>(
+      'SELECT * FROM applications WHERE submitting = 1 AND state = \'awaiting-review\''
+    );
+    for (const r of midSubmit) {
+      this.markUnknownSubmit(r.job_id, 'process died after submit click — outcome unknown');
+    }
     const swept: ApplicationRow[] = [];
     for (const row of stuck) {
+      // PR-C: already swept to unknown-submit above — skip.
+      if (row.state === 'unknown-submit') continue;
+      const fresh = this.getByJobId(row.job_id);
+      if (!fresh || fresh.state !== row.state) continue;
       // v12 D1 idempotency guard: only sweep rows still in a transient state.
       // A row already 'failed' (e.g. by a navigation timeout) or 'cancelled'
       // must never be re-flipped back to 'filling' by a later sweep.
