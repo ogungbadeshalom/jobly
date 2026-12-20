@@ -89,6 +89,16 @@
 [data-theme='dark'] {
   --interview: #818cf8;
 }
+/* Issue #280 S6: light theme's 1px component borders (#e0e0de on white,
+   1.6:1) sat below the 3:1 UI-component minimum. Border-strong re-tiers
+   the interactive outlines (chips, pagination, pill states); --border
+   stays as the hairline divider color. */
+[data-theme='light'] {
+  --border-strong: #c9c9c6;
+}
+[data-theme='dark'] {
+  --border-strong: #2e3236;
+}
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 /* One consistent keyboard-focus treatment for every interactive control
@@ -404,9 +414,12 @@ body {
   font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.015em; line-height: 1.3;
   color: var(--text); margin-top: 0; min-height: 1.3em;
 }
-/* Typewriter caret â€” subtle editorial blink, disabled under reduced motion. */
+/* Typewriter caret — subtle editorial blink, disabled under reduced motion.
+   Issue #280 S5: absolute positioning inside the (relative) headline so the
+   caret never adds inline advance width — no per-frame reflow while typing. */
+.empty-headline { position: relative; padding-right: 8px; }
 .typing-caret {
-  display: inline-block; width: 2px; height: 1em;
+  position: absolute; display: inline-block; width: 2px; height: 1em;
   margin-left: 3px; vertical-align: -0.12em;
   background: var(--accent); animation: caret-blink 1.1s steps(2, start) infinite;
 }
@@ -800,7 +813,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .apply-pagination button {
-  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  background: transparent; border: 1px solid var(--border-strong); color: var(--muted);
   border-radius: var(--radius-sm); padding: 3px 9px; font-size: var(--fs-2xs); font-weight: 600;
   cursor: pointer; font-family: inherit; min-width: 26px; line-height: 16px;
 }
@@ -845,10 +858,11 @@ body {
 .apply-row.compact .apply-row-actions .apply-cancel-row {
   margin-top: 0; align-self: center;
 }
-/* Status chip: pill treatment so the state reads at a glance in one line. */
+/* Status chip: pill treatment so the state reads at a glance in one line.
+   Issue #280 S6: border-strong so the neutral pill clears 3:1 in light. */
 .apply-row.compact .apply-state {
   margin-top: 0; margin-left: auto; font-size: var(--fs-2xs); font-weight: 600;
-  border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px;
+  border: 1px solid var(--border-strong); border-radius: 999px; padding: 1px 8px;
   background: var(--surface); flex-shrink: 0; font-variant-numeric: tabular-nums;
 }
 .apply-row.compact .apply-state.state-awaiting-review { border-color: var(--accent); }
@@ -975,6 +989,7 @@ body {
   font-family: inherit; font-size: var(--fs-xs); background: var(--bg); color: var(--text);
 }
 .apply-question input:focus { outline: none; border-color: var(--accent); }
+.apply-question input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .apply-learn {
   align-self: flex-start; background: transparent; border: 1px solid var(--accent);
   color: var(--accent); border-radius: var(--radius-sm); padding: 3px 10px;
@@ -1080,12 +1095,15 @@ body {
 .icon-btn:active { transform: scale(0.94); }
 .settings-body { display: flex; min-height: 0; flex: 1; }
 .tab-list {
-  display: flex; flex-direction: column; gap: 2px; padding: 14px 0;
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 8px;
   width: 170px; border-right: 1px solid var(--border);
 }
+/* Issue #280 S1: tabs get a stable min-height so wrapped two-line labels
+   ("Remembered answers") don't make rows jump between sizes when selected. */
 .tab-btn {
   background: none; border: none; color: var(--muted); text-align: left; padding: 8px 16px;
   font-size: var(--fs-sm); cursor: pointer; font-family: inherit;
+  min-height: 36px; width: 100%; border-radius: var(--radius-sm);
 }
 .tab-btn:hover { background: var(--surface2); color: var(--text); }
 .tab-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -1096,7 +1114,17 @@ body {
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;
   background: var(--surface2); color: var(--text); font-family: inherit; font-size: var(--fs-sm);
 }
-.form-col input:focus { outline: none; border-color: var(--accent); }
+/* Issue #280 S4: inputs keep the token focus ring (outline-only border-color
+   swaps were invisible on these surfaces — same fix as the global rule, but
+   inputs need inset offset so the ring hugs the field). */
+.form-col input:focus-visible,
+.apply-question input:focus-visible,
+.cq-preset-row input:focus-visible,
+.job-log-filter:focus-visible,
+.rename-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
 .primary-btn {
   margin-top: 6px; background: var(--accent); color: #fff; border: none;
   border-radius: var(--radius-sm); padding: 9px 16px; font-weight: 600; font-size: var(--fs-sm);
@@ -1128,8 +1156,12 @@ body {
 }
 .answer-row {
   background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px;
 }
+/* Issue #280 S2: the destructive Delete sits apart from the answer it
+   deletes (gap 2 -> 4 + explicit top margin) so a fast click can't hit it
+   while scanning the answer text. */
+.answer-row .danger-btn.small { margin-top: 4px; }
 .answer-q { font-size: var(--fs-sm); font-weight: 600; color: var(--text); word-break: break-word; }
 .answer-a { font-size: var(--fs-xs); color: var(--muted); word-break: break-word; }
 .provider-guides h3, .form-col h3 { font-size: var(--fs-base); margin-top: 10px; }
@@ -1232,7 +1264,7 @@ body {
 .analytics-session-company { font-size: var(--fs-xs); color: var(--muted); }
 .analytics-session-state {
   font-size: var(--fs-2xs); font-family: var(--font-mono); padding: 2px 8px; border-radius: 999px;
-  background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+  background: var(--surface); border: 1px solid var(--border-strong); color: var(--muted);
 }
 .analytics-session-state.state-submitted { color: var(--success); border-color: var(--success); }
 .analytics-session-state.state-interview { color: var(--interview); border-color: var(--interview); }
@@ -1274,6 +1306,7 @@ body {
   background: var(--bg); color: var(--text); font-family: inherit; font-size: var(--fs-xs);
 }
 .cq-preset-row input:focus { outline: none; border-color: var(--accent); }
+.cq-preset-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .cq-preset-row .secondary-btn { align-self: flex-start; }
 
 /* â”€â”€ Round 3: Agent Activity block â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
@@ -1608,7 +1641,7 @@ body {
 .run-item-current { border-color: var(--accent); }
 .run-item-company { font-weight: 600; color: var(--text); }
 .run-item-title { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-item-state { font-size: var(--fs-2xs); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--muted); }
+.run-item-state { font-size: var(--fs-2xs); border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 8px; color: var(--muted); }
 .run-state-submitted { color: var(--success); border-color: var(--success-line); }
 .run-state-failed { color: var(--danger); border-color: var(--danger-line); }
 .run-state-filling { color: var(--accent); border-color: var(--accent); }
@@ -1680,7 +1713,7 @@ body {
 .inbox-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .inbox-row-subject { font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inbox-row-meta { font-size: var(--fs-2xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.inbox-tag { flex: 0 0 auto; font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.4px; border-radius: 4px; padding: 2px 6px; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }
+.inbox-tag { flex: 0 0 auto; font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.4px; border-radius: 4px; padding: 2px 6px; background: var(--surface2); border: 1px solid var(--border-strong); color: var(--muted); }
 .inbox-tag-interview { background: var(--accent-soft); color: var(--success); border-color: var(--success-line); }
 .inbox-tag-recruiter { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
 .inbox-tag-confirmation { background: var(--surface2); border-color: var(--border); }
