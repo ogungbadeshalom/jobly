@@ -92,9 +92,11 @@ export async function waitForFormReady(
     /** Test seam / alternate probe. Receives the readiness selector list. */
     probe?: (selectors: string[]) => Promise<FormProbe | null>;
     /**
-     * Issue #248: hard outer deadline (epoch ms) the rechecks must fit inside —
-     * the apply agent passes its OPENING deadline so the wait can never push
-     * the verdict past it. Absent → no outer cap.
+     * Issue #248: hard outer deadline (epoch ms) the wait AND its rechecks
+     * must fit inside — the apply agent passes its OPENING deadline so the
+     * verdict can never land past it. Absent → the #104 fast poll runs
+     * unchanged and there is NO recheck pass (existing callers keep the old
+     * fast-fail behavior).
      */
     deadlineAtMs?: number;
     /** Issue #248: progress signal while waiting for a slow (Workday) form. */
@@ -105,8 +107,11 @@ export async function waitForFormReady(
   const selectors = opts.url ? readinessSelectorsFor(opts.url) : GENERIC_SELECTORS;
   const runProbe =
     opts.probe ?? ((sel: string[]) => page.evaluate(inPageProbe, sel) as Promise<FormProbe | null>);
-  const outer = opts.deadlineAtMs ?? 0;
-  const deadline = Math.min(Date.now() + timeoutMs, outer);
+  const outer = opts.deadlineAtMs;
+  // The #104 fast poll's own deadline — only clamped by the outer OPENING
+  // deadline when one was actually passed (never by a sentinel 0).
+  const deadline =
+    outer !== undefined ? Math.min(Date.now() + timeoutMs, outer) : Date.now() + timeoutMs;
   let interval = BASE_POLL_INTERVAL_MS;
 
   const probeOnce = async (): Promise<number> => {
@@ -136,11 +141,11 @@ export async function waitForFormReady(
     return { ok: false, error: 'no form found on page' };
   }
   for (const delay of RECHECK_DELAYS_MS) {
-    const remaining = outer - Date.now();
-    if (remaining <= 0) break;
+    if (Date.now() >= outer!) break;
+    const remaining = outer! - Date.now();
     opts.onWaiting?.();
     await new Promise((r) => setTimeout(r, Math.min(delay, remaining)));
-    if (Date.now() >= outer) break;
+    if (Date.now() >= outer!) break;
     fields = await probeOnce();
     if (fields > 0) return { ok: true, fields };
   }
