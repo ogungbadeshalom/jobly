@@ -44,7 +44,7 @@ Defects cataloged per surface; each fix batch (PR A–D) references these IDs.
 | P5 | `.job-card` (Jobs modal) 96px tall for a title + meta + link — the "View application page" link (12px) is the only interactive element and its hit target is 16px tall. | 22 |
 | P6 | Analytics tiles: `.analytics-num` 22px mono but success-rate "—" tile has no `analytics-tile-accent` differentiation when empty; section titles 12px uppercase muted vs panel labels 11px/700 uppercase — two uppercase systems again. 14-day chart bars 3px min-height with 9px labels. | 06 |
 | P7 | Inbox watch: rows use literal grays (`--text-muted, #888` fallback), tag chips use Material-palette colors (G4); `.inbox-row` padding 8/10 vs apply-row 8/12 vs remembered 8/10 — same tier, inconsistent. | 10 |
-| P8 | Analytics modal opens as Radix dialog; Applications FAILS & SKIPPED "View log" opens a second overlay (.jobs-overlay) — two different modal systems stack, and Esc handling differs (Radix closes; jobs-overlay needs click on ✕ or backdrop). Confirmed in audit: Esc did not close the job log. | 07 |
+| P8 | ~~Analytics modal opens as Radix dialog; Applications FAILS & SKIPPED "View log" opens a second overlay (.jobs-overlay) — Esc handling differs~~ **Correction (PR C re-test):** the job log uses `useDialogA11y(!!logJobId)`, which moves focus into the dialog on open and closes on Escape — the audit probe had fired Escape on `document` (outside the dialog), which correctly does nothing. No code change needed; both modal systems handle Esc when focus is inside. | 07 |
 
 ## Settings + modals + empty/error (PR D)
 
