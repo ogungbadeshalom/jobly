@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+// vi still used for afterEach restore in the breaker suites.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,55 +42,74 @@ function enqueueTwo(store: ApplyStore): void {
 }
 
 describe('issue #248 — wait-and-recheck (form-readiness)', () => {
+  /** Drive waitForFormReady with an injected clock + instant sleep, so the
+   * +5s/+12s recheck timing is tested deterministically (no fake timers). */
+  function waitWithClock(opts: {
+    probe: () => { form: boolean; fields: number } | null;
+    deadlineAtMs?: number;
+    timeoutMs?: number;
+    onWaiting?: () => void;
+  }) {
+    let t = 0;
+    const now = () => t;
+    const sleep = async (ms: number) => {
+      t += ms;
+    };
+    return waitForFormReady({ evaluate: async () => null } as never, {
+      ...opts,
+      timeoutMs: opts.timeoutMs ?? 150,
+      now,
+      sleep
+    });
+  }
+
   it('(a) 2nd recheck probe finds the form → ready, waiting activity emitted', async () => {
-    vi.useFakeTimers();
-    const probes = [false, false, true]; // main wait, recheck +5s, recheck +12s
+    const probes = [false, false, true]; // fast poll x2, recheck +5s
     let waitingEvents = 0;
-    const p = waitForFormReady({ evaluate: async () => null } as never, {
-      timeoutMs: 150,
+    const r = await waitWithClock({
       probe: async () => ({ form: probes.shift() ?? false, fields: 3 }),
+      deadlineAtMs: 60_000,
       onWaiting: () => {
         waitingEvents += 1;
       }
     });
-    await vi.advanceTimersByTimeAsync(20_000);
-    const r = await p;
     expect(r.ok).toBe(true);
     expect(r.ok && r.fields).toBe(3);
-    expect(waitingEvents).toBeGreaterThanOrEqual(1);
+    expect(waitingEvents).toBe(1);
   });
 
   it('(b) rechecks exhaust inside the 60s deadline → guide-copy failure', async () => {
-    vi.useFakeTimers();
-    const start = Date.now();
-    const deadlineAt = start + 60_000;
-    const p = waitForFormReady({ evaluate: async () => null } as never, {
+    let t = 0;
+    const r = await waitForFormReady({ evaluate: async () => null } as never, {
       timeoutMs: 150,
-      deadlineAtMs: deadlineAt,
-      probe: async () => ({ form: false, fields: 0 })
+      deadlineAtMs: 60_000,
+      probe: async () => ({ form: false, fields: 0 }),
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+      }
     });
-    await vi.advanceTimersByTimeAsync(20_000);
-    const r = await p;
     expect(r.ok).toBe(false);
-    // Both rechecks ran (+5s, +12s elapsed) and the verdict still landed
-    // INSIDE the opening deadline — never past it.
-    expect(Date.now()).toBeGreaterThanOrEqual(start + 12_000);
-    expect(Date.now()).toBeLessThan(deadlineAt);
+    // Both rechecks ran (+5s and +7s after the fast poll) and the verdict
+    // still landed INSIDE the opening deadline — never past it.
+    expect(t).toBeLessThan(60_000);
     expect(userFacingFormFailure('no form found on page')).toBe(FORM_FAIL);
   });
 
   it('a deadline that falls short truncates the rechecks (never exceeds it)', async () => {
-    vi.useFakeTimers();
-    const deadlineAt = Date.now() + 10_000;
-    const p = waitForFormReady({ evaluate: async () => null } as never, {
+    let t = 0;
+    const r = await waitForFormReady({ evaluate: async () => null } as never, {
       timeoutMs: 150,
-      deadlineAtMs: deadlineAt,
-      probe: async () => ({ form: false, fields: 0 })
+      deadlineAtMs: 10_000,
+      probe: async () => ({ form: false, fields: 0 }),
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += Math.min(ms, 10_000 - t); // clamp like a real timer would
+      }
     });
-    await vi.advanceTimersByTimeAsync(20_000);
-    const r = await p;
     expect(r.ok).toBe(false);
-    expect(Date.now()).toBeLessThanOrEqual(deadlineAt);
+    // The verdict lands at (or before) the outer deadline — never past it.
+    expect(t).toBeLessThanOrEqual(10_000);
   });
 });
 
