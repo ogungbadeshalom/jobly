@@ -105,7 +105,7 @@ export async function waitForFormReady(
   const selectors = opts.url ? readinessSelectorsFor(opts.url) : GENERIC_SELECTORS;
   const runProbe =
     opts.probe ?? ((sel: string[]) => page.evaluate(inPageProbe, sel) as Promise<FormProbe | null>);
-  const outer = opts.deadlineAtMs ?? Number.POSITIVE_INFINITY;
+  const outer = opts.deadlineAtMs ?? 0;
   const deadline = Math.min(Date.now() + timeoutMs, outer);
   let interval = BASE_POLL_INTERVAL_MS;
 
@@ -128,12 +128,19 @@ export async function waitForFormReady(
   }
 
   // Issue #248: the fast poll found nothing — Workday SPAs can take much
-  // longer. Recheck at +5s and +12s (capped by the outer deadline) before
-  // declaring failure, emitting progress so the run modal shows waiting.
+  // longer. When an outer deadline was passed (production: the OPENING
+  // deadline), recheck at +5s and +12s INSIDE it before declaring failure,
+  // emitting progress so the run modal shows waiting. No explicit deadline
+  // (existing callers/tests) → the old fast-fail, unchanged.
+  if (opts.deadlineAtMs === undefined) {
+    return { ok: false, error: 'no form found on page' };
+  }
   for (const delay of RECHECK_DELAYS_MS) {
-    if (Date.now() + delay >= outer) break;
+    const remaining = outer - Date.now();
+    if (remaining <= 0) break;
     opts.onWaiting?.();
-    await new Promise((r) => setTimeout(r, delay));
+    await new Promise((r) => setTimeout(r, Math.min(delay, remaining)));
+    if (Date.now() >= outer) break;
     fields = await probeOnce();
     if (fields > 0) return { ok: true, fields };
   }

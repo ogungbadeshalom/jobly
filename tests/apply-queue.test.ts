@@ -37,7 +37,9 @@ describe('apply queue state machine', () => {
       'submitted',
       'interview',
       'failed',
-      'cancelled'
+      'cancelled',
+      // Issue #248 circuit breaker: paused rows wait for user Continue/Stop.
+      'paused'
     ]);
   });
 
