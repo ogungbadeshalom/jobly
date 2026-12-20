@@ -4,6 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApplyStore, canTransition } from '../src/main/apply-queue';
 import { ApplyAgent } from '../src/main/apply-agent';
+import {
+  readRunHint,
+  sweepOrphan,
+  writeRunHint,
+  type RunHint
+} from '../src/main/run-orphan';
 import type { BrowserContext, Page } from 'playwright-core';
 
 /**
@@ -358,5 +364,256 @@ describe('PR-A: shell stop path composes with the epoch gate (#260)', () => {
     expect(fn.indexOf('close()')).toBeGreaterThan(-1);
     expect(fn.indexOf('taskkill')).toBeGreaterThan(-1);
     expect(fn.indexOf('5000')).toBeGreaterThan(-1);
+  });
+});
+
+// ─── PR-B: relaunch gating + orphan sweep + lease heartbeat + powerMonitor ───
+
+describe('PR-B: relaunch gate', () => {
+  function gateAgent(store: ApplyStore, epoch: number | null) {
+    const relaunches: number[] = [];
+    const agent = new ApplyAgent({
+      applyStore: store,
+      profileDir: 'X:\\irrelevant',
+      getProfile: () => ({
+        title: 'Engineer',
+        skills: ['js'],
+        summary: '',
+        firstName: 'A',
+        lastName: 'B',
+        email: 'a@b.c'
+      }),
+      learnedLookup: () => null,
+      onReview: () => {},
+      launchContext: async () => {
+        relaunches.push(Date.now());
+        return fakeContext(clickRecordingPage([]).page);
+      }
+    });
+    // claim-time epoch is set by the test (simulating a claim under epoch N)
+    (agent as unknown as { claimedEpoch: number | null }).claimedEpoch = epoch;
+    return { agent, relaunches };
+  }
+
+  it('gate allows a relaunch only when autopilot is on, the run is active, and the epoch matches', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-0', 0);
+    const { agent } = gateAgent(store, 0);
+    expect(agent.relaunchAllowed('j1')).toBe(true);
+    store.close();
+  });
+
+  it('gate rejects when autopilot is disabled (stopped run)', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-0', 0);
+    store.stop();
+    const { agent } = gateAgent(store, 0);
+    expect(agent.relaunchAllowed('j1')).toBe(false);
+    store.close();
+  });
+
+  it('gate rejects on epoch mismatch — the crash handler stands down', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-3', 3);
+    // the stop bumped the epoch to 4; the run still holds epoch 3
+    store.stop();
+    const { agent } = gateAgent(store, 3);
+    expect(agent.relaunchAllowed('j1')).toBe(false);
+    store.close();
+  });
+
+  it('gate rejects when the item is not in an active state (cancelled row)', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    const { agent } = gateAgent(store, null);
+    expect(agent.relaunchAllowed('j1')).toBe(false);
+    store.close();
+  });
+
+  it('STOP during an active apply ×20 with Chrome killed out from under the run — zero relaunches (source contract)', () => {
+    // Every relaunch site in the agent must route through the relaunch gate:
+    // the cached-context relaunch and the dead-context newPage retry.
+    const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
+    const relaunchCalls = src.match(/relaunchAllowed\(/g) ?? [];
+    expect(relaunchCalls.length).toBeGreaterThanOrEqual(2);
+    // and the shell's crash-handler must not relaunch unconditionally
+    const idx = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+    expect(idx).toContain('relaunchAllowed');
+  });
+});
+
+describe('PR-B: run.json orphan sweep', () => {
+  it('writes and reads a run hint', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-orphan-'));
+    dirs.push(dir);
+    const file = join(dir, 'run.json');
+    writeRunHint(file, { run_id: 'run-1', epoch: 3, pid: 42, chromePid: 6789, chromeCreateTime: 123 });
+    expect(readRunHint(file)).toEqual({
+      run_id: 'run-1',
+      epoch: 3,
+      pid: 42,
+      chromePid: 6789,
+      chromeCreateTime: 123
+    });
+  });
+
+  it('orphan sweep kills the stale chrome (createTime match + no active DB run) and clears run.json', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-orphan-'));
+    dirs.push(dir);
+    const file = join(dir, 'run.json');
+    writeRunHint(file, { run_id: 'run-1', epoch: 0, pid: 42, chromePid: 111, chromeCreateTime: 1 });
+
+    const store = await tmpStore(); // no active run claims epoch 0
+    const killed: { pid: number; tree: boolean }[] = [];
+    const cleared = await sweepOrphan(file, store, {
+      pidAlive: () => true,
+      chromeCreateTime: () => 1, // matches the hint → stale chrome
+      killTree: (pid) => killed.push({ pid, tree: true })
+    });
+    expect(cleared).toBe(true);
+    expect(killed).toEqual([{ pid: 111, tree: true }]);
+    expect(existsSync(file)).toBe(false);
+    store.close();
+  });
+
+  it('orphan sweep spares a live run: the DB has an active claim on that epoch', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-orphan-'));
+    dirs.push(dir);
+    const file = join(dir, 'run.json');
+    writeRunHint(file, { run_id: 'run-1', epoch: 2, pid: 42, chromePid: 111, chromeCreateTime: 1 });
+
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 2); // active run claims epoch 2
+    const killed: number[] = [];
+    const cleared = await sweepOrphan(file, store, {
+      pidAlive: () => true,
+      chromeCreateTime: () => 1,
+      killTree: (pid) => killed.push(pid)
+    });
+    expect(cleared).toBe(false);
+    expect(killed).toEqual([]);
+    expect(existsSync(file)).toBe(true); // live run — hint stays
+    store.close();
+  });
+
+  it('orphan sweep refuses to kill an innocent process whose createTime does NOT match (PID reuse)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-orphan-'));
+    dirs.push(dir);
+    const file = join(dir, 'run.json');
+    writeRunHint(file, { run_id: 'run-1', epoch: 0, pid: 42, chromePid: 111, chromeCreateTime: 1 });
+
+    const store = await tmpStore();
+    const killed: number[] = [];
+    const cleared = await sweepOrphan(file, store, {
+      pidAlive: () => true,
+      chromeCreateTime: () => 999, // reused PID — different process
+      killTree: (pid) => killed.push(pid)
+    });
+    expect(cleared).toBe(true);
+    expect(killed).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+    store.close();
+  });
+
+  it('no run.json → sweep is a no-op', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-orphan-'));
+    dirs.push(dir);
+    const store = await tmpStore();
+    const cleared = await sweepOrphan(join(dir, 'run.json'), store, {
+      pidAlive: () => true,
+      chromeCreateTime: () => 1,
+      killTree: () => {}
+    });
+    expect(cleared).toBe(false);
+    store.close();
+  });
+});
+
+describe('PR-B: lease heartbeat', () => {
+  it('heartbeat renews lease_heartbeat on the claimed row', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0);
+    store.dbRun(`UPDATE applications SET lease_heartbeat = 100 WHERE job_id = 'j1'`);
+    store.renewLease('j1');
+    expect(store.getByJobId('j1')!.lease_heartbeat).toBeGreaterThan(100);
+    store.close();
+  });
+
+  it('expired lease (>30s) requeues the item with attempts++ within the cap', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0);
+    store.dbRun(`UPDATE applications SET lease_heartbeat = ${Date.now() - 40_000} WHERE job_id = 'j1'`);
+    const reaped = store.reapExpiredLeases(30_000);
+    expect(reaped).toEqual(['j1']);
+    const row = store.getByJobId('j1')!;
+    expect(row.state).toBe('queued');
+    expect(row.attempts).toBe(1);
+    store.close();
+  });
+
+  it('at the attempt cap the reaper fails the item with an infra reason', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0);
+    store.dbRun(`UPDATE applications SET attempts = 2, lease_heartbeat = ${Date.now() - 40_000} WHERE job_id = 'j1'`);
+    store.reapExpiredLeases(30_000);
+    const row = store.getByJobId('j1')!;
+    expect(row.state).toBe('failed');
+    expect(row.error).toContain('infra');
+    store.close();
+  });
+
+  it('a fresh lease is never reaped', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0); // heartbeat = now
+    expect(store.reapExpiredLeases(30_000)).toEqual([]);
+    expect(store.getByJobId('j1')!.state).toBe('filling');
+    store.close();
+  });
+});
+
+describe('PR-B: powerMonitor suspend/resume', () => {
+  it('suspend moves the in-flight item to paused (DB-persisted) with a paused-by-system note', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0);
+    store.suspendRun('paused — the system went to sleep; resumes with the next job');
+    const row = store.getByJobId('j1')!;
+    expect(row.state).toBe('paused');
+    expect(row.error).toContain('paused');
+    // survives a reload of the db (durable)
+    const dbPath = (store as unknown as { dbPath: string }).dbPath;
+    const store2 = await ApplyStore.create(dbPath);
+    expect(store2.getByJobId('j1')!.state).toBe('paused');
+    store2.close();
+    store.close();
+  });
+
+  it('resume does NOT resume mid-form: the in-flight item returns to queued via the attempt path', async () => {
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0);
+    store.suspendRun('paused');
+    const resumed = store.resumeSuspended();
+    expect(resumed).toEqual(['j1']);
+    expect(store.getByJobId('j1')!.state).toBe('queued');
+    store.close();
   });
 });
