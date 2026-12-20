@@ -18,6 +18,8 @@ import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
 import { EmailCredentialStore } from './email-credentials';
+import { CaptchaCredentialStore } from './captcha-credentials';
+import { resolveCaptchaApiKey } from './config';
 import { EmailStore } from './email-store';
 import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
@@ -100,6 +102,8 @@ let emailWatcher: EmailWatcher | null = null;
 /** Issue #264: kept at module scope so the complete-reset wipe can reach them. */
 let emailStore: EmailStore | null = null;
 let emailCreds: EmailCredentialStore | null = null;
+/** Issue #297: encrypted 2Captcha key store (same treatment as email creds). */
+let captchaCreds: CaptchaCredentialStore | null = null;
 /** Issue #153: named Chrome profile registry + the profile the last apply
  * run used (session.json readout for Settings). */
 let profileRegistry: ProfileRegistry | null = null;
@@ -386,6 +390,18 @@ async function initStore(): Promise<void> {
   // third-party API.
   emailStore = await EmailStore.create(path.join(userData, 'email.db'));
   emailCreds = new EmailCredentialStore(userData, (await import('electron')).safeStorage);
+  // Issue #297: 2Captcha key — safeStorage-encrypted at rest, same sidecar
+  // pattern as email accounts. Env var (dev) is the weaker, non-persistent path.
+  captchaCreds = new CaptchaCredentialStore(userData, (await import('electron')).safeStorage);
+  // Redaction hard rule: register the dev/env key (if any) so it is scrubbed
+  // from every activity/log surface. The stored key registers on decrypt.
+  {
+    const envKey = resolveCaptchaApiKey();
+    if (envKey) {
+      const { registerCaptchaSecret } = await import('./captcha-secrets');
+      registerCaptchaSecret(envKey);
+    }
+  }
   emailWatcher = new EmailWatcher({
     store: emailStore,
     creds: emailCreds,
@@ -560,6 +576,13 @@ async function initStore(): Promise<void> {
         if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
       }
     },
+    // Issue #297: auto-solve CAPTCHAs via the user's own 2Captcha account.
+    // Precedence: the encrypted credential store (Settings entry) over the
+    // dev env var / jobly.env. Null → human-in-the-loop pause (unchanged).
+    captchaApiKey: () =>
+      captchaCreds?.hasKey()
+        ? captchaCreds.getKey()
+        : (resolveCaptchaApiKey() ?? null),
     // Explicit-count plans scope the run to the planned rows (auto-advance
     // included); null = whole queue. Issue #239: the scope is released by the
     // agent's onScopeDrained (plan drained), NOT mid-guard in onStateChange —
@@ -1442,6 +1465,8 @@ function registerIpc(): void {
       ? { host: settings!.getEmailConfig()!.host, port: settings!.getEmailConfig()!.port, user: settings!.getEmailConfig()!.user, hasPassword: true }
       : null,
     onboardingStatus: settings!.getOnboardingStatus(),
+    // Issue #297: write-only field — never send the key itself to the UI.
+    captchaKeyConfigured: !!captchaCreds?.hasKey() || !!resolveCaptchaApiKey(),
     prefs: {
       showApplyBrowser: settings!.getPreference('showApplyBrowser'),
       chromeProfile: settings!.getPreference('chromeProfile'),
@@ -1522,6 +1547,20 @@ function registerIpc(): void {
     settings!.clearEmailConfig();
     // Remove it from inbox watching too.
     if (existing) void emailWatcher!.removeAccount(existing.user);
+    return { ok: true };
+  });
+
+  // Issue #297: 2Captcha key — write-only. Setting it replaces the stored
+  // key; the UI never receives the value back (only captchaKeyConfigured).
+  ipcMain.handle('settings:setCaptchaKey', (_e, key: unknown) => {
+    const k = String(key ?? '').trim();
+    if (!k) return { ok: false, error: 'API key is required' };
+    captchaCreds!.saveKey(k);
+    return { ok: true };
+  });
+
+  ipcMain.handle('settings:clearCaptchaKey', () => {
+    captchaCreds!.clearKey();
     return { ok: true };
   });
 
@@ -1662,6 +1701,8 @@ function registerIpc(): void {
       plans.clear();
       memoryCompanyCache.clear();
       memoryClient?.resetLocal();
+      // Issue #297: the encrypted 2Captcha key is user data — wipe it too.
+      captchaCreds!.clearKey();
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
       }

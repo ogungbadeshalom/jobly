@@ -11,6 +11,8 @@
  * pipeline, resume parsing) — never fabricated.
  */
 
+import { redactCaptchaSecrets } from './captcha-secrets';
+
 export type ActivityType =
   | 'started'
   | 'analyzing'
@@ -86,6 +88,8 @@ export function humanizeOperation(operation: string): string {
  */
 export function sanitizeDetail(input: string): string {
   let s = String(input ?? '');
+  // Issue #297: scrub registered 2Captcha keys before anything else.
+  s = redactCaptchaSecrets(s);
   s = s.replace(/[A-Za-z]:\\[^\s"'`]+/g, '[file]');
   s = s.replace(/(?:\/(?:home|Users|tmp|var|etc)\/[^\s"'`]+)/g, '[file]');
   s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]');

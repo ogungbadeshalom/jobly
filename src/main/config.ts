@@ -96,6 +96,43 @@ export function getApiKey(
 }
 
 /**
+ * Issue #297: 2Captcha API key from the dev env var / local jobly.env.
+ * Returns undefined when unset — the human-in-the-loop pause is the fallback.
+ * Dev/test ONLY path for the value: production persists it in the encrypted
+ * credential store (see captcha-credentials.ts), which takes precedence.
+ */
+export function resolveCaptchaApiKey(
+  env: NodeJS.ProcessEnv = process.env,
+  resourcesDir?: string,
+): string | undefined {
+  if (env.JOBLY_CAPTCHA_API_KEY) return env.JOBLY_CAPTCHA_API_KEY;
+  const candidates = resourcesDir
+    ? [path.join(resourcesDir, 'jobly.env')]
+    : [
+        (process as unknown as { resourcesPath?: string }).resourcesPath
+          ? path.join((process as unknown as { resourcesPath: string }).resourcesPath, 'jobly.env')
+          : undefined,
+        path.join(__dirname, '..', '..', 'resources', 'jobly.env')
+      ];
+  for (const file of candidates) {
+    if (!file || !fs.existsSync(file)) continue;
+    try {
+      const line = fs
+        .readFileSync(file, 'utf8')
+        .split(/\r?\n/)
+        .find((l) => l.startsWith('JOBLY_CAPTCHA_API_KEY='));
+      if (line) {
+        const value = line.slice('JOBLY_CAPTCHA_API_KEY='.length).trim();
+        if (value) return value;
+      }
+    } catch {
+      // unreadable file — try the next candidate
+    }
+  }
+  return undefined;
+}
+
+/**
  * Whether the apply agent's BrowserWindow is shown while it fills an
  * application. Visible by default so the user can watch (and intervene via
  * the site's own CAPTCHAs/logins); set JOBLY_VISIBLE_APPLY_BROWSER=0 to hide.

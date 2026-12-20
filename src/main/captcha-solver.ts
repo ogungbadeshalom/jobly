@@ -1,0 +1,162 @@
+/**
+ * Issue #297 — automated CAPTCHA solving via the user's own 2Captcha account.
+ *
+ * Compliance note: 2Captcha is a legitimate commercial solving service used
+ * with the user's own paid API key. This is NOT stealth evasion — Jobly still
+ * makes no attempt to disguise automation (guide §9 rule 4); when no key is
+ * configured or a solve fails, the run falls back to the human-in-the-loop
+ * pause (issue #123) unchanged.
+ *
+ * Key hygiene (hard rule): the API key lives only here (outgoing requests) and
+ * in the encrypted credential store. Every redaction surface registers the key
+ * via registerCaptchaSecret() so error strings can be scrubbed with
+ * redactCaptchaSecrets() before they reach logs/activity/UI.
+ *
+ * Pure-ish and testable: HTTP goes through global fetch (mocked in tests), page
+ * access through a minimal PageLike seam. No live 2Captcha calls in tests.
+ */
+
+/** Minimal page seam (playwright Page in production). */
+export interface PageLike {
+  evaluate: (fn: (arg: never) => unknown, arg?: unknown) => Promise<unknown>;
+}
+
+export type CaptchaKind = 'recaptcha' | 'hcaptcha' | 'turnstile';
+
+export interface CaptchaWidget {
+  kind: CaptchaKind;
+  sitekey: string;
+}
+
+/** ── Sitekey extraction (from page HTML) ──────────────────────────────── */
+
+const DATA_SITEKEY_RE =
+  /class="[^"]*(?:g-recaptcha|h-captcha|cf-turnstile)[^"]*"[^>]*data-sitekey="([^"]+)"/i;
+const RENDER_SITEKEY_RE = /(?:grecaptcha|hcaptcha|turnstile)\.render\([\s\S]{0,300}?sitekey['"]?\s*[:=]\s*['"]([^'"]+)['"]/i;
+
+/** Extract the widget kind + sitekey from widget markup. Null when absent. */
+export function extractCaptchaWidget(html: string): CaptchaWidget | null {
+  const m = DATA_SITEKEY_RE.exec(html) ?? RENDER_SITEKEY_RE.exec(html);
+  if (!m) return null;
+  const marker = html.slice(0, m.index);
+  if (/cf-turnstile/i.test(m[0]) || /cf-turnstile/i.test(marker.slice(-200))) {
+    return { kind: 'turnstile', sitekey: m[1] };
+  }
+  if (/h-captcha/i.test(m[0]) || /h-captcha/i.test(marker.slice(-200))) {
+    return { kind: 'hcaptcha', sitekey: m[1] };
+  }
+  return { kind: 'recaptcha', sitekey: m[1] };
+}
+
+/** ── Key redaction (hard rule) — re-exported from the shared registry ─── */
+
+export { registerCaptchaSecret, redactCaptchaSecrets } from './captcha-secrets';
+
+/** ── 2Captcha REST client (in.php/res.php JSON API) ───────────────────── */
+
+export interface SolveOptions {
+  apiKey: string;
+  kind: CaptchaKind;
+  sitekey: string;
+  pageUrl: string;
+  /** Bounded deadline (issue spec: 120s in production). */
+  deadlineMs?: number;
+  pollIntervalMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+const METHOD: Record<CaptchaKind, string> = {
+  recaptcha: 'userrecaptcha',
+  hcaptcha: 'hcaptcha',
+  turnstile: 'turnstile'
+};
+
+/** Response textarea id per widget (token injection target). */
+export function responseFieldId(kind: CaptchaKind): string {
+  return kind === 'recaptcha'
+    ? 'g-recaptcha-response'
+    : kind === 'hcaptcha'
+      ? 'h-captcha-response'
+      : 'cf-turnstile-response';
+}
+
+/**
+ * Submit the captcha to 2Captcha, poll until ready, resolve the token.
+ * Rejects on ERROR_* responses or when the deadline passes.
+ */
+export async function solveCaptcha(opts: SolveOptions): Promise<string> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const deadline = Date.now() + (opts.deadlineMs ?? 120_000);
+  const interval = opts.pollIntervalMs ?? 5_000;
+
+  const params = new URLSearchParams({
+    key: opts.apiKey,
+    method: METHOD[opts.kind],
+    [opts.kind === 'recaptcha' ? 'googlekey' : 'sitekey']: opts.sitekey,
+    pageurl: opts.pageUrl,
+    json: '1'
+  });
+  const submitRes = (await (await fetchImpl(`https://2captcha.com/in.php?${params.toString()}`)).json()) as {
+    status: number;
+    request: string;
+  };
+  if (submitRes.status !== 1) {
+    throw new Error(`2Captcha submit failed: ${submitRes.request}`);
+  }
+
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, interval));
+    const pollParams = new URLSearchParams({
+      key: opts.apiKey,
+      action: 'get',
+      id: submitRes.request,
+      json: '1'
+    });
+    const poll = (await (
+      await fetchImpl(`https://2captcha.com/res.php?${pollParams.toString()}`)
+    ).json()) as { status: number; request: string };
+    if (poll.status === 1) return poll.request;
+    if (poll.request !== 'CAPCHA_NOT_READY') {
+      throw new Error(`2Captcha poll failed: ${poll.request}`);
+    }
+  }
+  throw new Error('2Captcha solve timed out before the deadline');
+}
+
+/** ── Token injection (best-effort, in-page) ───────────────────────────── */
+
+/**
+ * Fill the widget's response textarea and fire the page's success callback.
+ * Best-effort: any page error resolves to false, never throws — the caller
+ * falls back to the human pause path.
+ */
+export async function injectCaptchaToken(
+  page: PageLike,
+  kind: CaptchaKind,
+  token: string
+): Promise<boolean> {
+  const fieldId = responseFieldId(kind);
+  try {
+    // Values passed as args — closures over outer scope don't serialize into
+    // the page context.
+    return (await page.evaluate(
+      ({ fieldId, token }) => {
+        const el = document.getElementById(fieldId) as HTMLTextAreaElement | null;
+        if (!el) return false;
+        el.value = token;
+        // Fire the widget callback when present. Best-effort by design.
+        const w = window as unknown as Record<string, unknown>;
+        const widget =
+          (w.___grecaptcha_cfg ?? w.hcaptcha ?? w.turnstile) as
+            | { onSuccess?: unknown }
+            | undefined;
+        const cb = widget && typeof widget === 'object' ? widget.onSuccess : null;
+        if (typeof cb === 'function') (cb as (t: string) => void)(token);
+        return true;
+      },
+      { fieldId, token }
+    )) as unknown as boolean;
+  } catch {
+    return false;
+  }
+}

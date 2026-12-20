@@ -27,6 +27,8 @@ export interface SettingsView {
   emailConfigured: boolean;
   email: { host: string; port: number; user: string; hasPassword: boolean } | null;
   onboardingStatus: string;
+  /** Issue #297: write-only — the key value itself never reaches the UI. */
+  captchaKeyConfigured?: boolean;
   prefs: {
     showApplyBrowser: unknown;
     chromeProfile: unknown;
@@ -97,6 +99,9 @@ export default function SettingsModal(props: {
   // Issue #157: memory gateway URL draft + last-sync status. Declared with
   // the other hooks — an early return below forbids later hook calls.
   const [memoryUrlDraft, setMemoryUrlDraft] = useState<string | null>(null);
+  // Issue #297: 2Captcha key draft (write-only) + saved-state message.
+  const [captchaKeyDraft, setCaptchaKeyDraft] = useState('');
+  const [captchaKeyMsg, setCaptchaKeyMsg] = useState<string | null>(null);
   const [memoryStatus, setMemoryStatus] = useState<{
     enabled: boolean;
     lastSyncOk: boolean | null;
@@ -267,6 +272,26 @@ export default function SettingsModal(props: {
     await window.jobly.setPreference('memoryEnabled', !memoryEnabled);
     await reload();
     refreshMemoryStatus();
+  };
+
+  // Issue #297: write-only save — the field clears after save, the stored
+  // value is never rendered back (masked placeholder shows state instead).
+  const saveCaptchaKey = async () => {
+    const k = captchaKeyDraft.trim();
+    if (!k) {
+      setCaptchaKeyMsg('Enter an API key first');
+      return;
+    }
+    const res = (await window.jobly.setCaptchaKey(k)) as { ok: boolean; error?: string };
+    setCaptchaKeyDraft('');
+    setCaptchaKeyMsg(res.ok ? '2Captcha key saved' : (res.error ?? 'Save failed'));
+    await reload();
+  };
+
+  const clearCaptchaKey = async () => {
+    await window.jobly.clearCaptchaKey();
+    setCaptchaKeyMsg('2Captcha key removed');
+    await reload();
   };
 
   return (
@@ -571,6 +596,42 @@ export default function SettingsModal(props: {
                     <p className="hint">{hint}</p>
                   </div>
                 ))}
+                <h3>CAPTCHA auto-solve</h3>
+                <p className="hint">
+                  Optional: a 2Captcha API key lets Jobly solve CAPTCHAs
+                  automatically during applications (your own 2Captcha account,
+                  standard solve fees apply). Without a key Jobly pauses and asks
+                  you to solve them manually.
+                </p>
+                <label htmlFor="captcha-key">2Captcha API key</label>
+                <input
+                  id="captcha-key"
+                  data-testid="captcha-key"
+                  type="password"
+                  autoComplete="off"
+                  value={captchaKeyDraft}
+                  placeholder={
+                    settings.prefs && (settings as SettingsView).captchaKeyConfigured
+                      ? '•••• saved'
+                      : 'Paste your 2Captcha API key'
+                  }
+                  onChange={(e) => setCaptchaKeyDraft(e.target.value)}
+                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="secondary-btn" onClick={() => void saveCaptchaKey()}>
+                    Save 2Captcha key
+                  </button>
+                  {settings.captchaKeyConfigured && (
+                    <button className="secondary-btn" onClick={() => void clearCaptchaKey()}>
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {captchaKeyMsg && (
+                  <p className="hint" data-testid="captcha-key-status" role="status">
+                    {captchaKeyMsg}
+                  </p>
+                )}
                 <h3>Memory</h3>
                 {/* Issue #157: persistent user understanding via the graphiti
                     gateway. Off until a URL is set; runs never fail on it. */}
