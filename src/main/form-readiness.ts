@@ -101,8 +101,14 @@ export async function waitForFormReady(
     deadlineAtMs?: number;
     /** Issue #248: progress signal while waiting for a slow (Workday) form. */
     onWaiting?: () => void;
+    /** Test seam: injectable clock (default Date.now). */
+    now?: () => number;
+    /** Test seam: injectable sleep (default setTimeout). */
+    sleep?: (ms: number) => Promise<void>;
   } = {}
 ): Promise<FormReadyResult> {
+  const clock = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FORM_WAIT_TIMEOUT_MS;
   const selectors = opts.url ? readinessSelectorsFor(opts.url) : GENERIC_SELECTORS;
   const runProbe =
@@ -111,7 +117,7 @@ export async function waitForFormReady(
   // The #104 fast poll's own deadline — only clamped by the outer OPENING
   // deadline when one was actually passed (never by a sentinel 0).
   const deadline =
-    outer !== undefined ? Math.min(Date.now() + timeoutMs, outer) : Date.now() + timeoutMs;
+    outer !== undefined ? Math.min(clock() + timeoutMs, outer) : clock() + timeoutMs;
   let interval = BASE_POLL_INTERVAL_MS;
 
   const probeOnce = async (): Promise<number> => {
@@ -127,8 +133,8 @@ export async function waitForFormReady(
   while (true) {
     fields = await probeOnce();
     if (fields > 0) return { ok: true, fields };
-    if (Date.now() >= deadline) break;
-    await new Promise((r) => setTimeout(r, interval));
+    if (clock() >= deadline) break;
+    await sleep(interval);
     interval = Math.min(interval * 2, MAX_POLL_INTERVAL_MS);
   }
 
@@ -141,11 +147,11 @@ export async function waitForFormReady(
     return { ok: false, error: 'no form found on page' };
   }
   for (const delay of RECHECK_DELAYS_MS) {
-    if (Date.now() >= outer!) break;
-    const remaining = outer! - Date.now();
+    if (clock() >= outer!) break;
+    const remaining = outer! - clock();
     opts.onWaiting?.();
-    await new Promise((r) => setTimeout(r, Math.min(delay, remaining)));
-    if (Date.now() >= outer!) break;
+    await sleep(Math.min(delay, remaining));
+    if (clock() >= outer!) break;
     fields = await probeOnce();
     if (fields > 0) return { ok: true, fields };
   }
