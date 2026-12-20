@@ -65,7 +65,9 @@ const INFRA_ATTEMPT_CAP = 3;
  * queued/filling rows) and `interview` is terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
-  queued: ['filling', 'failed', 'paused'],
+  // Design §3: stop() moves every non-terminal row to 'cancelled' from ANY
+  // state, so queued must be able to reach it too.
+  queued: ['filling', 'failed', 'paused', 'cancelled'],
   // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.
