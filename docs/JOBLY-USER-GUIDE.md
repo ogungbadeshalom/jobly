@@ -31,7 +31,7 @@ The first time Jobly opens, a **"Welcome to Jobly"** wizard walks you through th
 
 ### Step 1 — Your resume
 
-1. Click **Upload resume** and pick a PDF or DOCX.
+1. Click **Upload resume** and pick a PDF, DOCX or TXT.
 2. **What you'll see:** "Parsing…" briefly, then "Parsed: *your file name*" and a row of skill chips Jobly extracted (e.g. `TypeScript` `React` `SQL`).
 3. Click **Continue**.
 
@@ -39,7 +39,7 @@ Your resume is used for two things: matching jobs to you (a "fit score") and att
 
 ### Step 2 — Confirm your profile
 
-1. Check your **Full name**, **Email**, **Phone**, and **Location**. Jobly pre-fills what it could read from your resume; fix anything wrong.
+1. Check your **Full name**, **Email**, **Phone**, and **Location**. Jobly pre-fills your name and email from your resume; fix anything wrong.
 2. Click **Continue**.
 
 Name and email are required — applications are blocked without them. Phone and location help fill forms but aren't required.
@@ -90,7 +90,7 @@ Type what you're looking for in the chat, like a normal sentence:
 
 **What you'll see:** live progress lines ("Searching job feeds…") while it works, then a summary message with the number of roles found and the strongest match. Results open in the **"Jobs found for you"** panel.
 
-> **⚠ Known issue (v0.4.1):** search currently returns the same cached feed regardless of the words you use, and doesn't report "no jobs found" when nothing matches your query (ogungbadeshalom/jobly#243).
+> **⚠ Known issue (v0.4.1):** search doesn't report "no jobs found" when nothing matches your query (ogungbadeshalom/jobly#243).
 
 ### The "Jobs found for you" panel
 
@@ -228,9 +228,7 @@ At the top, the header shows the queue count and, after any run, a **"Last run:"
 
 ### The per-job log
 
-Click **View log** on any row to see exactly what the agent did on that application, entry by entry with timestamps.
-
-> **⚠ Known issue (v0.4.1):** the log dialog currently has **no filter box and no Export log button**, and logs are not persisted across a restart (they show "No activity recorded for this job yet." after relaunch) — ogungbadeshalom/jobly#241, #240.
+Click **View log** on any row to see exactly what the agent did on that application, entry by entry with timestamps. The dialog has a **Filter log…** box and an **Export log** button, and logs persist across restarts (they're kept on disk in `apply-state/job_logs.jsonl`).
 
 ### The run-report card
 
@@ -257,9 +255,10 @@ Everything in **Settings**, tab by tab:
 | **Career history** | Roles (company, title, dates, highlights) the agent draws from for experience questions. |
 | **Answers library** | Question→answer pairs you add yourself. These **win over** anything learned in chat for the same question. |
 | **C.Q** | "Commonly Asked Questions" — for things the AI can't infer, e.g. U.S. demographic questions. Comes with ready-made common-question slots. Used *below* your profile, *above* chat-learned answers. |
-| **Email access** | IMAP host/port, address, app password, **Test connection**, **Remove email access**, and per-provider setup guides. |
+| **Email access** | IMAP host/port, address, app password, **Test connection**, and per-provider setup guides. |
 | **Remembered answers** | Everything Jobly learned while filling applications. Delete an entry to make Jobly ask you again. |
 | **Appearance** | Light/dark theme. |
+| **Browser profiles** (in the Applications tab header) | **Default** profile is a fresh browser snapshot each run. **New profile name** + **Create** makes a named profile that starts with your current logins; **Delete** removes one. |
 | **Billing** | License key + credits (placeholder — coming soon). |
 | **Preferences** | See below. |
 
