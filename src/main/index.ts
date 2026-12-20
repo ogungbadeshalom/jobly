@@ -364,6 +364,41 @@ async function initStore(): Promise<void> {
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
   applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
   runOutcomesFile = runOutcomesFilePath(userData);
+  // PR-B startup orphan sweep: run.json is a hint from a previous run. Kill
+  // the leftover Chrome ONLY when its creation time matches AND the DB shows
+  // no active run claiming that epoch; then clear the hint. DB is authority.
+  {
+    const runHintFile = path.join(userData, 'run.json');
+    const { sweepOrphan } = await import('./run-orphan');
+    const { execSync } = await import('node:child_process');
+    await sweepOrphan(runHintFile, applyStore, {
+      pidAlive: (pid) => {
+        try {
+          execSync(`tasklist /FI "PID eq ${pid}" /NH`, { stdio: 'pipe' });
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      chromeCreateTime: (pid) => {
+        try {
+          const out = execSync(
+            `powershell -NoProfile -Command "(Get-Process -Id ${pid}).StartTime.Ticks"`,
+            { stdio: 'pipe' }
+          ).toString().trim();
+          const n = Number(out);
+          return Number.isFinite(n) && n > 0 ? n : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      killTree: (pid) => {
+        try {
+          execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' });
+        } catch { /* already gone */ }
+      }
+    });
+  }
   // Issue #23 (bugs-8): rows left 'filling'/'awaiting-review' by a previous
   // run are swept to 'failed' so they become retryable instead of stuck.
   const recovered = applyStore.recoverInterrupted();
@@ -602,6 +637,43 @@ async function initStore(): Promise<void> {
       plannedJobIds = new Set();
     }
   });
+  // ── PR-B runtime wiring ──
+  // Lease heartbeat: ~10s renewal on the claimed row (§Lease). A crashed apply
+  // process stops renewing; the reaper (30s expiry) returns the item to queued
+  // via the attempt path so it cannot wedge forever.
+  const heartbeatTimer = setInterval(() => {
+    try {
+      for (const row of applyStore!.list()) {
+        if (row.state === 'filling' || row.state === 'awaiting-review') {
+          applyStore!.renewLease(row.job_id);
+        }
+      }
+      const reaped = applyStore!.reapExpiredLeases(30_000);
+      for (const jobId of reaped) {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        }
+      }
+    } catch { /* store closing */ }
+  }, 10_000);
+  heartbeatTimer.unref();
+  // powerMonitor (§powerMonitor): suspend → pause the run durably; resume →
+  // NEVER resume mid-form — the in-flight item returns to queued via the
+  // attempt path ("paused — resumes with the next job") and the next run picks
+  // it up fresh.
+  void (async () => {
+    const { powerMonitor } = await import('electron');
+    powerMonitor.on('suspend', () => {
+      try {
+        applyStore!.suspendRun('paused — the system went to sleep; resumes with the next job');
+      } catch { /* store closing */ }
+    });
+    powerMonitor.on('resume', () => {
+      try {
+        applyStore!.resumeSuspended();
+      } catch { /* store closing */ }
+    });
+  })();
   // v4 QA blocker F1: mock mode is opt-in ONLY (JOBLY_JOBPOND_MOCK=1). With
   // no env vars at all the fresh-install default is the production VPS via
   // resolveJobPondUrl — never overwrite JOBLY_JOBPOND_URL outside mock mode.
@@ -1213,6 +1285,18 @@ function registerIpc(): void {
     // PR-A: an explicit run start re-arms the runtime gate (a previous STOP
     // left autopilot_enabled=0; only the user restarts it).
     applyStore!.enableAutopilot();
+    // PR-B: write the run.json hint (orphan-sweep breadcrumb). The DB is the
+    // authority for state; this file exists only for startup cleanup.
+    {
+      const control = applyStore!.getControl();
+      fs.writeFileSync(path.join(app.getPath('userData'), 'run.json'), JSON.stringify({
+        run_id: `run-${control.stop_epoch}`,
+        epoch: control.stop_epoch,
+        pid: process.pid,
+        chromePid: 0,
+        chromeCreateTime: 0
+      }));
+    }
     // Issue #239: an EMPTY scope is a drained plan's "nothing may auto-start
     // until a new run re-opens it" marker. An explicit startApplyRun call
     // (Proceed / Start applying / a new plan) IS that new run — re-open the

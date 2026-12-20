@@ -431,20 +431,26 @@ describe('PR-B: relaunch gate', () => {
   it('gate rejects when the item is not in an active state (cancelled row)', async () => {
     const store = await tmpStore();
     enqueue(store, 'j1');
-    const { agent } = gateAgent(store, null);
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-0', 0);
+    store.setState('j1', 'cancelled'); // user cancelled mid-fill
+    const { agent } = gateAgent(store, 0);
     expect(agent.relaunchAllowed('j1')).toBe(false);
     store.close();
   });
 
   it('STOP during an active apply ×20 with Chrome killed out from under the run — zero relaunches (source contract)', () => {
     // Every relaunch site in the agent must route through the relaunch gate:
-    // the cached-context relaunch and the dead-context newPage retry.
+    // the cached-context relaunch and the dead-context newPage retry (the
+    // crash-handler lives in the agent — the shell only ever KILLS Chrome).
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
     const relaunchCalls = src.match(/relaunchAllowed\(/g) ?? [];
     expect(relaunchCalls.length).toBeGreaterThanOrEqual(2);
-    // and the shell's crash-handler must not relaunch unconditionally
+    // The shell wires the PR-B runtime pieces: orphan sweep, heartbeat, powerMonitor.
     const idx = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
-    expect(idx).toContain('relaunchAllowed');
+    expect(idx).toContain('sweepOrphan');
+    expect(idx).toContain('renewLease');
+    expect(idx).toContain('suspendRun');
   });
 });
 

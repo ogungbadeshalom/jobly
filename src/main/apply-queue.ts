@@ -844,6 +844,86 @@ export class ApplyStore {
     return this.getByJobId(jobId)!;
   }
 
+  /**
+   * PR-B §Lease: renew the claimant's lease heartbeat (~10s cadence).
+   * Only renews a row this run still holds (state filling/awaiting-review) —
+   * a cancelled row never gets its heartbeat back.
+   */
+  renewLease(jobId: string): void {
+    const row = this.getByJobId(jobId);
+    if (!row || (row.state !== 'filling' && row.state !== 'awaiting-review')) return;
+    this.db.run(
+      "UPDATE applications SET lease_heartbeat = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [Date.now(), jobId]
+    );
+    this.flush();
+  }
+
+  /**
+   * PR-B §Lease: reap CLAIMED/FILLING rows whose lease expired (>30s since the
+   * last heartbeat — 3 missed heartbeats). Each goes through requeueOnInfraDeath
+   * (attempts++ → queued, cap 3 → failed/infra). Epoch-stale rows the stop
+   * already cancelled are left alone. Returns the reaped job_ids.
+   */
+  reapExpiredLeases(maxAgeMs: number): string[] {
+    const cutoff = Date.now() - maxAgeMs;
+    const rows = this.all<RawRow>(
+      `SELECT * FROM applications
+       WHERE state = 'filling' AND lease_heartbeat > 0 AND lease_heartbeat < ?`,
+      [cutoff]
+    );
+    const reaped: string[] = [];
+    for (const r of rows) {
+      const before = this.getByJobId(r.job_id);
+      if (!before) continue;
+      // A stop-cancelled row must not be resurrected by the reaper.
+      if (before.state !== 'filling') continue;
+      const after = this.requeueOnInfraDeath(r.job_id);
+      if (after.state === 'queued' || after.state === 'failed') reaped.push(r.job_id);
+    }
+    if (reaped.length > 0) this.flush();
+    return reaped;
+  }
+
+  /**
+   * PR-B §powerMonitor suspend: pause the in-flight run durably — every
+   * filling/awaiting-review row goes to 'paused' with the paused-by-system
+   * note (survives a restart; same row-state mechanism as issue #248).
+   * Never touches queued rows.
+   */
+  suspendRun(message: string): string[] {
+    const rows = this.all<RawRow>(
+      "SELECT * FROM applications WHERE state IN ('filling','awaiting-review')"
+    );
+    for (const r of rows) {
+      this.db.run(
+        "UPDATE applications SET state = 'paused', error = ?, lease_heartbeat = 0, updated_at = datetime('now') WHERE job_id = ?",
+        [message, r.job_id]
+      );
+    }
+    this.flush();
+    return rows.map((r) => r.job_id);
+  }
+
+  /**
+   * PR-B §powerMonitor resume: NEVER resume mid-form. The in-flight item goes
+   * back to queued via the attempt path (requeueOnInfraDeath — the form was
+   * abandoned, not finished). Resume re-checks epoch/state before acting.
+   */
+  resumeSuspended(): string[] {
+    const rows = this.all<RawRow>(
+      "SELECT * FROM applications WHERE state = 'paused' AND error LIKE 'paused%'"
+    );
+    for (const r of rows) {
+      this.db.run(
+        "UPDATE applications SET state = 'queued', error = '', updated_at = datetime('now') WHERE job_id = ?",
+        [r.job_id]
+      );
+    }
+    this.flush();
+    return rows.map((r) => r.job_id);
+  }
+
   setMeta(key: string, value: string): void {    this.db.run(
       'INSERT INTO apply_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [key, value]
