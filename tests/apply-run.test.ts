@@ -147,6 +147,18 @@ describe('deriveRunView', () => {
     expect(v.summary).toEqual({ total: 2, submitted: 0, failed: 1, cancelled: 1 });
   });
 
+  // Issue #295: a timed-out OPENING leg (row failed, nothing queued left in
+  // the plan) must terminate the modal — never a fake "running/opening" over
+  // a dead run.
+  it('is complete when the only row failed at OPENING (no queued work left)', () => {
+    const v = deriveRunView([
+      row({ state: 'failed', error: 'This application page took too long to load — try again or skip it.' })
+    ]);
+    expect(v.phase).toBe('complete');
+    expect(v.current).toBeNull();
+    expect(v.summary).toEqual({ total: 1, submitted: 0, failed: 1, cancelled: 0 });
+  });
+
   it('ignores an empty scope set (treated as no scope, not zero rows)', () => {
     const rows = [
       row({ state: 'failed' }),

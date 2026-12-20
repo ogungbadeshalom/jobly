@@ -609,6 +609,47 @@ const FIELD_DELAY_MS = 100;
  */
 export const DEFAULT_NAVIGATION_TIMEOUT_MS = 60_000;
 
+/**
+ * Issue #295: the whole OPENING leg (browser launch + first navigation) runs
+ * under this deadline. The #295 hang was launchOverCdp/connectOverCDP never
+ * settling — page.goto's own timeout never fired because the launch itself
+ * was stuck, the singleFlight guard stayed held, and every retry rejected
+ * with "another apply operation is already in flight". On expiry the row
+ * fails with the guide's promised copy and the guard releases.
+ */
+export const DEFAULT_OPENING_DEADLINE_MS = DEFAULT_NAVIGATION_TIMEOUT_MS;
+
+/** Internal: the OPENING leg lost its deadline race (issue #295). */
+class OpeningDeadlineError extends Error {
+  constructor() {
+    super('opening deadline exceeded');
+    this.name = 'OpeningDeadlineError';
+  }
+}
+
+/** True when the error is singleFlight's "another apply operation in flight"
+ * rejection (issue #295) — callers surface it on the row instead of swallowing. */
+export function isBusyInFlightError(message: string): boolean {
+  return /another apply operation is already in flight/.test(message ?? '');
+}
+
+/**
+ * Issue #295: race `p` against a deadline. The deadline promise is cleared
+ * (unref'd) when p wins so a hanging p's timer never holds the process.
+ */
+function withDeadline<T>(
+  p: Promise<T>,
+  ms: number,
+  onDeadline: () => OpeningDeadlineError
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(onDeadline()), ms);
+    timer.unref?.();
+  });
+  return Promise.race([p, deadline]).finally(() => clearTimeout(timer)) as Promise<T>;
+}
+
 /** CSS ident/string escape usable in Node (CSS.escape is a browser-only global). */
 function cssEscape(value: string): string {
   return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
@@ -750,6 +791,9 @@ export interface AgentDeps {
   launchContext?: (profileDir: string) => Promise<BrowserContext>;
   /** v12 D1: per-navigation deadline in ms. Default DEFAULT_NAVIGATION_TIMEOUT_MS. */
   navigationTimeoutMs?: number;
+  /** Issue #295: deadline for the whole OPENING leg (launch + first goto).
+   * Default DEFAULT_OPENING_DEADLINE_MS (60s). */
+  openingDeadlineMs?: number;
   /** Issue #109: max Apply-click hops per job. Default MAX_APPLY_HOPS (2). */
   maxApplyHops?: number;
   /**
@@ -1374,34 +1418,51 @@ export class ApplyAgent {
       }
 
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_started', operation: 'launchOverCdp' });
-      const page = await this.pageForJob();
+      // Issue #295: the whole OPENING leg (browser launch + first navigation)
+      // is bounded — a hung launch (connectOverCDP never settling) held the
+      // singleFlight guard forever and every retry silently no-op'd. On
+      // expiry the row fails with the guide's promised copy, the guard
+      // releases, and the run continues to the next job.
+      const openingDeadlineMs =
+        this.deps.openingDeadlineMs ?? DEFAULT_OPENING_DEADLINE_MS;
+      const openLeg = async (): Promise<Page> => {
+        const page = await this.pageForJob();
+        const navTimeoutMs = this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS;
+        await page.goto(row.url, {
+          waitUntil: 'domcontentloaded',
+          timeout: Math.min(navTimeoutMs, 45_000)
+        });
+        return page;
+      };
+      let page: Page;
+      try {
+        const leg = openLeg();
+        // A leg that lost the race may still reject later (hung launch) — its
+        // late rejection must not become an unhandled process error.
+        void leg.catch(() => {});
+        page = await withDeadline(leg, openingDeadlineMs, () => new OpeningDeadlineError());
+      } catch (err) {
+        if (!(err instanceof OpeningDeadlineError)) throw err;
+        const reason = 'opening the application page timed out (launch or navigation deadline exceeded)';
+        console.error(`[apply-agent] job ${jobId}:`, reason);
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'failed',
+          operation: 'openApplicationPage',
+          detail: reason
+        });
+        applyStore.setState(jobId, 'failed', friendlyFailure(reason));
+        this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
+        return;
+      }
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
       // Locator cache (PR #204): a fresh navigation invalidates the previous
       // page's entries — the new page has a different fingerprint anyway,
       // this just keeps the LRU clean of dead keys.
       locateCache.clear();
-      // v12 D1: bound the navigation — an auth wall must never hang the agent
-      // forever. On timeout the row fails with a clear reason and the worker
-      // is released (the sweep cannot resurrect a failed row).
-      const navTimeoutMs = this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS;
-      try {
-        await page.goto(row.url, {
-          waitUntil: 'domcontentloaded',
-          timeout: Math.min(navTimeoutMs, 45_000)
-        });
-      } catch (err) {
-        const message = String((err as Error).message ?? err);
-        if (/timeout/i.test(message) || /Timeout.*exceeded/i.test(message)) {
-          const reason = `navigation timed out after ${Math.round(navTimeoutMs / 1000)}s (page never settled)`;
-          console.error(`[apply-agent] job ${jobId}:`, reason);
-
-          this.deps.onActivity?.({ executionId: jobId, type: 'failed', operation: 'navigate', detail: reason });
-          applyStore.setState(jobId, 'failed', friendlyFailure(reason));
-          this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
-          return;
-        }
-        throw err;
-      }
+      // v12 D1: the navigation itself ran under the OPENING deadline above
+      // (issue #295); a goto timeout lands in doProcessJob's catch below with
+      // the friendly timeout copy.
       if (checkCancel()) return;
 
       // Issue #109: APPLY-HOP navigation. Pool posting URLs are landing
