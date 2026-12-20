@@ -25,7 +25,7 @@ import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
 import { scanInboxForInterviews } from './interview-scan';
 import { streamChat } from './llm';
-import { ApplyAgent, ProfileInUseError } from './apply-agent';
+import { ApplyAgent, ProfileInUseError, isBusyInFlightError } from './apply-agent';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
@@ -1219,7 +1219,22 @@ function registerIpc(): void {
     // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).
     const companies = [...new Set(queue.map((r) => r.company))];
     void refreshMemoryCompanyCache(companies);
-    if (next) void agent!.processJob(next.job_id).catch(() => {});
+    if (next) {
+      void agent!.processJob(next.job_id).catch((err: unknown) => {
+        // Issue #295: a start refused because another op is in flight must
+        // surface on the row — never a silent swallow (the row would sit in
+        // "Opening…" looking live while nothing runs).
+        const message = String((err as Error)?.message ?? err);
+        if (isBusyInFlightError(message)) {
+          try {
+            applyStore!.setNote(next.job_id, 'Another application is being processed — this one will follow.');
+          } catch { /* row vanished */ }
+          return;
+        }
+        // Non-busy failures already landed on the row via doProcessJob's own
+        // catch; nothing else to surface here.
+      });
+    }
     return { ok: true, started: !!next, queued: queue.length, profileId: lastRunProfile };
   };
 
@@ -1377,6 +1392,9 @@ function registerIpc(): void {
   ipcMain.handle('apply:cancel-all', () => stopAllApplyRows());
 
   // Retry a failed application: failed -> queued, then immediately process it.
+  // Issue #295: a retry refused while another apply op is in flight must be
+  // VISIBLE on the row — the row stays queued with a busy note and the IPC
+  // result says so, never a silent ok that did nothing.
   ipcMain.handle('apply:retry', async (_e, jobId: string) => {
     try {
       // Issue #260: an explicit user action lifts the run-stop latch.
@@ -1385,7 +1403,16 @@ function registerIpc(): void {
       await agent!.processJob(jobId);
       return { ok: true, row };
     } catch (err) {
-      return { ok: false, error: String((err as Error).message ?? err) };
+      const message = String((err as Error).message ?? err);
+      if (isBusyInFlightError(message)) {
+        // Surface the busy state on the row itself: the singleFlight guard
+        // is held by the in-flight op — this retry did nothing yet.
+        try {
+          applyStore!.setNote(jobId, 'Another application is being processed — this one will follow.');
+        } catch { /* row vanished — nothing to annotate */ }
+        return { ok: false, busy: true, error: message };
+      }
+      return { ok: false, error: message };
     }
   });
 

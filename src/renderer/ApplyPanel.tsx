@@ -720,6 +720,11 @@ function ApplyRow({
           {row.error}
         </span>
       )}
+      {/* Issue #295: a queued row with a transient note (retry refused while
+          another application is in flight) shows WHY it isn't moving yet. */}
+      {row.state === 'queued' && row.error && (
+        <span className="apply-row-subtext">{row.error}</span>
+      )}
     </li>
   );
 }

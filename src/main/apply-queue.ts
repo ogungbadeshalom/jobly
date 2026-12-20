@@ -448,6 +448,23 @@ export class ApplyStore {
   }
 
   /**
+   * Issue #295: a transient, non-terminal note on a queued row ("another
+   * application is being processed…"). Writes the `error` column WITHOUT a
+   * state transition — the row stays queued and the UI shows why it isn't
+   * moving. Cleared automatically when the row's state next changes.
+   */
+  setNote(jobId: string, note: string): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    this.db.run(
+      "UPDATE applications SET error = ?, updated_at = datetime('now') WHERE job_id = ?",
+      [note, jobId]
+    );
+    this.flush();
+    return this.getByJobId(jobId)!;
+  }
+
+  /**
    * Startup recovery (issue #23, bugs-8): rows left in a transient state by
    * a previous run (app quit mid-'filling', or an unanswered
    * 'awaiting-review') can never legally reach 'queued' again, so Retry
