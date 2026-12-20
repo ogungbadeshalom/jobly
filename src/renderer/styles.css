@@ -648,7 +648,14 @@ body {
 .job-top { display: flex; align-items: flex-start; gap: 10px; }
 .job-top input { accent-color: var(--accent); margin-top: 3px; }
 .job-headline { flex: 1; }
-.job-link { color: var(--accent); font-size: var(--fs-xs); text-decoration: none; }
+/* Issue #280 P5: the card's only interactive element gets a padded hit box
+   (was a bare 16px-tall text link). */
+.job-link {
+  display: inline-flex; align-items: center;
+  padding: 3px 0; margin-top: 2px; min-height: 24px;
+  color: var(--accent); font-size: var(--fs-xs); text-decoration: none;
+  border-radius: var(--radius-sm);
+}
 .job-link:hover { text-decoration: underline; }
 .job-title { display: block; font-weight: 600; color: var(--text); font-size: var(--fs-md); }
 .job-meta { display: block; color: var(--muted); font-size: var(--fs-xs); margin-top: 2px; }
@@ -686,10 +693,18 @@ body {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   padding: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); overflow-y: auto;
 }
-.apply-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+/* Issue #280 P1: the head was one space-between row — the 175px profile
+   form stack centered the title vertically against it and overlapped it at
+   1086px. Now: title row on top, actions row below (wraps), which keeps
+   every control reachable and the title on its own baseline. */
+.apply-head {
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  margin-bottom: 12px;
+}
+.apply-head h3 { align-self: flex-start; }
+.apply-head-actions { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 /* Actify replication §1.4-1: recovered last-run counts under the panel head. */
-.apply-last-run { color: var(--muted); font-size: var(--fs-xs); margin: -6px 0 10px; display: flex; gap: 10px; flex-wrap: wrap; }
-.apply-head-actions { display: flex; align-items: center; gap: 8px; }
+.apply-last-run { color: var(--muted); font-size: var(--fs-xs); margin: 0; display: flex; gap: 10px; flex-wrap: wrap; }
 .apply-collapse {
   background: transparent; color: var(--muted); border: 1px solid var(--border);
   border-radius: var(--radius-sm); width: 26px; height: 26px; cursor: pointer;
@@ -762,10 +777,11 @@ body {
   font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--muted);
 }
+/* Issue #280 P2: the count chip drops its pill chrome — a plain mono count
+   next to the label reads calmer and stops competing with row titles. */
 .apply-section-count {
-  font-size: var(--fs-2xs); font-weight: 700; color: var(--text);
-  background: var(--surface2); border: 1px solid var(--border);
-  border-radius: 999px; padding: 0 7px; line-height: 16px;
+  font-size: var(--fs-2xs); font-weight: 600; color: var(--muted);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .apply-section-head:hover .apply-section-label { color: var(--text); }
@@ -1183,9 +1199,11 @@ body {
   font-size: var(--fs-xl); font-weight: 600; color: var(--text); font-family: var(--font-mono);
 }
 .analytics-label { font-size: var(--fs-2xs); color: var(--muted); margin-top: 4px; }
+/* Issue #280 P6: one uppercase micro-label system across surfaces —
+   same size/weight/spacing as .apply-section-label and .why-label. */
 .analytics-section-title {
-  font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase;
-  letter-spacing: 0.05em; margin-bottom: 8px;
+  font-size: var(--fs-2xs); font-weight: 700; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.06em; margin-bottom: 8px;
 }
 .analytics-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .analytics-row-label { width: 110px; font-size: var(--fs-xs); color: var(--muted); }
