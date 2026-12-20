@@ -1103,6 +1103,9 @@ export class ApplyAgent {
    */
   private cancelRequested = new Set<string>();
 
+  /** PR-B: the job the current singleFlight run is working (relaunch-gate key). */
+  private currentJobId: string | null = null;
+
   /**
    * Issue #260 (BUG-2): hard run-stop latch. The shell's cancel-all arms it
    * BEFORE cancelling rows; processNextQueued() refuses every auto-pickup
@@ -1190,6 +1193,22 @@ export class ApplyAgent {
   }
 
   /**
+   * PR-B §Relaunch gating (docs/control-plane-safety-design.md §PR-B): EVERY
+   * Chrome relaunch path asks the DB first. Relaunch only when autopilot is on
+   * (read fresh every time), the row is still in an active state, and the
+   * epoch still matches the claim. This kills the crash-handler-resurrects-
+   * own-kill bug: the handler that observes its own kill can no longer undo it.
+   */
+  relaunchAllowed(jobId: string): boolean {
+    const store = this.deps.applyStore;
+    if (!store.controlArmed()) return true; // legacy, control plane not armed
+    if (!store.controlAutopilotOn()) return false;
+    const row = store.getByJobId(jobId);
+    if (!row || (row.state !== 'filling' && row.state !== 'awaiting-review')) return false;
+    return this.claimedEpoch === null || row.epoch === this.claimedEpoch;
+  }
+
+  /**
    * Issue #260: run-stop latch control. `stopRun()` arms the latch so the
    * auto-advance can never re-launch a stopped run; `resumeRun()` clears it
    * for an explicit user restart (startApplyRun / apply:retry) ONLY.
@@ -1218,7 +1237,11 @@ export class ApplyAgent {
     // v8 QA D2: a cached context can die out from under us (the browser is
     // killed, a crash, or the profile was locked by a stale instance).
     // Detect a closed/dead cached context and relaunch instead.
+    // PR-B relaunch gate: only with the DB's permission (no resurrection).
     if (this.context && this.contextClosed()) {
+      if (this.currentJobId && !this.relaunchAllowed(this.currentJobId)) {
+        throw new Error(`relaunch gate closed for ${this.currentJobId} — not relaunching`);
+      }
       console.error('[apply-agent] cached browser context was closed — relaunching');
       this.context = null;
       this.page = null;
@@ -1363,6 +1386,11 @@ export class ApplyAgent {
 
   private async pageForJob(): Promise<Page> {
     if (this.page && !this.page.isClosed()) return this.page;
+    // PR-B relaunch gate: a dead page triggers the relaunch path below — only
+    // with the DB's permission (autopilot on + active run + epoch match).
+    if (this.currentJobId && !this.relaunchAllowed(this.currentJobId)) {
+      throw new Error(`relaunch gate closed for ${this.currentJobId} (stopped or epoch moved) — not relaunching`);
+    }
     const context = await this.browser();
     try {
       this.page = await context.newPage();
@@ -1371,6 +1399,10 @@ export class ApplyAgent {
       // v8 QA D2: the cached context died (Chrome killed / crashed). Drop it
       // and relaunch ONCE so a retry actually relaunches instead of failing
       // forever with "Target page, context or browser has been closed".
+      // PR-B: the relaunch itself is gated — no resurrection after a stop.
+      if (this.currentJobId && !this.relaunchAllowed(this.currentJobId)) {
+        throw new Error(`relaunch gate closed for ${this.currentJobId} — refusing to relaunch a killed browser`);
+      }
       this.contextDestroyed = true;
       this.context = null;
       this.page = null;
@@ -1423,6 +1455,7 @@ export class ApplyAgent {
 
   private async doProcessJob(jobId: string): Promise<void> {
     const { applyStore } = this.deps;
+    this.currentJobId = jobId;
     const row = applyStore.getByJobId(jobId);
     if (!row) throw new Error(`unknown application ${jobId}`);
     /** v12 D3: bail out at a safe point, marking the row cancelled. */
@@ -2054,6 +2087,8 @@ export class ApplyAgent {
       applyStore.setState(jobId, 'failed', friendlyFailure(message));
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       this.checkFailureBreaker(friendlyFailure(message));
+    } finally {
+      this.currentJobId = null;
     }
   }
 
