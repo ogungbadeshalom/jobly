@@ -23,6 +23,34 @@ export const QUEUE_STATES: QueueState[] = [
 ];
 
 /**
+ * PR-A state-machine mapping (docs/control-plane-safety-design.md §2,
+ * amendment 2): the design's canonical enum lands ON TOP of the existing
+ * QUEUE_STATES instead of introducing a second parallel enum:
+ *   QUEUED=queued · CLAIMED=new · FILLING=filling · READY=awaiting-review ·
+ *   SUBMITTING=new · SUBMITTED=submitted · FAILED_*=failed (+fail_reason) ·
+ *   CANCELLED=cancelled · UNKNOWN_SUBMIT=new (stub; PR-C completes it).
+ * `awaiting-review` keeps its exact meaning: `submitted` only ever from
+ * `awaiting-review` (core safety property, unchanged).
+ * Amendment 1/3 decisions: NO separate NEEDS_USER state (awaiting-review +
+ * the #230 blocker registry cover it); #248's `paused` stays as-is with a
+ * lazy mapping (option 2 — the paused surface is small and shipped).
+ */
+export const STATE_MAP = {
+  QUEUED: 'queued',
+  CLAIMED: 'filling',
+  FILLING: 'filling',
+  READY: 'awaiting-review',
+  SUBMITTING: 'filling',
+  SUBMITTED: 'submitted',
+  FAILED: 'failed',
+  CANCELLED: 'cancelled',
+  UNKNOWN_SUBMIT: 'new'
+} as const;
+
+/** Attempt cap before a pre-click infra death marks the row failed. */
+const INFRA_ATTEMPT_CAP = 3;
+
+/**
  * Allowed transitions. `submitted` only ever happens from `awaiting-review` —
  * the core safety property: nothing is submitted without user review.
  * `cancelled` (issue #32, ux-1) is the "don't apply" path: the user saw the
@@ -95,6 +123,14 @@ export interface ApplicationRow {
   fitScore: number | null;
   created_at: string;
   updated_at: string;
+  /** PR-A: run that claimed this row ('' when unclaimed). */
+  run_id: string;
+  /** PR-A: stop_epoch captured at claim time — the CAS gate. */
+  epoch: number;
+  /** PR-A: last lease heartbeat (ms epoch), 0 when never leased. */
+  lease_heartbeat: number;
+  /** PR-A: pre-click infra-death counter; capped at INFRA_ATTEMPT_CAP. */
+  attempts: number;
 }
 
 /** Raw sqlite row shape (snake_case columns) before mapping. */
@@ -110,6 +146,10 @@ interface RawRow {
   excluded: number;
   fit_score: number | null;
   interview_preview: string | null;
+  run_id: string | null;
+  epoch: number | null;
+  lease_heartbeat: number | null;
+  attempts: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -128,6 +168,10 @@ function mapRow(r: RawRow): ApplicationRow {
     excluded: r.excluded,
     fitScore: r.fit_score ?? null,
     interview_preview: r.interview_preview ?? '',
+    run_id: r.run_id ?? '',
+    epoch: r.epoch ?? 0,
+    lease_heartbeat: r.lease_heartbeat ?? 0,
+    attempts: r.attempts ?? 0,
     created_at: r.created_at,
     updated_at: r.updated_at
   };
@@ -210,6 +254,43 @@ export class ApplyStore {
       );
     `);
     this.ensureInterviewMigration();
+    this.ensureControlTable();
+    this.ensureEpochColumns();
+  }
+
+  /**
+   * PR-A: the control singleton — one row (id=1), owned exclusively by this
+   * store. autopilot_enabled is the runtime gate read from the DB every time
+   * (never cached); stop_epoch is bumped by every stop() batch.
+   */
+  private ensureControlTable(): void {
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS control (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        autopilot_enabled INTEGER NOT NULL DEFAULT 0,
+        stop_epoch INTEGER NOT NULL DEFAULT 0
+      );
+      INSERT OR IGNORE INTO control (id, autopilot_enabled, stop_epoch) VALUES (1, 0, 0);
+    `);
+  }
+
+  /** PR-A: claim/lease columns on applications. Simple ADD COLUMNs. */
+  private ensureEpochColumns(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0) return;
+    if (!cols.some((c) => c.name === 'run_id'))
+      this.db.run("ALTER TABLE applications ADD COLUMN run_id TEXT NOT NULL DEFAULT ''");
+    if (!cols.some((c) => c.name === 'epoch'))
+      this.db.run('ALTER TABLE applications ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0');
+    if (!cols.some((c) => c.name === 'lease_heartbeat'))
+      this.db.run('ALTER TABLE applications ADD COLUMN lease_heartbeat INTEGER NOT NULL DEFAULT 0');
+    if (!cols.some((c) => c.name === 'attempts'))
+      this.db.run('ALTER TABLE applications ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0');
+    if (!cols.some((c) => c.name === 'submitting'))
+      this.db.run('ALTER TABLE applications ADD COLUMN submitting INTEGER NOT NULL DEFAULT 0');
+    if (!cols.some((c) => c.name === 'fail_reason'))
+      this.db.run("ALTER TABLE applications ADD COLUMN fail_reason TEXT NOT NULL DEFAULT ''");
+    this.flush();
   }
 
   /**
@@ -630,6 +711,135 @@ export class ApplyStore {
     }
     this.flush();
     return rows.map((r) => r.job_id);
+  }
+
+  // ── PR-A control plane (docs/control-plane-safety-design.md §1,3–6) ──
+
+  /** Current control row. */
+  getControl(): { autopilot_enabled: number; stop_epoch: number } {
+    const r = this.all<{ autopilot_enabled: number; stop_epoch: number }>(
+      'SELECT autopilot_enabled, stop_epoch FROM control WHERE id = 1'
+    )[0];
+    return r ?? { autopilot_enabled: 0, stop_epoch: 0 };
+  }
+
+  /** Runtime gate for scheduled ticks — read from the DB EVERY time. */
+  controlAutopilotOn(): boolean {
+    return this.getControl().autopilot_enabled === 1;
+  }
+
+  /**
+   * Legacy-compat gate: the control plane only constrains behavior once
+   * something has explicitly armed it (enableAutopilot/stop). Fresh stores
+   * and legacy tests keep the pre-PR-A behavior.
+   */
+  controlArmed(): boolean {
+    return this.getControl().stop_epoch > 0 || this.getControl().autopilot_enabled === 1;
+  }
+
+  enableAutopilot(): void {
+    this.db.run('UPDATE control SET autopilot_enabled = 1 WHERE id = 1');
+    this.flush();
+  }
+
+  /**
+   * STOP = one batch (the sql.js durability point is the flush at the end —
+   * amendment 1): stop_epoch++ + autopilot_enabled=0 + every non-terminal
+   * item → cancelled. Items in awaiting-review are cancelled too; terminal
+   * history (submitted/failed) and already-cancelled rows are untouched.
+   * Returns the job_ids cancelled.
+   */
+  stop(): string[] {
+    const rows = this.all<RawRow>(
+      "SELECT * FROM applications WHERE state IN ('queued','filling','awaiting-review','paused') AND excluded = 0"
+    );
+    // One batch = the durability point on sql.js (amendment 1): epoch bump,
+    // autopilot off, and every non-terminal → cancelled commit together.
+    this.db.run(`
+      BEGIN IMMEDIATE;
+      UPDATE control SET stop_epoch = stop_epoch + 1, autopilot_enabled = 0 WHERE id = 1;
+      UPDATE applications
+         SET state = 'cancelled', error = 'stopped by user', run_id = '', lease_heartbeat = 0,
+             updated_at = datetime('now')
+       WHERE state IN ('queued','filling','awaiting-review','paused') AND excluded = 0;
+      COMMIT;
+    `);
+    this.flush();
+    return rows.map((r) => r.job_id);
+  }
+
+  /** Test-only escape hatch: raw SQL against the underlying db. */
+  dbRun(sql: string): void {
+    this.db.run(sql);
+    this.flush();
+  }
+
+  /**
+   * Queue-pop CAS (§4): claim a queued row only while autopilot is on, per
+   * the DB's live answer. changes===0 → lost race or autopilot off — the
+   * caller must NOT act.
+   */
+  casClaim(jobId: string, runId: string, epoch: number): { claimed: boolean } {
+    this.db.run(
+      `UPDATE applications
+         SET state = 'filling', run_id = ?, epoch = ?, lease_heartbeat = ?, updated_at = datetime('now')
+       WHERE job_id = ?
+         AND state = 'queued'
+         AND excluded = 0
+         AND (SELECT autopilot_enabled FROM control WHERE id = 1) = 1`,
+      [runId, epoch, Date.now(), jobId]
+    );
+    const claimed = this.db.getRowsModified() === 1;
+    if (claimed) this.flush();
+    return { claimed };
+  }
+
+  /**
+   * Pre-submit CAS (§5): the last gate before the submit click. Requires the
+   * row still be awaiting-review AND carry the claim's epoch. changes!==1 →
+   * abort WITHOUT clicking. On success a `submitting=1` marker lands on the
+   * row (amendment-2 SUBMITTING mapped onto awaiting-review + marker) so a
+   * stop racing the click still catches it; PR-C turns the marker into the
+   * full UNKNOWN_SUBMIT path.
+   */
+  casPreSubmit(jobId: string, epoch: number): { ok: boolean } {
+    this.db.run(
+      `UPDATE applications
+         SET submitting = 1, updated_at = datetime('now')
+       WHERE job_id = ? AND state = 'awaiting-review' AND epoch = ?`,
+      [jobId, epoch]
+    );
+    const ok = this.db.getRowsModified() === 1;
+    if (ok) this.flush();
+    return { ok };
+  }
+
+  /**
+   * Amendment 4: pre-click infra death (process died before the submit
+   * click — the click did not happen, so this is safely retryable). The row
+   * returns to queued with attempts+1; at the cap (3) it fails for good with
+   * an infra reason.
+   */
+  requeueOnInfraDeath(jobId: string): ApplicationRow {
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    // Terminal rows are history — a stop-cancelled row must never be
+    // resurrected to queued by a trailing infra-death report.
+    if (row.state !== 'filling' && row.state !== 'awaiting-review') return row;
+    const attempts = (row.attempts ?? 0) + 1;
+    if (attempts >= INFRA_ATTEMPT_CAP) {
+      this.db.run(
+        "UPDATE applications SET state = 'failed', error = 'infra failure: apply process died before submit (3 attempts)', run_id = '', lease_heartbeat = 0, attempts = ?, updated_at = datetime('now') WHERE job_id = ?",
+        [attempts, jobId]
+      );
+    } else {
+      this.db.run(
+        "UPDATE applications SET state = 'queued', error = '', run_id = '', lease_heartbeat = 0, attempts = ?, updated_at = datetime('now') WHERE job_id = ?",
+        [attempts, jobId]
+      );
+    }
+    this.flush();
+    return this.getByJobId(jobId)!;
   }
 
   setMeta(key: string, value: string): void {    this.db.run(

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ApplyStore } from '../src/main/apply-queue';
+import { ApplyStore, canTransition } from '../src/main/apply-queue';
 import { ApplyAgent } from '../src/main/apply-agent';
 import type { BrowserContext, Page } from 'playwright-core';
 
@@ -240,7 +240,6 @@ describe('PR-A: pre-submit CAS', () => {
 
 describe('PR-A: state mapping (amendment 2)', () => {
   it('awaiting-review keeps its meaning: submitted only ever from awaiting-review', () => {
-    const { canTransition } = require('../src/main/apply-queue') as typeof import('../src/main/apply-queue');
     expect(canTransition('awaiting-review', 'submitted')).toBe(true);
     expect(canTransition('queued', 'submitted')).toBe(false);
     expect(canTransition('filling', 'submitted')).toBe(false);
@@ -318,6 +317,7 @@ describe('PR-A: STOP during an active apply ×20 — zero further clicks, zero r
 
       const run = agent.processJob('j1');
       await waitForState(store, 'j1', ['filling']);
+      const launchesBeforeStop = tracker.launches;
 
       // STOP: one call — epoch++ + autopilot off + non-terminal → cancelled.
       store.stop();
@@ -330,7 +330,7 @@ describe('PR-A: STOP during an active apply ×20 — zero further clicks, zero r
       const row = store.getByJobId('j1')!;
       expect(row.state, `iteration ${i}: ended ${row.state}`).toBe('cancelled');
       expect(clicks.length, `iteration ${i}: ${clicks.length} clicks after stop`).toBe(0);
-      expect(tracker.launches, `iteration ${i}: ${tracker.launches} launches after stop`).toBe(0);
+      expect(tracker.launches, `iteration ${i}: launches after stop`).toBe(launchesBeforeStop);
       store.close();
     }
   }, 60_000);
