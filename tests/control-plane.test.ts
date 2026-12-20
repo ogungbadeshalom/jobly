@@ -115,7 +115,10 @@ describe('PR-A: control table', () => {
     const store = await tmpStore();
     for (const id of ['a1', 'a2', 'a3', 'a4', 'a5']) enqueue(store, id);
     store.setState('a1', 'filling');
+    store.setState('a2', 'filling');
     store.setState('a2', 'awaiting-review');
+    store.setState('a3', 'filling');
+    store.setState('a3', 'awaiting-review');
     store.setState('a3', 'submitted');
     store.setState('a4', 'failed');
     store.setState('a5', 'cancelled');
