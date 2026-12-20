@@ -81,6 +81,9 @@ function inPageProbe(_selectors: string[]): FormProbe {
  * probe (default: in-page DOM probe); the per-ATS selector list from
  * `readinessSelectorsFor(url)` is passed through for selector-aware pages.
  */
+/** Issue #248 recheck delays after the first not-ready wait exhausts. */
+export const RECHECK_DELAYS_MS = [5_000, 7_000]; // cumulative +5s / +12s
+
 export async function waitForFormReady(
   page: ProbePage,
   opts: {
@@ -88,27 +91,51 @@ export async function waitForFormReady(
     timeoutMs?: number;
     /** Test seam / alternate probe. Receives the readiness selector list. */
     probe?: (selectors: string[]) => Promise<FormProbe | null>;
+    /**
+     * Issue #248: hard outer deadline (epoch ms) the rechecks must fit inside —
+     * the apply agent passes its OPENING deadline so the wait can never push
+     * the verdict past it. Absent → no outer cap.
+     */
+    deadlineAtMs?: number;
+    /** Issue #248: progress signal while waiting for a slow (Workday) form. */
+    onWaiting?: () => void;
   } = {}
 ): Promise<FormReadyResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FORM_WAIT_TIMEOUT_MS;
   const selectors = opts.url ? readinessSelectorsFor(opts.url) : GENERIC_SELECTORS;
   const runProbe =
     opts.probe ?? ((sel: string[]) => page.evaluate(inPageProbe, sel) as Promise<FormProbe | null>);
-  const deadline = Date.now() + timeoutMs;
+  const outer = opts.deadlineAtMs ?? Number.POSITIVE_INFINITY;
+  const deadline = Math.min(Date.now() + timeoutMs, outer);
   let interval = BASE_POLL_INTERVAL_MS;
 
-  while (true) {
+  const probeOnce = async (): Promise<number> => {
     try {
       const probe = await runProbe(selectors);
-      if (probe && probe.form && probe.fields > 0) {
-        return { ok: true, fields: probe.fields };
-      }
+      return probe && probe.form && probe.fields > 0 ? probe.fields : 0;
     } catch {
-      // navigation/context errors — keep polling until the deadline
+      return 0; // navigation/context errors — keep polling until the deadline
     }
+  };
+
+  let fields = 0;
+  while (true) {
+    fields = await probeOnce();
+    if (fields > 0) return { ok: true, fields };
     if (Date.now() >= deadline) break;
     await new Promise((r) => setTimeout(r, interval));
     interval = Math.min(interval * 2, MAX_POLL_INTERVAL_MS);
+  }
+
+  // Issue #248: the fast poll found nothing — Workday SPAs can take much
+  // longer. Recheck at +5s and +12s (capped by the outer deadline) before
+  // declaring failure, emitting progress so the run modal shows waiting.
+  for (const delay of RECHECK_DELAYS_MS) {
+    if (Date.now() + delay >= outer) break;
+    opts.onWaiting?.();
+    await new Promise((r) => setTimeout(r, delay));
+    fields = await probeOnce();
+    if (fields > 0) return { ok: true, fields };
   }
   return { ok: false, error: 'no form found on page' };
 }

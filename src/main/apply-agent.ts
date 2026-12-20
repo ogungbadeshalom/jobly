@@ -665,6 +665,7 @@ import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
+import { FailureBreaker, BREAKER_MESSAGE } from './apply-run';
 import { collectFields } from './form-collect';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 import {
@@ -814,7 +815,7 @@ export interface AgentDeps {
    * (CAPTCHA, OTP timeout). The UI shows a modal; the run continues when the
    * user resolves it (resumeOtpWait / captcha-continue IPC).
    */
-  onBlocker?: (jobId: string, blocker: { kind: 'captcha' | 'otp-timeout'; message: string }) => void;
+  onBlocker?: (jobId: string, blocker: { kind: 'captcha' | 'otp-timeout' | 'run-paused'; message: string }) => void;
   /** Resolves an in-flight blocker wait (user clicked Continue / retried). */
   resolveBlocker?: (jobId: string) => void;
   /**
@@ -1088,6 +1089,15 @@ export class ApplyAgent {
   private runStopped = false;
 
   /**
+   * Issue #248: per-run identical-failure circuit breaker. Tripped on the 3rd
+   * consecutive identical failure reason → the remaining queued rows pause
+   * and the run-level blocker modal asks the user to continue or stop.
+   * Reset by resumeRun() (an explicit user restart opens a fresh run).
+   */
+  private breaker = new FailureBreaker();
+  private breakerTripped = false;
+
+  /**
    * Run `task` under the single-flight guard. If another operation is in
    * flight, the caller waits for it to settle and then refuses (no page
    * interaction happens). The guard is set synchronously BEFORE the task
@@ -1157,6 +1167,8 @@ export class ApplyAgent {
 
   resumeRun(): void {
     this.runStopped = false;
+    this.breaker = new FailureBreaker();
+    this.breakerTripped = false;
   }
 
   constructor(deps: AgentDeps) {
@@ -1351,6 +1363,25 @@ export class ApplyAgent {
     }
   }
 
+  /**
+   * Issue #248: called after a row failed with a user-facing reason. On the
+   * 3rd consecutive identical reason, pause the remaining queued rows and
+   * raise the run-level blocker so the user can continue or stop.
+   */
+  private checkFailureBreaker(reason: string): void {
+    if (this.breakerTripped || !this.breaker.record(reason)) return;
+    this.breakerTripped = true;
+    try {
+      const paused = this.deps.applyStore.pauseQueued(BREAKER_MESSAGE);
+      for (const pausedJobId of paused) {
+        this.deps.onStateChange(pausedJobId, 'paused', this.deps.applyStore.getByJobId(pausedJobId));
+      }
+      this.deps.onBlocker?.('run', { kind: 'run-paused', message: BREAKER_MESSAGE });
+    } catch {
+      // breaker pause is best-effort — never masks the original failure
+    }
+  }
+
   /** Process one queued job end-to-end up to the review pause. */
   processJob(jobId: string): Promise<void> {
     return this.singleFlight(() => this.doProcessJob(jobId));
@@ -1435,6 +1466,7 @@ export class ApplyAgent {
         return page;
       };
       let page: Page;
+      const openingDeadlineAt = Date.now() + openingDeadlineMs;
       try {
         const leg = openLeg();
         // A leg that lost the race may still reject later (hung launch) — its
@@ -1514,6 +1546,19 @@ export class ApplyAgent {
       // modal run feed via onActivity (issue #102), never to chat via onStatus.
       const ready = await waitForFormReady(page, {
         url: row.url,
+        // Issue #248: the wait AND its Workday rechecks must fit INSIDE the
+        // 60s OPENING deadline — expiry still fails the row with the guide
+        // copy (issue #295 contract), never past it.
+        deadlineAtMs: openingDeadlineAt,
+        // Issue #248: the user sees progress while the slow form renders.
+        onWaiting: () => {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'waiting_input',
+            operation: 'waitForFormReady',
+            detail: 'waiting for the form to render…'
+          });
+        },
         // Readiness = the real scrape succeeding — same evaluator the fill
         // step uses, so "ready" can never disagree with "scrapable".
         probe: async () => {
@@ -1533,6 +1578,7 @@ export class ApplyAgent {
         });
         applyStore.setState(jobId, 'failed', reason);
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        this.checkFailureBreaker(reason);
         return;
       }
       this.deps.onActivity?.({
@@ -1955,6 +2001,7 @@ export class ApplyAgent {
       // is already logged above).
       applyStore.setState(jobId, 'failed', friendlyFailure(message));
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      this.checkFailureBreaker(friendlyFailure(message));
     }
   }
 
@@ -2048,6 +2095,22 @@ export class ApplyAgent {
 
   /** User clicked Continue in the blocker modal — release the paused run. */
   continueJob(jobId: string): void {
+    // Issue #248 run-level breaker: Continue re-queues the paused rows and
+    // lifts the trip so future (different) failures can still run. Stop is
+    // the existing cancel-all path (paused → cancelled via Stop below).
+    if (jobId === 'run') {
+      this.breakerTripped = false;
+      try {
+        const resumed = this.deps.applyStore.resumePaused();
+        for (const resumedJobId of resumed) {
+          this.deps.onStateChange(resumedJobId, 'queued', this.deps.applyStore.getByJobId(resumedJobId));
+        }
+        if (resumed.length > 0) this.processNextQueued();
+      } catch {
+        // store closed — nothing to resume
+      }
+      return;
+    }
     const resolve = this.blockerWaiters.get(jobId);
     if (resolve) {
       this.blockerWaiters.delete(jobId);
