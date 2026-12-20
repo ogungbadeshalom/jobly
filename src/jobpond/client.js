@@ -119,11 +119,16 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
 /**
  * Issue #169/#160: every JobPond request carries a deadline. Without it a
  * fetch that never settles kept the search spinner alive indefinitely
- * ("Searching job feeds…" forever). 25s matches the semantic-search ceiling.
- * The error is distinct from "no jobs found" so the UI can tell the user the
- * service took too long (retryable) vs an empty result.
+ * ("Searching job feeds…" forever). The error is distinct from "no jobs
+ * found" so the UI can tell the user the service took too long (retryable)
+ * vs an empty result.
+ *
+ * Issue #293: live GET /pool/search measured 21.6s / 31.3s / 59.6s, so the
+ * old shared 25s deadline always lost the race. Keyword search gets its own
+ * 90s deadline; /pool/fresh keeps 25s.
  */
 export const JOBPOND_FETCH_TIMEOUT_MS = 25_000;
+export const JOBPOND_SEARCH_TIMEOUT_MS = 90_000;
 
 /**
  * Shared GET for /pool/search and /pool/fresh. Throws on invalid baseUrl,
@@ -140,11 +145,13 @@ async function jobPondRequest(baseUrl, path, query, fetchImpl) {
     throw new Error(`jobPondRequest: baseUrl must be an http(s) URL`);
   }
 
+  const timeoutMs =
+    path === '/pool/search' ? JOBPOND_SEARCH_TIMEOUT_MS : JOBPOND_FETCH_TIMEOUT_MS;
   let res;
   try {
     res = await fetchImpl(
       `${baseUrl.replace(/\/+$/, '')}${path}?${query.toString()}`,
-      { signal: AbortSignal.timeout(JOBPOND_FETCH_TIMEOUT_MS) }
+      { signal: AbortSignal.timeout(timeoutMs) }
     );
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
