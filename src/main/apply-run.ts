@@ -145,3 +145,27 @@ export function deriveRunView(
 
   return { phase, current, items, summary: phase === 'complete' ? summary : summary };
 }
+
+/**
+ * Issue #248: identical-failure circuit breaker. 3 CONSECUTIVE identical
+ * failure reasons within one run trip the breaker — the run pauses instead of
+ * burning the rest of the queue on the same systematic problem. A different
+ * reason resets the streak; 3 different reasons never trip it.
+ */
+export const BREAKER_MESSAGE = '3 attempts failed with the same reason — continue?';
+
+export class FailureBreaker {
+  private streak: string | null = null;
+  private count = 0;
+
+  /** Record one failure reason. True when the breaker just tripped. */
+  record(reason: string): boolean {
+    if (this.streak === reason) {
+      this.count += 1;
+    } else {
+      this.streak = reason;
+      this.count = 1;
+    }
+    return this.count >= 3;
+  }
+}

@@ -569,6 +569,14 @@ async function initStore(): Promise<void> {
       return msgs.map((m) => ({ ...m, body: m.snippet }));
     },
     onBlocker: (jobId, blocker) => {
+      // Issue #248: the run-level circuit-breaker blocker is not per-job —
+      // it goes to the modal only (no registry entry, nothing per-row).
+      if (blocker.kind === 'run-paused') {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
+        }
+        return;
+      }
       // Actify replication §1.4-2: main owns the registry — persist BEFORE
       // the broadcast so even a synchronous reload re-shows the modal.
       blockerRegistry?.register(jobId, blocker.kind, blocker.message);
@@ -1365,7 +1373,7 @@ function registerIpc(): void {
           } catch {
             // already terminal — leave it as history
           }
-        } else if (row.state === 'queued' && !row.excluded) {
+        } else if ((row.state === 'queued' || row.state === 'paused') && !row.excluded) {
           applyStore!.setExcluded(row.job_id, true);
           // Ledger: a global stop skips queued rows — reversal-style record.
           if (runOutcomesFile) {

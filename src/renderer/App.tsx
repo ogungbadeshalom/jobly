@@ -1498,7 +1498,9 @@ export default function App(): React.ReactElement {
                 ? 'CAPTCHA detected'
                 : applyBlocker.kind === 'profile-in-use'
                   ? 'Chrome profile in use'
-                  : 'Verification code needed'}
+                  : applyBlocker.kind === 'run-paused'
+                    ? 'Run paused'
+                    : 'Verification code needed'}
             </h2>
             <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 18 }}>{applyBlocker.message}</p>
             <button

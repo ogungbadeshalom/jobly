@@ -8,7 +8,8 @@ export type QueueState =
   | 'submitted'
   | 'interview'
   | 'failed'
-  | 'cancelled';
+  | 'cancelled'
+  | 'paused';
 
 export const QUEUE_STATES: QueueState[] = [
   'queued',
@@ -17,7 +18,8 @@ export const QUEUE_STATES: QueueState[] = [
   'submitted',
   'interview',
   'failed',
-  'cancelled'
+  'cancelled',
+  'paused'
 ];
 
 /**
@@ -35,7 +37,7 @@ export const QUEUE_STATES: QueueState[] = [
  * queued/filling rows) and `interview` is terminal.
  */
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
-  queued: ['filling', 'failed'],
+  queued: ['filling', 'failed', 'paused'],
   // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.
@@ -44,7 +46,11 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
   submitted: ['interview'],
   interview: [],
   failed: ['queued'],
-  cancelled: []
+  cancelled: [],
+  // Issue #248 circuit breaker: a paused row returns to the queue on user
+  // Continue, or is marked stopped (cancelled) by Stop. It survives restarts
+  // because it lives in the same sqlite row as every other state.
+  paused: ['queued', 'cancelled']
 };
 
 export function canTransition(from: QueueState, to: QueueState): boolean {
@@ -180,6 +186,7 @@ export class ApplyStore {
     this.ensureCancelledState();
     this.ensureExcludedColumn();
     this.ensureFitScoreColumn();
+    this.ensurePausedState();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -189,7 +196,7 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
         interview_preview TEXT NOT NULL DEFAULT '',
@@ -226,7 +233,7 @@ export class ApplyStore {
           url TEXT NOT NULL,
           source TEXT NOT NULL,
           state TEXT NOT NULL DEFAULT 'queued'
-            CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled')),
+            CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused')),
           error TEXT NOT NULL DEFAULT '',
           excluded INTEGER NOT NULL DEFAULT 0,
           interview_preview TEXT NOT NULL DEFAULT '',
@@ -267,6 +274,40 @@ export class ApplyStore {
   }
 
   /**
+   * Issue #248: dbs created before the 'paused' state carry a CHECK
+   * constraint that rejects it. SQLite can't ALTER a CHECK — same table
+   * rebuild as ensureCancelledState.
+   */
+  private ensurePausedState(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (!ddl || ddl.sql.includes('paused')) return;
+    this.db.run(`
+      CREATE TABLE applications_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        company TEXT NOT NULL,
+        url TEXT NOT NULL,
+        source TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'queued'
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused')),
+        error TEXT NOT NULL DEFAULT '',
+        excluded INTEGER NOT NULL DEFAULT 0,
+        interview_preview TEXT NOT NULL DEFAULT '',
+        fit_score INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO applications_new (id, job_id, title, company, url, source, state, error, excluded, fit_score, created_at, updated_at)
+        SELECT id, job_id, title, company, url, source, state, error, excluded, fit_score, created_at, updated_at FROM applications;
+      DROP TABLE applications;
+      ALTER TABLE applications_new RENAME TO applications;
+    `);
+  }
+
+  /**
    * Issue #32 (ux-1): databases created before the 'cancelled' state carry a
    * CHECK constraint that rejects it. SQLite can't ALTER a CHECK, so rebuild
    * the table when the constraint is stale. No-op for fresh dbs.
@@ -285,7 +326,7 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','failed','cancelled','paused')),
         error TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -555,8 +596,43 @@ export class ApplyStore {
     return this.getByJobId(jobId)!;
   }
 
-  setMeta(key: string, value: string): void {
-    this.db.run(
+  /**
+   * Issue #248 circuit breaker: move every queued (non-excluded) row to
+   * 'paused' with the run-level message. Paused rows survive a restart (plain
+   * sqlite state) and are invisible to queued() so the run stops burning jobs.
+   * Returns the job_ids paused.
+   */
+  pauseQueued(message: string): string[] {
+    const rows = this.all<RawRow>(
+      "SELECT * FROM applications WHERE state = 'queued' AND excluded = 0"
+    );
+    for (const r of rows) {
+      this.db.run(
+        "UPDATE applications SET state = 'paused', error = ?, updated_at = datetime('now') WHERE job_id = ?",
+        [message, r.job_id]
+      );
+    }
+    this.flush();
+    return rows.map((r) => r.job_id);
+  }
+
+  /**
+   * Issue #248: user pressed Continue — every paused row returns to the queue
+   * (error cleared). Returns the job_ids resumed.
+   */
+  resumePaused(): string[] {
+    const rows = this.all<RawRow>("SELECT * FROM applications WHERE state = 'paused'");
+    for (const r of rows) {
+      this.db.run(
+        "UPDATE applications SET state = 'queued', error = '', updated_at = datetime('now') WHERE job_id = ?",
+        [r.job_id]
+      );
+    }
+    this.flush();
+    return rows.map((r) => r.job_id);
+  }
+
+  setMeta(key: string, value: string): void {    this.db.run(
       'INSERT INTO apply_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [key, value]
     );
