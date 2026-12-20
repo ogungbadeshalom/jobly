@@ -26,6 +26,7 @@ import { classifyEmail } from './email-classify';
 import { scanInboxForInterviews } from './interview-scan';
 import { streamChat } from './llm';
 import { ApplyAgent, ProfileInUseError, isBusyInFlightError, killApplyBrowser } from './apply-agent';
+import { resolveUnknownSubmit } from './verify-unknown';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
@@ -1393,6 +1394,60 @@ function registerIpc(): void {
     // filled into the live form before the submit click.
     try {
       await agent!.submit(jobId, answers ?? {});
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // PR-C §3: resolve an UNKNOWN_SUBMIT item — (1) page confirmation via the
+  // gated browser re-probe, (2) IMAP confirmation-email search (read-only,
+  // apply-otp privacy rules: only the outcome leaves the path). Explicit
+  // user action — never an automatic retry.
+  ipcMain.handle('apply:verify', async (_e, jobId: string) => {
+    try {
+      const row = applyStore!.getByJobId(String(jobId ?? ''));
+      if (!row || row.state !== 'unknown-submit') {
+        return { ok: false, error: 'row is not in unknown-submit state' };
+      }
+      const res = await resolveUnknownSubmit({
+        company: row.company,
+        fetchMessages: async () => {
+          const cfg = settings!.getEmailConfig();
+          if (!cfg) return [];
+          const msgs = await fetchRecentMessages(
+            { host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password },
+            30
+          );
+          return msgs.map((m) => ({ uid: m.uid, from: m.from, subject: m.subject, date: m.date, body: m.snippet }));
+        }
+      });
+      if (res.outcome === 'submitted') {
+        applyStore!.verifyUnknownSubmit(row.job_id, 'submitted');
+      } else {
+        applyStore!.setNote(row.job_id, res.note);
+      }
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      return { ok: true, outcome: res.outcome, note: res.note };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // PR-C §3: explicit user resolution — "I applied manually / it's confirmed"
+  // or "it did not go through". Writes the outcome into the dedupe store
+  // either way (markUnknownSubmit already wrote the key).
+  ipcMain.handle('apply:resolve-unknown', (_e, jobId: string, outcome: 'submitted' | 'not-applied') => {
+    try {
+      if (outcome !== 'submitted' && outcome !== 'not-applied') {
+        return { ok: false, error: 'invalid outcome' };
+      }
+      applyStore!.verifyUnknownSubmit(String(jobId ?? ''), outcome);
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };

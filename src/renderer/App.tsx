@@ -596,6 +596,21 @@ export default function App(): React.ReactElement {
     }
   };
 
+  // PR-C: verify/resolve an unknown-submit row — auto-verify (page + inbox)
+  // or an explicit user outcome; refresh the queue either way.
+  const verifyUnknown = async (jobId: string, outcome?: 'submitted' | 'not-applied') => {
+    try {
+      if (outcome) {
+        await window.jobly.resolveUnknownSubmit(jobId, outcome);
+      } else {
+        await window.jobly.verifyUnknownSubmit(jobId);
+      }
+    } catch {
+      // IPC errors are non-fatal — the queue refresh below shows the state.
+    }
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+  };
+
   const retryApplication = async (jobId: string) => {
     await window.jobly.retryApplication(jobId);
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
@@ -1435,6 +1450,7 @@ export default function App(): React.ReactElement {
             submitting={submitting}
             submitError={submitError}
             onCancel={cancelApplication}
+            onVerify={verifyUnknown}
             onRetry={retryApplication}
             onRemove={removeApplication}
             onToggleExcluded={toggleExcluded}

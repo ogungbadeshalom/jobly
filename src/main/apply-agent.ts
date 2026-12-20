@@ -2294,18 +2294,42 @@ export class ApplyAgent {
       }
     }
     this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'submitApplication' });
-    const clicked = await clickSubmit(page).catch((err) => ({
-      ok: false,
-      error: String((err as Error).message ?? err)
-    }));
+    let clicked: { ok: boolean; error?: string };
+    try {
+      clicked = await clickSubmit(page);
+    } catch (err) {
+      clicked = { ok: false, error: String((err as Error).message ?? err) };
+    }
     if (!clicked.ok) {
       applyStore.setState(jobId, 'failed', clicked.error ?? 'submit click failed');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       return;
     }
-    applyStore.setState(jobId, 'submitted');
-    this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-    this.deps.onActivity?.({ executionId: jobId, type: 'completed', operation: 'submitApplication' });
+    // PR-C §3 two-phase submit: the click is OUT. From here no honest
+    // failure exists — a death/error before confirmation is UNKNOWN_SUBMIT
+    // (the application may exist; a guessed failure would retry and
+    // duplicate it). A live page that settled normally is the existing
+    // submitted contract; anything anomalous in this window lands here.
+    try {
+      await Promise.resolve(
+        (page as Page).waitForLoadState?.('domcontentloaded', { timeout: 10_000 })
+      ).catch(() => {});
+      const marker = await Promise.resolve(
+        (page as Page).evaluate?.(() => window.location.href)
+      ).catch(() => null);
+      if (page.isClosed?.() || marker === null || marker === undefined) {
+        throw new Error('page died after the submit click');
+      }
+      applyStore.setState(jobId, 'submitted');
+      applyStore.markApplied(jobId);
+      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      this.deps.onActivity?.({ executionId: jobId, type: 'completed', operation: 'submitApplication' });
+    } catch (err) {
+      // Post-click anomaly → UNKNOWN_SUBMIT. Never FAILED_*, never a retry.
+      applyStore.markUnknownSubmit(jobId, `post-click anomaly — outcome unknown (${String((err as Error).message ?? err).slice(0, 80)})`);
+      this.deps.onStateChange(jobId, 'unknown-submit', applyStore.getByJobId(jobId));
+      throw new Error(`submit click issued for ${jobId} but confirmation failed — outcome unknown — verify manually`);
+    }
   }
 
   /**
