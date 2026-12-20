@@ -25,7 +25,7 @@ import { fetchRecentMessages, testConnection } from './email-imap';
 import { classifyEmail } from './email-classify';
 import { scanInboxForInterviews } from './interview-scan';
 import { streamChat } from './llm';
-import { ApplyAgent, ProfileInUseError, isBusyInFlightError } from './apply-agent';
+import { ApplyAgent, ProfileInUseError, isBusyInFlightError, killApplyBrowser } from './apply-agent';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
@@ -1210,6 +1210,9 @@ function registerIpc(): void {
     // Issue #260: an explicit user restart lifts the run-stop latch armed by
     // apply:cancel-all — the auto-advance works again from here on.
     agent!.resumeRun();
+    // PR-A: an explicit run start re-arms the runtime gate (a previous STOP
+    // left autopilot_enabled=0; only the user restarts it).
+    applyStore!.enableAutopilot();
     // Issue #239: an EMPTY scope is a drained plan's "nothing may auto-start
     // until a new run re-opens it" marker. An explicit startApplyRun call
     // (Proceed / Start applying / a new plan) IS that new run — re-open the
@@ -1350,6 +1353,12 @@ function registerIpc(): void {
   // panel's Stop button.
   const stopAllApplyRows = (): { ok: boolean; cancelled?: number; skipped?: number; error?: string } => {
     try {
+      // PR-A (docs/control-plane-safety-design.md §3): the DB STOP runs FIRST
+      // — stop_epoch++ + autopilot_enabled=0 + every non-terminal row →
+      // cancelled, one batch. Kill-order rule: the durable fact commits before
+      // any browser teardown. The epoch IS the gate: the #260 latch below and
+      // every CAS re-proof compose with it.
+      applyStore!.stop();
       // Issue #260 (BUG-2): arm the hard stop BEFORE the sweep. agent.cancel()
       // below fires onStateChange, whose auto-advance (processNextQueued)
       // would otherwise pick the first not-yet-excluded queued row and start
@@ -1358,6 +1367,7 @@ function registerIpc(): void {
       // blocks the deferred advance singleFlight schedules after the guard
       // releases. Cleared only by an explicit user restart.
       agent!.stopRun();
+      void killApplyBrowser(agent!);
       const rows = applyStore!.list();
       // Issue #283 D5: cancelled (live rows) and skipped (queued rows, now
       // excluded) are counted separately so the stop narration reports
@@ -1407,6 +1417,8 @@ function registerIpc(): void {
     try {
       // Issue #260: an explicit user action lifts the run-stop latch.
       agent!.resumeRun();
+      // PR-A: an explicit retry re-arms the runtime gate.
+      applyStore!.enableAutopilot();
       const row = applyStore!.setState(jobId, 'queued');
       await agent!.processJob(jobId);
       return { ok: true, row };
@@ -1844,6 +1856,9 @@ app.whenReady().then(async () => {
   // Delayed + non-blocking: a slow/unreachable feed must never delay startup.
   {
     const launchSweep = setTimeout(() => {
+      // PR-A §6: scheduled ticks read autopilot_enabled from the DB every
+      // time — even read-only-looking sweeps exit immediately once stopped.
+      if (applyStore && !applyStore.controlAutopilotOn() && applyStore.controlArmed()) return;
       void runFreshSweepForChat({ silent: true }).catch(() => {
         // sweep failure at launch is silent by design — chat sweeps narrate
       });

@@ -9,7 +9,7 @@
 // dir — a re-login on protected sites is an accepted tradeoff (snapshot
 // semantics).
 import { chromium, type BrowserContext, type Page, type Frame } from 'playwright-core';
-import { spawn } from 'node:child_process';
+import { spawn, execSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -599,6 +599,33 @@ async function clickSubmit(page: Page): Promise<{ ok: boolean; error?: string }>
   return { ok: true };
 }
 
+/**
+ * PR-A §3 kill-order step 2–3: after the DB STOP transaction commits, tear
+ * the spawned browser down — graceful CDP close first (≤5s), then a
+ * tree-kill fallback that catches crash-handler children a polite close
+ * misses. Exported so the shell's stop path (index.ts) can run it after
+ * agent.close().
+ */
+export async function killApplyBrowser(agent: ApplyAgent, chromePid?: number): Promise<void> {
+  try {
+    // Graceful CDP close, bounded at 5s — a hung close must not out-wait the
+    // tree-kill fallback below.
+    await Promise.race([
+      agent.close(),
+      new Promise((r) => setTimeout(r, 5000))
+    ]);
+  } catch {
+    // fall through to the hard kill
+  }
+  if (chromePid) {
+    try {
+      execSync(`taskkill /PID ${chromePid} /T /F`, { stdio: 'ignore' });
+    } catch {
+      // already dead — taskkill exits non-zero when no such process exists
+    }
+  }
+}
+
 /** Small delay between fills so the typing looks human (user spec: fast but realistic). */
 const FIELD_DELAY_MS = 100;
 
@@ -1089,6 +1116,12 @@ export class ApplyAgent {
   private runStopped = false;
 
   /**
+   * PR-A: epoch captured at claim time (null = legacy, control plane not
+   * armed). Every acting path re-proves it against the DB before it acts.
+   */
+  private claimedEpoch: number | null = null;
+
+  /**
    * Issue #248: per-run identical-failure circuit breaker. Tripped on the 3rd
    * consecutive identical failure reason → the remaining queued rows pause
    * and the run-level blocker modal asks the user to continue or stop.
@@ -1167,6 +1200,7 @@ export class ApplyAgent {
 
   resumeRun(): void {
     this.runStopped = false;
+    this.claimedEpoch = null;
     this.breaker = new FailureBreaker();
     this.breakerTripped = false;
   }
@@ -1405,8 +1439,19 @@ export class ApplyAgent {
       return true;
     };
     try {
-      applyStore.setState(jobId, 'filling');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      // PR-A §4: queue-pop CAS — claim only while the DB says autopilot is on.
+      // The legacy setState path stays for un-armed stores (no control row
+      // written yet); once armed, changes!==1 means a stop raced us: do not act.
+      if (applyStore.controlArmed()) {
+        this.claimedEpoch = applyStore.getControl().stop_epoch;
+        const claim = applyStore.casClaim(jobId, `run-${this.claimedEpoch}`, this.claimedEpoch);
+        if (!claim.claimed) return;
+        this.deps.onStateChange(jobId, 'filling', applyStore.getByJobId(jobId));
+      } else {
+        this.claimedEpoch = null;
+        applyStore.setState(jobId, 'filling');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      }
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'started',
@@ -1488,6 +1533,13 @@ export class ApplyAgent {
         return;
       }
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
+      // PR-A §6: re-prove autopilot from the DB after the opening leg — a stop
+      // that landed while the launch/navigation was in flight must abort the
+      // run before any form interaction.
+      if (applyStore.controlArmed() && !applyStore.controlAutopilotOn()) {
+        applyStore.requeueOnInfraDeath(jobId);
+        return;
+      }
       // Locator cache (PR #204): a fresh navigation invalidates the previous
       // page's entries — the new page has a different fingerprint anyway,
       // this just keeps the LRU clean of dead keys.
@@ -2141,6 +2193,15 @@ export class ApplyAgent {
     const row = applyStore.getByJobId(jobId);
     if (!row || row.state !== 'awaiting-review') {
       throw new Error(`job ${jobId} is not awaiting review`);
+    }
+    // PR-A §5: pre-submit CAS — the last gate before the submit click. On an
+    // epoch mismatch (a stop raced the review) abort WITHOUT clicking; the
+    // row is already in whatever state the stop left it.
+    if (applyStore.controlArmed()) {
+      const cas = applyStore.casPreSubmit(jobId, this.claimedEpoch ?? row.epoch ?? 0);
+      if (!cas.ok) {
+        throw new Error(`pre-submit CAS lost for ${jobId} (epoch moved or state changed) — submit aborted without clicking`);
+      }
     }
     if (!this.page || this.page.isClosed()) {
       applyStore.setState(jobId, 'failed', 'agent page closed — retry to reload the form');
