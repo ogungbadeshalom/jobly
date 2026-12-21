@@ -120,7 +120,9 @@ export default function RunCard({
       >
         <span className="run-card-state">{STATE_LABEL[cardState]}</span>
         <span className="run-card-title">
-          {row.title} · {row.company}
+          <span className="run-card-company">{row.company}</span>
+          {' — '}
+          <span className="run-card-title-text">{row.title}</span>
         </span>
       </button>
       {cardState === 'failed' && row.error && (
@@ -128,7 +130,9 @@ export default function RunCard({
       )}
       {isExpanded && (
         <div className="run-card-body">
-          {events.length > 0 && <AgentActivity events={events} running={cardState === 'filling'} />}
+          {events.length > 0 && (
+            <AgentActivity events={events} running={cardState === 'filling'} defaultExpanded />
+          )}
           {cardState === 'needs-user' && blocker && (
             <div className="run-card-blocker" data-testid="run-card-blocker">
               <p>{blocker.message}</p>
