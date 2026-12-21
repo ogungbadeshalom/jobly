@@ -15,7 +15,8 @@
  * Pure + exported so it is unit-testable.
  */
 
-export const JOBPOND_VPS_DEFAULT = 'http://167.233.41.251:3120';
+// Issue #309: HTTPS migration — Cloudflare tunnel, valid cert, HTTP→HTTPS 301.
+export const JOBPOND_VPS_DEFAULT = 'https://jobpond.pitchr.com.ng';
 
 /** Legacy fixed mock port — only used before startMockJobPond binds. */
 export const JOBPOND_MOCK_FALLBACK = 'http://127.0.0.1:8787';

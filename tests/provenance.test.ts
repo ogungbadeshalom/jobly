@@ -46,7 +46,8 @@ describe.skipIf(!built)('build-pipeline provenance (out/ bundles contain the shi
   });
 
   it('the VPS default URL and the real search endpoint survive the bundle', () => {
-    expect(main).toContain('167.233.41.251');
+    // Issue #309: the default moved to the HTTPS domain.
+    expect(main).toContain('jobpond.pitchr.com.ng');
     expect(main).toContain('pool/search');
   });
 
