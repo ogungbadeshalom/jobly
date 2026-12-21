@@ -9,6 +9,7 @@
  * Failure KINDS extend friendly-failure's copy with Actify's taxonomy.
  */
 import type { ApplicationRow } from './apply-queue';
+import { classifyTaxonomy, taxonomyOfKind } from './failure-taxonomy';
 
 export type FailureKind =
   | 'already_applied'
@@ -67,6 +68,15 @@ export function classifyFailure(error: string): FailureKind {
   return 'unknown';
 }
 
+/**
+ * PR-J: an unknown-submit row is NEVER counted as success — its submit count
+ * is unknown until a PR-C verification resolves it. `classifyTaxonomy`
+ * (failure-taxonomy.ts) names the honest outcome: UNKNOWN_SUBMIT.
+ */
+export function countsAsSuccess(row: ApplicationRow): boolean {
+  return row.state === 'submitted' || row.state === 'interview';
+}
+
 export interface RunReportCounts {
   /** Rows whose form fill completed (awaiting review, or submitted after). */
   filled: number;
@@ -80,6 +90,8 @@ export interface RunReportCounts {
 export interface FailureReasonCount {
   kind: FailureKind;
   count: number;
+  /** PR-J: the design's taxonomy enum for this kind (free-form detail stays in `kind`). */
+  taxonomy: ReturnType<typeof taxonomyOfKind>;
 }
 
 export interface RunReport {
@@ -172,7 +184,7 @@ export function buildRunReport(
     byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
   }
   const failureReasons = [...byKind.entries()]
-    .map(([kind, count]) => ({ kind, count }))
+    .map(([kind, count]) => ({ kind, count, taxonomy: taxonomyOfKind(kind) }))
     .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
 
   // Final reason: stopped when work was still pending (user stop or hang);

@@ -1,6 +1,7 @@
 import initSqlJs, { Database } from 'sql.js';
 import { canonicalReqId } from './verify-unknown';
 import { fingerprintAts } from './ats-recipes';
+import { ApplyScheduler } from './apply-scheduler';
 
 /** States of an application in the apply queue (issue #17 scope item 6). */
 export type QueueState =
@@ -101,6 +102,15 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
 
 export function canTransition(from: QueueState, to: QueueState): boolean {
   return TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+/** PR-J scheduling: hostname of a job URL ('' when unparseable). */
+export function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
 }
 
 /** True for http(s) URLs whose host is 127.0.0.1, ::1 or localhost. */
@@ -220,6 +230,11 @@ export interface ReviewPayload {
 export class ApplyStore {
   private db: Database;
   private dbPath: string;
+  /**
+   * PR-J scheduling: created lazily (real deps injected at first use) — the
+   * store itself stays Electron-free and test-injectable.
+   */
+  scheduler: ApplyScheduler | null = null;
 
   constructor(_dbPath: string) {
     throw new Error('use ApplyStore.create()');

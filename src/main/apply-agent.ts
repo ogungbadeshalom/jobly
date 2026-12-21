@@ -402,6 +402,7 @@ import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { FailureBreaker, BREAKER_MESSAGE } from './apply-run';
+import type { ApplyScheduler } from './apply-scheduler';
 import { fillWithReadback, type LadderState } from './dom-readback';
 // C-Hybrid Phase 1: CDP-attach driver extracted (refactor, zero behavior
 // change). The agent acts on the browser ONLY through the Driver interface;
@@ -621,6 +622,14 @@ export interface AgentDeps {
    * 3-job plan kept processing the entire queue.
    */
   onScopeDrained?: () => void;
+  /**
+   * PR-J §Scheduling: when present, queue pickup consults the scheduler
+   * (per-domain serialization, 2–8 min gaps, daily cap, 8–22h window) before
+   * starting the next job. A not-ok decision leaves the row queued and
+   * schedules the retry. A function form resolves lazily (the shell creates
+   * the scheduler after the store). Unset = previous behavior byte-for-byte (tests).
+   */
+  scheduler?: ApplyScheduler | (() => ApplyScheduler | undefined);
 }
 
 // ─── C-Hybrid Phase 1: launch mechanics moved to src/main/drivers/cdp-driver.ts ──
@@ -1960,7 +1969,24 @@ export class ApplyAgent {
       }
     }
     const next = this.deps.applyStore.queued().find((r) => !scope || scope.has(r.job_id));
-    if (next) void this.processJob(next.job_id).catch(() => {});
+    if (next) {
+      // PR-J §Scheduling: consult the scheduler when wired. Not-ok → row stays
+      // queued; retry after the required wait (gap) or an hour (window/cap).
+      const scheduler = typeof this.deps.scheduler === 'function' ? this.deps.scheduler() : this.deps.scheduler;
+      if (scheduler) {
+        const decision = scheduler.canStart(next);
+        if (!decision.ok) {
+          const waitMs = decision.waitMs > 0 ? Math.min(decision.waitMs, 60 * 60_000) : 60 * 60_000;
+          setTimeout(() => this.processNextQueued(), waitMs);
+          return;
+        }
+        scheduler.recordStart(next, Date.now());
+      }
+      void this.processJob(next.job_id)
+        .catch(() => {})
+        .finally(() => scheduler?.recordEnd(next));
+      return;
+    }
     // (Empty-set scope: the find above returns nothing — the drained plan
     // blocks auto-pickup until the shell re-opens the scope.)
   }

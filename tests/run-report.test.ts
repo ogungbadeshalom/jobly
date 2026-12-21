@@ -80,7 +80,7 @@ describe('buildRunReport', () => {
     const report = buildRunReport(rows, { startedAt: Date.now() - 10_000, endedAt: Date.now(), stopOrigin: 'user' });
     expect(report.finalReason).toBe('stopped');
     expect(report.counts).toEqual({ filled: 1, failed: 1, skipped: 1, submitted: 1 });
-    expect(report.failureReasons).toEqual([{ kind: 'captcha', count: 1 }]);
+    expect(report.failureReasons).toEqual([{ kind: 'captcha', count: 1, taxonomy: 'CAPTCHA_FAILED' }]);
   });
 
   it('reports an error run with crashed sub-state when nothing succeeded', () => {
@@ -92,7 +92,7 @@ describe('buildRunReport', () => {
     expect(report.finalReason).toBe('error');
     expect(report.subState).toBe('crashed');
     // Both failures classify as crashed (window closed ≈ browser death).
-    expect(report.failureReasons).toEqual([{ kind: 'crashed', count: 2 }]);
+    expect(report.failureReasons).toEqual([{ kind: 'crashed', count: 2, taxonomy: 'INFRA' }]);
   });
 
   it('reports hung sub-state when the run timed out with rows stuck active', () => {
@@ -119,15 +119,15 @@ describe('buildRunReport', () => {
     // (nothing came of it — Actify's clean-exit rule), not a completion.
     expect(report.finalReason).toBe('error');
     expect(report.failureReasons).toEqual([
-      { kind: 'form_not_loaded', count: 3 },
-      { kind: 'already_applied', count: 2 }
+      { kind: 'form_not_loaded', count: 3, taxonomy: 'RECIPE_BROKEN' },
+      { kind: 'already_applied', count: 2, taxonomy: 'DUPLICATE' }
     ]);
   });
 
   it('uses the friendly copy for failed rows, never the raw error', () => {
     const rows = [row({ job_id: 'j1', state: 'failed', error: 'net::ERR_NAME_NOT_RESOLVED at xyz' })];
     const report = buildRunReport(rows, { startedAt: 0, endedAt: 5_000 });
-    expect(report.failureReasons).toEqual([{ kind: 'network', count: 1 }]);
+    expect(report.failureReasons).toEqual([{ kind: 'network', count: 1, taxonomy: 'INFRA' }]);
   });
 
   it('skipped counts cancelled rows only', () => {
