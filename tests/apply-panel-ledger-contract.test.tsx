@@ -78,10 +78,13 @@ describe('ApplyPanel ledger contract (flow step 7)', () => {
     render(
       <ApplyPanel
         {...ledgerProps}
+        variant="tab"
+        // u1 must sit inside page 1 of the Active section (first 20 rows),
+        // so the later view-log/verify assertions find it rendered.
         queue={[
+          row('u1', 'unknown-submit', { error: 'outcome unknown' }),
           ...many,
-          row('x1', 'queued', { excluded: 1 }),
-          row('u1', 'unknown-submit', { error: 'outcome unknown' })
+          row('x1', 'queued', { excluded: 1 })
         ]}
         onToggleExcluded={onToggleExcluded}
         onGetJobLog={onGetJobLog}
