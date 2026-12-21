@@ -26,8 +26,11 @@ export interface QuarantinedJob {
   /** Raw row snippet (≤200 chars) for diagnostics. */
   raw: string;
 }
-export interface JobPage {
-  jobs: Job[];
+/**
+ * PR-E: the return value IS the pre-PR jobs array, with quarantine data
+ * attached as extra non-index properties (array consumers are unaffected).
+ */
+export interface JobPage extends Array<Job> {
   quarantined: QuarantinedJob[];
   /** Recorded when the response carries one; never required (PR-E). */
   contract_version: string | null;
