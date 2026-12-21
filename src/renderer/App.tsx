@@ -207,6 +207,10 @@ export default function App(): React.ReactElement {
   // RunIndicator re-opens it. Survives close/open — run state lives in the
   // queue broadcast, not the modal.
   const [runMinimized, setRunMinimized] = useState(false);
+  // C-Hybrid flow step 1: the run modal only shows when a run went live in
+  // THIS session (a live onApplyQueue broadcast). Recovered rows from a
+  // previous session never pop the modal at launch.
+  const [runLive, setRunLive] = useState(false);
   const [unansweredByJob, setUnansweredByJob] = useState<Map<string, string[]>>(new Map());
   // Explicit-count plan scope (#239 follow-up): the jobIds of the active plan
   // card, so the run modal counts "N of <plan size>" instead of the whole
@@ -524,9 +528,9 @@ export default function App(): React.ReactElement {
   // V14-1 (approve-inverted queue): search results are queued by default —
   // every fetched job is auto-enqueued (enqueueJob is idempotent on job_id,
   // so re-fetched jobs just update their row) and the apply queue is shown.
-  // Consent rule: enqueueing NEVER starts the apply run — the agent only
-  // launches Chrome/forms when the user presses "Start applying" in the
-  // Applications panel (see startApply below).
+  // Consent rule: enqueueing NEVER starts the apply run — runs start from an
+  // explicit chat command (C-Hybrid flow step 2) or the plan card's Proceed;
+  // startApply remains only for the profile-in-use blocker's Retry path.
   const autoEnqueueJobs = async (results: Job[]) => {
     if (!results || results.length === 0) return;
     for (const job of results) {
@@ -655,6 +659,10 @@ export default function App(): React.ReactElement {
 
   useEffect(() => {
     refreshConversations();
+    // C-Hybrid flow step 1: the app opens STRAIGHT to chat — nothing modal at
+    // launch. The mount-time queue load feeds the ledger only; the run modal
+    // opens exclusively from a live onApplyQueue broadcast below (a run live
+    // in THIS session), never from rows recovered from a previous session.
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
     // Actify replication §1.4-2: re-show any unresolved blocker modal from
     // main's persisted registry — a reload must not hide a waiting blocker.
@@ -755,6 +763,9 @@ export default function App(): React.ReactElement {
         // previous run's end state was dismissed.
         setRunDismissed(false);
       }
+      // A live broadcast means a run exists in this session — the modal may
+      // show (and a completing broadcast keeps the end state visible).
+      setRunLive(true);
       applyFillingRef.current = fillingIds;
     });
     const unsubRunChat = window.jobly.onRunChat?.((run) => {
@@ -1480,9 +1491,6 @@ export default function App(): React.ReactElement {
             lastRunOutcomes={lastRunOutcomes}
             reviewError={reviewError}
             review={applyReview}
-            onStart={startApply}
-            profileId={applyProfile}
-            onProfileChange={setApplyProfile}
             onSubmit={submitApplication}
             submitting={submitting}
             submitError={submitError}
@@ -1530,10 +1538,10 @@ export default function App(): React.ReactElement {
           Issue #172: minimized hides it while the run continues (the floating
           indicator re-opens); Stop entire run cancels everything. */}
       {runMinimized ? (
-        <RunIndicator run={runView} onExpand={() => setRunMinimized(false)} />
+        <RunIndicator run={runLive ? runView : null} onExpand={() => setRunMinimized(false)} />
       ) : (
         <RunProgressModal
-          run={runDismissed && runView.phase === 'complete' ? { ...runView, phase: 'idle' } : runView}
+          run={!runLive || (runDismissed && runView.phase === 'complete') ? { ...runView, phase: 'idle' } : runView}
           report={runReport}
           onCancel={cancelApplication}
           onDismiss={() => setRunDismissed(true)}

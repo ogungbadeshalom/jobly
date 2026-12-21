@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useDialogA11y } from './dialog-a11y';
-import { ProfilePicker } from './ProfilePicker';
 import { groupQueue, QueueSection, pageCount, clampPage, pageWindow } from './apply-groups';
 
 /** Feature 5 (Actify replication): one per-job log entry (read-only). */
@@ -78,11 +77,6 @@ interface Props {
   /** Set when the submit IPC failed — shown as a visible error in the dialog (issue #32, ux-3).
    * Also carries cancel errors (lens fix): a failed "don't apply" must be visible, not swallowed. */
   submitError?: string | null;
-  onStart: () => void;
-  /** Issue #153: the selected named Chrome profile id ('default' = legacy).
-   * Unset → the picker renders nothing (tests/old callers unaffected). */
-  profileId?: string;
-  onProfileChange?: (id: string) => void;
   /** Submit the reviewed application. The second arg carries the answers the
    * user typed for this review's unmapped questions — they are filled into
    * the live form before clicking submit (issue #32, features-6). */
@@ -142,9 +136,6 @@ export function ApplyPanel({
   reviewError,
   submitting,
   submitError,
-  onStart,
-  profileId,
-  onProfileChange,
   onSubmit,
   onCancel,
   onVerify,
@@ -245,12 +236,10 @@ export function ApplyPanel({
     return null;
   }
 
-  const canStart = queue.some((r) => r.state === 'queued' && !r.excluded);
-  // Issue #244: the all-excluded dead-end — every queued row carries the
-  // "don't apply" flag, so nothing is startable yet the button still said
-  // "N in queue" with no explanation. Detect that state and say the way out.
-  const excludedCount = queue.filter((r) => r.excluded).length;
-  const allExcluded = !canStart && excludedCount > 0;
+  // C-Hybrid flow step 7: the panel is a read-only ledger — runs start from
+  // chat. The #244 dead-end explainer survives as a ledger hint: when every
+  // queued row is excluded, say the way out (re-include) in ledger vocabulary.
+  const allExcluded = queue.length > 0 && queue.every((r) => r.excluded);
 
   const learn = async (q: { id: string; label: string }) => {
     const answer = answers[q.id];
@@ -335,10 +324,6 @@ export function ApplyPanel({
               </select>
             </label>
           )}
-          {/* Issue #153: named browser profile picker — only when wired. */}
-          {onProfileChange && (
-            <ProfilePicker value={profileId ?? 'default'} onChange={onProfileChange} />
-          )}
           {onCollapse && !isTab && (
             <button
               className="apply-collapse"
@@ -349,35 +334,13 @@ export function ApplyPanel({
               ▾
             </button>
           )}
-          <button
-            className="apply-start"
-            onClick={onStart}
-            disabled={!canStart}
-            aria-describedby={allExcluded ? 'apply-start-hint' : undefined}
-          >
-            {/* Issue #112 defect 2: "Nothing queued" was wrong whenever rows
-                existed but none were startable (all failed/awaiting-review/
-                submitted). The label now reflects the actual queue. */}
-            {/* Issue #244: an all-excluded queue is a dead-end — count the
-                startable jobs (0) instead of implying the whole queue counts,
-                and show the hint that names the way out. Other non-startable
-                states (failed/awaiting-review) keep the N-in-queue label:
-                their rows already explain themselves. */}
-            {canStart
-              ? 'Start applying'
-              : queue.length === 0
-                ? 'Nothing queued'
-                : allExcluded
-                  ? '0 startable'
-                  : `${queue.length} in queue`}
-          </button>
-          {allExcluded && (
-            <p className="apply-start-hint" id="apply-start-hint" data-testid="apply-start-hint">
-              Every queued job is marked "Don't apply" — re-include some jobs to start applying.
-            </p>
-          )}
         </div>
       </div>
+      {allExcluded && (
+        <p className="apply-start-hint" id="apply-start-hint" data-testid="apply-start-hint">
+          Every queued job is marked "Don't apply" — re-include some jobs to apply to them.
+        </p>
+      )}
       <ul className="apply-queue">
         {isTab
           ? groupQueue(queue).map((section) => (

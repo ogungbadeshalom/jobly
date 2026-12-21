@@ -38,15 +38,15 @@ const JOBS: Job[] = [
 
 describe('ux-2: review pause is announced and focused', () => {
   it('queue state changes are inside an aria-live region', () => {
-    render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    render(<ApplyPanel queue={QUEUE} review={null} onSubmit={() => {}} onLearn={() => {}} />);
     const live = screen.getByText('Awaiting your review').closest('[aria-live]');
     expect(live).not.toBeNull();
     expect(live!.getAttribute('aria-live')).toBe('polite');
   });
 
   it('the review dialog receives keyboard focus when it appears', async () => {
-    const { rerender } = render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
-    rerender(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    const { rerender } = render(<ApplyPanel queue={QUEUE} review={null} onSubmit={() => {}} onLearn={() => {}} />);
+    rerender(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={() => {}} />);
     await waitFor(() => {
       const el = document.activeElement;
       expect(el).not.toBeNull();
@@ -56,8 +56,8 @@ describe('ux-2: review pause is announced and focused', () => {
 
   it('Escape in the review dialog closes it (focus returns to body/app)', async () => {
     const onDismiss = vi.fn();
-    const { rerender } = render(
-      <ApplyPanel queue={QUEUE} review={REVIEW} onDismissReview={onDismiss} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />
+    render(
+      <ApplyPanel queue={QUEUE} review={REVIEW} onDismissReview={onDismiss} onSubmit={() => {}} onLearn={() => {}} />
     );
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onDismiss).toHaveBeenCalled();

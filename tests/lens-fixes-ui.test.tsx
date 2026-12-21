@@ -40,7 +40,6 @@ describe('lens fix d: cancel errors surface, dialog stays open', () => {
         onCancel={onCancel}
         onRetry={() => {}}
         onSubmit={() => {}}
-        onStart={() => {}}
       />
     );
     fireEvent.click(screen.getByText(/Cancel — don't apply/i));
@@ -57,7 +56,6 @@ describe('lens fix d: cancel errors surface, dialog stays open', () => {
         onCancel={onCancel}
         onRetry={() => {}}
         onSubmit={() => {}}
-        onStart={() => {}}
       />
     );
     fireEvent.click(screen.getByText(/Cancel — don't apply/i));

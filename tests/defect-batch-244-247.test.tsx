@@ -37,76 +37,52 @@ const row = (id: string, state: ApplicationRowView['state'], excluded = false): 
   ...(excluded ? { excluded: 1 } : {})
 });
 
-// ── #244: startable-count label + excluded dead-end hint ─────────────────
+// ── #244: excluded dead-end hint (demoted to the ledger, C-Hybrid step 7) ──
 
-describe('#244 start applying button counts startable jobs', () => {
-  it('all rows queued+excluded: label names the trap and the way out', () => {
+describe('#244 excluded dead-end explainer in the ledger', () => {
+  it('all rows queued+excluded: no start button, the hint names the way out', () => {
     render(
       <ApplyPanel
         queue={[row('j1', 'queued', true), row('j2', 'queued', true), row('j3', 'queued', true)]}
         review={null}
-        onStart={() => {}}
         onRetry={() => {}}
       />
     );
-    const btn = screen.getByText('0 startable') as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
-    // The button must not say "3 in queue" as if pressing it could ever
-    // work — the count that matters is startable jobs (0).
-    expect(btn.textContent).not.toMatch(/^3 in queue$/);
+    expect(screen.queryByRole('button', { name: /start applying|in queue|startable/i })).toBeNull();
+    expect(screen.getByTestId('apply-start-hint').textContent).toMatch(/re-include/i);
   });
 
-  it('a disabled all-excluded queue surfaces the re-include hint', () => {
+  it('an all-excluded queue surfaces the re-include hint', () => {
     render(
       <ApplyPanel
         queue={[row('j1', 'queued', true), row('j2', 'queued', true)]}
         review={null}
-        onStart={() => {}}
         onRetry={() => {}}
       />
     );
-    expect(screen.getByTestId('apply-start-hint').textContent).toMatch(
-      /re-include some jobs to start applying/i
-    );
+    expect(screen.getByTestId('apply-start-hint').textContent).toMatch(/re-include/i);
   });
 
-  it('startable rows keep the plain "Start applying" label', () => {
+  it('startable rows show no dead-end hint', () => {
     render(
       <ApplyPanel
         queue={[row('j1', 'queued', true), row('j2', 'queued')]}
         review={null}
-        onStart={() => {}}
         onRetry={() => {}}
       />
     );
-    expect(screen.getByText('Start applying')).toBeTruthy();
+    expect(screen.queryByTestId('apply-start-hint')).toBeNull();
     expect(screen.queryByText(/excluded/i)).toBeNull();
   });
 
-  it('non-excluded dead ends (failed/awaiting-review) keep the N-in-queue label', () => {
-    render(
-      <ApplyPanel
-        queue={[row('j1', 'failed'), row('j2', 'awaiting-review'), row('j3', 'submitted')]}
-        review={null}
-        onStart={() => {}}
-        onRetry={() => {}}
-      />
-    );
-    expect(screen.getByText('3 in queue')).toBeTruthy();
-  });
-
-  it('the label shows the startable count when it differs from the queue size', () => {
+  it('header count stays the whole queue in every state', () => {
     render(
       <ApplyPanel
         queue={[row('j1', 'queued'), row('j2', 'queued'), row('j3', 'failed')]}
         review={null}
-        onStart={() => {}}
         onRetry={() => {}}
       />
     );
-    expect(screen.getByText('Start applying')).toBeTruthy();
-    // Header count stays the whole queue; the button label is startable-only
-    // when a subset is startable... (existing behavior: plain Start applying)
     expect(screen.getByTestId('apply-queue-count').textContent).toBe('(3)');
   });
 });

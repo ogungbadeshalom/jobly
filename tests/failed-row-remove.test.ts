@@ -95,7 +95,6 @@ describe('#188 ApplyPanel remove action', () => {
       React.createElement(ApplyPanel, {
         queue: [baseRow],
         review: null,
-        onStart: () => {},
         onSubmit: () => {},
         onRetry: () => {},
         onLearn: () => {},

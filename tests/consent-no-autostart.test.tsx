@@ -5,8 +5,9 @@ import * as helpers from './app-test-helpers';
 
 /**
  * Consent (critical user directive): a job search may auto-ENQUEUE results,
- * but it must NEVER auto-START applying. The only path to start the apply
- * run is an explicit "Start applying" button press in ApplyPanel.
+ * but it must NEVER auto-START applying. C-Hybrid flow step 2: the run starts
+ * from an explicit chat command — the renderer has NO start control at all
+ * (the panel is a read-only ledger, flow step 7).
  */
 
 afterEach(() => {
@@ -73,7 +74,7 @@ describe('consent: search never auto-starts applying', () => {
     expect(screen.queryByRole('button', { name: /start applying/i })).toBeNull();
   });
 
-  it('clicking "Start applying" is the trigger that starts processing', async () => {
+  it('enqueueing never calls startApply from the renderer — runs start from chat only (flow step 2)', async () => {
     const startApply = vi.fn(() => Promise.resolve({ ok: true, started: true }));
     const queueListeners: Listener[] = [];
     helpers.__setApiOverride({
@@ -88,8 +89,12 @@ describe('consent: search never auto-starts applying', () => {
     for (const fn of queueListeners) fn(QUEUE_ROWS);
     // Applications tab is hidden on start — select it like the user would
     fireEvent.click(screen.getByRole('button', { name: /^applications$/i }));
-    const btn = await screen.findByRole('button', { name: /start applying/i });
-    fireEvent.click(btn);
-    await waitFor(() => expect(startApply).toHaveBeenCalledTimes(1));
+    await screen.findByTestId('applications-view');
+    // The panel is a read-only ledger (flow step 7): there is no start button
+    // anywhere in the UI for the user to press, and nothing in the app calls
+    // startApply on its own.
+    expect(screen.queryByRole('button', { name: /start applying/i })).toBeNull();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(startApply).not.toHaveBeenCalled();
   });
 });

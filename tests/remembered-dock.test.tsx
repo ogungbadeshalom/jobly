@@ -38,7 +38,6 @@ describe('remembered answers dock (layout break regression)', () => {
       <ApplyPanel
         queue={[]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onRetry={() => {}}
         onLearn={() => {}}

@@ -1,61 +1,57 @@
-// Issue #112 defect 2: the ApplyPanel start button said "Nothing queued"
-// while 41 rows existed — the label only distinguished canStart true/false.
-// The label must reflect the actual queue count/state.
+// C-Hybrid flow step 7: the ApplyPanel start button is GONE (runs start from
+// chat). What this file pinned — the header queue count visible in every
+// state, and the #244 dead-end explainer — must keep working in the ledger.
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
 import { ApplyPanel, ApplicationRowView } from '../src/renderer/ApplyPanel';
 
-const row = (jobId: string, state: ApplicationRowView['state']): ApplicationRowView => ({
+const row = (jobId: string, state: ApplicationRowView['state'], over: Partial<ApplicationRowView> = {}): ApplicationRowView => ({
   job_id: jobId,
   title: `Role ${jobId}`,
   company: 'Acme',
   url: `https://ats.example/${jobId}`,
   source: 'greenhouse',
   state,
-  error: ''
+  error: '',
+  ...over
 });
 
-describe('apply start button label reflects the queue (issue #112 defect 2)', () => {
+describe('apply ledger header reflects the queue (issue #112 defect 2, demoted)', () => {
   afterEach(() => cleanup());
 
-  it('says "Nothing queued" only when the queue is actually empty', () => {
-    render(
-      <ApplyPanel
-        queue={[]}
-        review={{ jobId: 'j9', fields: [], unmapped: [], screenshot: null }}
-        onStart={() => {}}
-        onRetry={() => {}}
-      />
-    );
-    expect(screen.getByText('Nothing queued')).toBeTruthy();
+  it('never shows a start button in any state', () => {
+    render(<ApplyPanel queue={[row('j1', 'queued'), row('j2', 'failed')]} review={null} onRetry={() => {}} />);
+    expect(screen.queryByRole('button', { name: /start applying|nothing queued|in queue|startable/i })).toBeNull();
   });
 
-  it('never says "Nothing queued" while rows exist that are not startable', () => {
-    render(
-      <ApplyPanel
-        queue={[row('j1', 'awaiting-review'), row('j2', 'failed'), row('j3', 'submitted')]}
-        review={null}
-        onStart={() => {}}
-        onRetry={() => {}}
-      />
-    );
-    expect(screen.queryByText('Nothing queued')).toBeNull();
-    expect(screen.getByText('3 in queue')).toBeTruthy();
-  });
-
-  it('shows the queued count when rows are ready to apply', () => {
-    render(
-      <ApplyPanel
-        queue={[row('j1', 'queued'), row('j2', 'queued')]}
-        review={null}
-        onStart={() => {}}
-        onRetry={() => {}}
-      />
-    );
-    expect(screen.getByText('Start applying')).toBeTruthy();
-    // the header carries the live queue count in every state
+  it('header carries the live queue count in every state', () => {
+    render(<ApplyPanel queue={[row('j1', 'queued'), row('j2', 'queued')]} review={null} onRetry={() => {}} />);
     expect(screen.getByTestId('apply-queue-count').textContent).toBe('(2)');
+  });
+
+  it('an all-excluded queue shows the dead-end hint (ledger wording, no "start applying")', () => {
+    render(
+      <ApplyPanel
+        queue={[row('j1', 'queued', { excluded: 1 }), row('j2', 'queued', { excluded: 1 })]}
+        review={null}
+        onRetry={() => {}}
+        onToggleExcluded={() => {}}
+      />
+    );
+    expect(screen.getByTestId('apply-start-hint').textContent).toMatch(/re-include/i);
+    expect(screen.queryByTestId('apply-start-hint').textContent).not.toMatch(/start applying/i);
+  });
+
+  it('non-excluded queues show no dead-end hint', () => {
+    render(
+      <ApplyPanel
+        queue={[row('j1', 'failed'), row('j2', 'awaiting-review'), row('j3', 'submitted')]}
+        review={null}
+        onRetry={() => {}}
+      />
+    );
+    expect(screen.queryByTestId('apply-start-hint')).toBeNull();
   });
 });

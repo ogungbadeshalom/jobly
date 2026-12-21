@@ -139,7 +139,6 @@ describe('ApplyPanel exclude UI', () => {
       <ApplyPanel
         queue={[view({})]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onToggleExcluded={onToggleExcluded}
@@ -158,7 +157,6 @@ describe('ApplyPanel exclude UI', () => {
       <ApplyPanel
         queue={[view({ excluded: 1 })]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onToggleExcluded={onToggleExcluded}
@@ -171,23 +169,19 @@ describe('ApplyPanel exclude UI', () => {
     expect(onToggleExcluded).toHaveBeenCalledWith('j1', false);
   });
 
-  it('"Start applying" is disabled when every queued row is excluded', () => {
+  it('all-queued-excluded dead-end shows the ledger hint (no start button — flow step 7)', () => {
     render(
       <ApplyPanel
         queue={[view({ excluded: 1 })]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
       />
     );
-    // Issue #112 defect 2 + issue #244: with rows present but none startable
-    // because every queued row is marked "Don't apply", the button counts the
-    // startable jobs ("0 startable" — not the misleading "N in queue") and a
-    // hint names the way out.
-    const start = screen.getByRole('button', { name: /start applying|nothing queued|in queue|startable/i }) as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    expect(start.textContent).toBe('0 startable');
+    // Issue #112 defect 2 + issue #244, demoted to the ledger (C-Hybrid flow
+    // step 7): every queued row is marked "Don't apply" — the hint names the
+    // way out (re-include). There is no start button anymore.
+    expect(screen.queryByRole('button', { name: /start applying|nothing queued|in queue|startable/i })).toBeNull();
     expect(screen.getByTestId('apply-start-hint').textContent).toMatch(/re-include/i);
   });
 
@@ -196,7 +190,6 @@ describe('ApplyPanel exclude UI', () => {
       <ApplyPanel
         queue={[view({ state: 'awaiting-review' }), view({ state: 'failed', error: 'x', job_id: 'j2' })]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onToggleExcluded={() => {}}
