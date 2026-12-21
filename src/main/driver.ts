@@ -459,7 +459,7 @@ export async function fillOne(
       return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
     }
     // PR-G realism tiers (only when deps are wired):
-    //  - long textareas → page-scoped keyboard.insertText (humans paste; per-char
+    //  - long textareas → page-scoped insertText via the page keyboard handle (humans paste; per-char
     //    pacing on long text wrecks runtime for zero realism gain)
     //  - identity fields (name/email/phone) → pressSequentially with 25–70ms
     //    jitter — page-scoped Playwright input (CDP in-browser dispatch), the

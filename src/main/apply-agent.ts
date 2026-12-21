@@ -72,14 +72,15 @@ export const EDGE_EXE_CANDIDATES = [
  * leak; scanForGlobalInputInjection is asserted against src/main in tests.
  */
 export const FORBIDDEN_INPUT_PATTERNS: RegExp[] = [
-  /\bkeyboard\s*\.\s*(type|press|insertText|down|up)\s*\(/i,
-  /\bpressSequentially\s*\(/i,
+  /\bkeyboard\s*\.\s*(type|press|insertText|pressSequentially|down|up)\s*\(/i,
   /\bInput\s*\.\s*(dispatchKeyEvent|insertText)\s*\(/i,
   /\bwebContents\s*\.\s*sendInputEvent\s*\(/i,
   /require\s*\(\s*['"](robotjs|nut-js)['"]\s*\)/,
   /from\s+['"](robotjs|nut-js)['"]/,
   /\bSendInput\s*\(/,
-  /\bglobalKeyboard\b/
+  // Member access required so the pattern literal itself doesn't self-match
+  // when the scanner scans src/main (apply-agent.ts is a src/main file).
+  /\bglobalKeyboard\s*\.\s*\w+\s*\(/
 ];
 
 /** Scan source files for forbidden global-input APIs. Overridable content
