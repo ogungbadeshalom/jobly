@@ -1516,7 +1516,9 @@ export default function App(): React.ReactElement {
                   ? 'Chrome profile in use'
                   : applyBlocker.kind === 'run-paused'
                     ? 'Run paused'
-                    : 'Verification code needed'}
+                    : applyBlocker.kind === 'needs-user'
+                      ? 'Questions need your answer'
+                      : 'Verification code needed'}
             </h2>
             <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 18 }}>{applyBlocker.message}</p>
             <button

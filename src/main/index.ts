@@ -41,7 +41,7 @@ import { addToSeen } from './fresh-matches';
 import { QueueManager, type QueueRowLike } from './queue-manage';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { selectRunQueue } from './apply-run';
-import { shouldAutoSubmit, waitsForProceed } from './autonomy';
+import { shouldAutoSubmit, waitsForProceed, autoSubmitGateVerdict } from './autonomy';
 import { progressNarration } from './search-progress';
 import {
   failedSearchSnapshot,
@@ -505,15 +505,52 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
       }
-      // Full-auto: auto-approve through the normal submit path once the fill
-      // operation releases. Captcha/OTP blockers never reach onReview,
-      // unanswered required questions still pause for a human, and submitted
-      // remains reachable only from awaiting-review.
-      if (shouldAutoSubmit(settings!.getAutonomyMode(), payload)) {
+      // C-Hybrid Q4 auto-submit wrapper: submissions happen automatically
+      // (reviewBeforeSubmit default OFF), but the strengthened pre-submit
+      // gate REFUSES — routing the row to NEEDS_USER (awaiting-review +
+      // persisted blocker, resolved like CAPTCHA/OTP) — when unanswered
+      // required questions or forbidden-field ASK_USER results exist. This
+      // STRENGTHENS the gate; the closed-vocabulary hard rule (forbidden
+      // fields ALWAYS ASK_USER) is enforced in the agent and unaffected here.
+      const reviewBeforeSubmit = settings!.getReviewBeforeSubmit();
+      const askUserLabels = (payload.unmapped ?? [])
+        .map((u) => u.label)
+        .filter((l): l is string => typeof l === 'string' && l.length > 0);
+      const verdict = autoSubmitGateVerdict(reviewBeforeSubmit, payload.unansweredRequired, askUserLabels);
+      if (verdict === 'review') {
+        // shouldAutoSubmit (legacy full-auto path) keeps its old contract:
+        // only full-auto auto-submits, and only with a clean gate.
+        if (shouldAutoSubmit(settings!.getAutonomyMode(), payload)) {
+          const jobId = payload.jobId;
+          setImmediate(() => {
+            void agent!.submit(jobId, {}).catch(() => {});
+          });
+        }
+        return;
+      }
+      if (verdict === 'submit') {
         const jobId = payload.jobId;
         setImmediate(() => {
           void agent!.submit(jobId, {}).catch(() => {});
         });
+        return;
+      }
+      // verdict === 'needs-user': persist the blocker (registry → re-shown
+      // after reload) and surface the modal. The row STAYS awaiting-review —
+      // the review path (Approve / answers) remains how the user resolves it.
+      const detail = [
+        ...(payload.unansweredRequired ?? []),
+        ...askUserLabels
+      ].join('; ');
+      blockerRegistry?.register(payload.jobId, 'needs-user', detail || 'questions need your answer');
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send('apply:blocker', {
+            jobId: payload.jobId,
+            kind: 'needs-user',
+            message: detail || 'questions need your answer'
+          });
+        }
       }
     },
     onStateChange: (jobId, state, row) => {
@@ -1660,6 +1697,8 @@ function registerIpc(): void {
       memoryGatewayUrl: settings!.getPreference('memoryGatewayUrl'),
       memoryEnabled: settings!.getPreference('memoryEnabled'),
       autonomyMode: settings!.getAutonomyMode(),
+      // C-Hybrid Q4: review-before-submit toggle (default OFF = auto-submit).
+      reviewBeforeSubmit: settings!.getReviewBeforeSubmit(),
       // PR #204: configurable locate/grounding model (locate-model split).
       locateModel: settings!.getPreference('locateModel')
     }

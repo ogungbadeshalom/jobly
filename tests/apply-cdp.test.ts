@@ -24,14 +24,23 @@ import {
 const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
 
 describe('B1 — apply agent attaches to a real browser over CDP', () => {
+  // C-Hybrid Phase 1: the CDP-attach launcher was extracted into the driver
+  // module — these invariants follow the code there; behavior is unchanged.
+  const driverSrc = readFileSync(
+    join(__dirname, '..', 'src', 'main', 'drivers', 'cdp-driver.ts'),
+    'utf8'
+  );
+
   it('uses chromium.connectOverCDP instead of launchPersistentContext', () => {
-    expect(src).toContain('connectOverCDP');
+    expect(driverSrc).toContain('connectOverCDP');
+    expect(driverSrc).not.toContain('launchPersistentContext');
+    expect(src).toContain('connectOverCDP'); // doc header keeps naming the mechanism
     expect(src).not.toContain('launchPersistentContext');
   });
 
   it('spawns the browser executable itself (node child_process)', () => {
-    expect(src).toMatch(/from\s+['"]node:child_process['"]/);
-    expect(src).toContain('spawn(');
+    expect(driverSrc).toMatch(/from\s+['"]node:child_process['"]/);
+    expect(driverSrc).toContain('spawn(');
   });
 
   it('candidate paths cover both Chrome install dirs plus the Edge fallback', () => {

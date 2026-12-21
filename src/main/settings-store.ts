@@ -387,6 +387,20 @@ export class SettingsStore {
     this.setPreference('autonomyMode', mode);
   }
 
+  /**
+   * C-Hybrid Q4: "Review before submitting" — default FALSE (auto-submit
+   * on). When ON, each job pauses at the review gate as today; when OFF,
+   * only the strengthened gate (unanswered required / forbidden ASK_USER)
+   * still pauses.
+   */
+  getReviewBeforeSubmit(): boolean {
+    return this.getPreference<boolean>('reviewBeforeSubmit') === true;
+  }
+
+  setReviewBeforeSubmit(value: boolean): void {
+    this.setPreference('reviewBeforeSubmit', value);
+  }
+
   /** Preferences tab "data reset": wipe everything this store owns. */
   resetAll(): void {
     this.db.run(
