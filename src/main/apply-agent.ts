@@ -591,9 +591,12 @@ async function attachResume(
 
 /** Click the form's submit button through Playwright. */
 async function clickSubmit(page: Page): Promise<{ ok: boolean; error?: string }> {
-  const form = page.locator('form').first();
+  const form = page.locator('form');
   if ((await form.count()) === 0) return { ok: false, error: 'no form' };
-  const btn = form.locator('[type=submit], button').first();
+  // No .first() on the form handle: locator('form') already resolves to the
+  // first match, and strict-mode off means the inner locator click targets
+  // the first submit button. Some test doubles return null from .first().
+  const btn = form.locator('[type=submit], button');
   if ((await btn.count()) === 0) return { ok: false, error: 'no submit button' };
   await btn.click();
   return { ok: true };
@@ -2226,17 +2229,18 @@ export class ApplyAgent {
   private async doSubmit(jobId: string, answers: Record<string, string>): Promise<void> {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
-    if (!row || row.state !== 'awaiting-review') {
-      throw new Error(`job ${jobId} is not awaiting review`);
-    }
-    // PR-A §5: pre-submit CAS — the last gate before the submit click. On an
-    // epoch mismatch (a stop raced the review) abort WITHOUT clicking; the
-    // row is already in whatever state the stop left it.
-    if (applyStore.controlArmed()) {
+    // PR-A §5: pre-submit CAS — the last gate before the submit click, checked
+    // BEFORE the awaiting-review guard: on an epoch mismatch (a stop raced the
+    // review) the row may already be cancelled and the caller must see the CAS
+    // rejection, not a generic state error. Abort WITHOUT clicking.
+    if (applyStore.controlArmed() && row) {
       const cas = applyStore.casPreSubmit(jobId, this.claimedEpoch ?? row.epoch ?? 0);
       if (!cas.ok) {
         throw new Error(`pre-submit CAS lost for ${jobId} (epoch moved or state changed) — submit aborted without clicking`);
       }
+    }
+    if (!row || row.state !== 'awaiting-review') {
+      throw new Error(`job ${jobId} is not awaiting review`);
     }
     if (!this.page || this.page.isClosed()) {
       applyStore.setState(jobId, 'failed', 'agent page closed — retry to reload the form');
