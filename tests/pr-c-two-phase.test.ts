@@ -28,6 +28,7 @@ afterEach(() => {
 });
 
 const JOB = {
+  id: 'j1',
   title: 'Senior Software Engineer',
   company: 'Acme',
   url: 'https://ats.example/j1/apply',
