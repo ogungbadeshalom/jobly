@@ -55,13 +55,13 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
   } catch (err) {
     return { jobs: [], seenSkipped: 0, allIds: [], error: err instanceof Error ? err.message : String(err) };
   }
-  // PR-E: fetchFreshJobs returns the jobs array with quarantined/contract_version
-  // attached as extra properties; the sweep consumes the valid jobs (quarantined
-  // rows are warn-logged upstream).
-  const page = fetched;
+  // PR-E: fetchFreshJobs returns the bare jobs array (pre-PR shape) with
+  // quarantined/contract_version attached as extra non-breaking properties;
+  // the sweep consumes the valid jobs (quarantined rows are warn-logged upstream).
+  const jobs = fetched as unknown[];
 
-  const { fresh, seen } = splitNewAndSeen(page.jobs, seenIds);
-  const allIds = page.jobs.map((j) => String(j.id ?? '')).filter(Boolean);
+  const { fresh, seen } = splitNewAndSeen(jobs, seenIds);
+  const allIds = jobs.map((j) => String((j as { id?: unknown }).id ?? '')).filter(Boolean);
 
   if (!resume) {
     // No resume: present unscored (fit: null) — same contract as search-route.
