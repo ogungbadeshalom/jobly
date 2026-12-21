@@ -1032,7 +1032,10 @@ export class ApplyStore {
       "UPDATE applications SET lease_heartbeat = ?, updated_at = datetime('now') WHERE job_id = ?",
       [Date.now(), jobId]
     );
-    this.flush();
+    // No flush: a heartbeat has no durability requirement — if the process
+    // dies, the 30s lease reaper recovers the row from the last flush. The
+    // full-DB export + writeFileSync here (every ~10s, on the main thread)
+    // was the recurring freeze suspect (stability investigation).
   }
 
   /**
