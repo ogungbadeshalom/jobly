@@ -6,6 +6,37 @@
  */
 import type { ApplicationRow, QueueState } from './apply-queue';
 import { formatUnansweredRequired } from './field-mapping';
+import type { ApplyScheduler, ScheduledJob } from './apply-scheduler';
+
+/** Delay cap: re-check at most hourly (window/cap waits re-poll). */
+const MAX_WAIT_MS = 60 * 60_000;
+
+/**
+ * PR-J §Scheduling: the run loop's gate before starting the next job.
+ * Consults the scheduler; on `ok` records the start and runs `start()`.
+ * Otherwise re-polls after the required wait (gap) or, for window/cap holds,
+ * after an hour — the row simply stays queued. Returns the decision so tests
+ * (and the caller) can see why nothing fired.
+ */
+export function scheduleNextApply(
+  next: (ApplicationRow & ScheduledJob) | undefined,
+  deps: {
+    scheduler: ApplyScheduler;
+    start: () => void;
+    setTimer: (fn: () => void, ms: number) => unknown;
+  }
+): { started: boolean; decision: ReturnType<ApplyScheduler['canStart']> } {
+  if (!next) return { started: false, decision: { ok: true } };
+  const decision = deps.scheduler.canStart(next);
+  if (decision.ok) {
+    deps.scheduler.recordStart(next, Date.now());
+    deps.start();
+    return { started: true, decision };
+  }
+  const waitMs = decision.waitMs > 0 ? Math.min(decision.waitMs, MAX_WAIT_MS) : MAX_WAIT_MS;
+  deps.setTimer(() => deps.start(), waitMs);
+  return { started: false, decision };
+}
 
 export type RunStage = 'opening' | 'filling' | 'review';
 

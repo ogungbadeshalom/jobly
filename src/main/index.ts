@@ -14,6 +14,9 @@ import {
   recoverLastRunCounts,
   runOutcomesFilePath
 } from './apply-run-outcomes';
+import { ApplyJournal } from './apply-journal';
+import { ApplyScheduler } from './apply-scheduler';
+import { classifyTaxonomy } from './failure-taxonomy';
 import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
@@ -156,6 +159,8 @@ let plannedJobIds: Set<string> | null = null;
 let chromeProfileRoot: string | null = null;
 /** Actify replication §1.4-1: durable run-outcomes ledger path (apply-state/). */
 let runOutcomesFile: string | null = null;
+/** PR-J: append-only per-application journal (apply-state/apply-journal.jsonl). */
+let applyJournal: ApplyJournal | null = null;
 /** Actify replication §1.4-2: main-owned outstanding-blocker registry —
  * blockers survive a renderer reload and are re-shown on startup. */
 let blockerRegistry: OutstandingBlockerRegistry | null = null;
@@ -402,6 +407,28 @@ async function initStore(): Promise<void> {
   approvals = await ApprovalStore.create(path.join(userData, 'approvals.db'));
   applyStore = await ApplyStore.create(path.join(userData, 'apply.db'));
   runOutcomesFile = runOutcomesFilePath(userData);
+  // PR-J: apply journal (append-only JSONL) + the scheduler the queue pickup
+  // consults. Daily-cap count persists in apply_meta, resets by day key.
+  applyJournal = new ApplyJournal(userData);
+  {
+    const today = new Date().toISOString().slice(0, 10);
+    const raw = applyStore.getMeta('scheduler_day');
+    const count = Number(applyStore.getMeta('scheduler_count') ?? '0');
+    applyStore.scheduler = new ApplyScheduler(
+      {
+        now: Date.now,
+        rng: Math.random,
+        dayKeyOf: (t: number) => new Date(t).toISOString().slice(0, 10),
+        hourOf: (t: number) => new Date(t).getHours()
+      },
+      20,
+      (c) => {
+        applyStore!.setMeta('scheduler_day', today);
+        applyStore!.setMeta('scheduler_count', String(c));
+      }
+    );
+    applyStore.scheduler.setDayCount(raw ?? today, Number.isFinite(count) ? count : 0);
+  }
   // PR-B startup orphan sweep: run.json is a hint from a previous run. Kill
   // the leftover Chrome ONLY when its creation time matches AND the DB shows
   // no active run claiming that epoch; then clear the hint. DB is authority.
@@ -610,6 +637,19 @@ async function initStore(): Promise<void> {
           });
         }
       }
+      // PR-J: per-application journal — one line per terminal step with the
+      // honest taxonomy value alongside the free-form detail.
+      if (row && applyJournal && (state === 'failed' || state === 'submitted' || state === 'unknown-submit')) {
+        applyJournal.append({
+          jobId,
+          title: row.title,
+          company: row.company,
+          step: state.toUpperCase(),
+          result: state,
+          taxonomy: state === 'failed' ? classifyTaxonomy(row.error) : null,
+          detail: row.error || undefined
+        });
+      }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
       // state (submitted/failed/cancelled/awaiting-review) summarizing what
       // happened. Fire-and-forget; memory down never fails the run.
@@ -718,7 +758,10 @@ async function initStore(): Promise<void> {
     queueScope: () => plannedJobIds,
     onScopeDrained: () => {
       plannedJobIds = new Set();
-    }
+    },
+    // PR-J §Scheduling: gate queue pickup on the scheduler (gaps, cap, window,
+    // per-domain serialization).
+    scheduler: () => applyStore!.scheduler ?? undefined
   });
   // ── PR-B runtime wiring ──
   // Lease heartbeat: ~10s renewal on the claimed row (§Lease). A crashed apply
