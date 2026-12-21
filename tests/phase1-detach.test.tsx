@@ -141,7 +141,9 @@ describe('detach wiring in App', () => {
     fireEvent.click(await screen.findByTestId('run-detach'));
     expect(screen.getByTestId('run-detach-pill')).toBeTruthy();
     reattach?.();
-    expect(screen.getByTestId('run-card-j2')).toBeTruthy();
+    // onReattach flips runDetached in a microtask outside act — await the
+    // cards' return (findByTestId polls) instead of a sync getByTestId.
+    expect(await screen.findByTestId('run-card-j2')).toBeTruthy();
   });
 });
 
