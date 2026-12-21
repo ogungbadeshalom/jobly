@@ -169,12 +169,13 @@ describe('d. free-text results are never cached', () => {
     expect(c.getPromoted(key, 'm1')).toBeNull();
   });
 
-  it('input_type textarea/long-input is treated as free-text by the cache', () => {
-    const c = new FieldMappingCache();
-    const key = fieldCacheKey('ats', 'cover letter', 'textarea', '', '');
-    for (let i = 0; i < 3; i++) c.recordVerified(key, 'summary', 'm1');
-    // The key itself was created with input_type=textarea → never promoted.
-    expect(c.getPromoted(key, 'm1')).toBeNull();
+  it('input_type textarea/long-input is gated out by cacheable()', () => {
+    expect(FieldMappingCache.cacheable('textarea', 'cover letter')).toBe(false);
+    expect(FieldMappingCache.cacheable('text', 'cover letter')).toBe(false);
+    expect(FieldMappingCache.cacheable('text', 'first name')).toBe(true);
+    expect(FieldMappingCache.cacheable('email', 'email address')).toBe(true);
+    // The discipline: apply-agent only records verified fills when
+    // cacheable(input_type, label) — free-text results are used once.
   });
 });
 
