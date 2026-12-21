@@ -145,9 +145,6 @@ const api = {
     ipcRenderer.invoke('settings:seedAnswers', answers),
   setPreference: (key: string, value: unknown) =>
     ipcRenderer.invoke('settings:setPreference', key, value),
-  // Issue #297: 2Captcha key — write-only (value never comes back to the UI).
-  setCaptchaKey: (key: string) => ipcRenderer.invoke('settings:setCaptchaKey', key),
-  clearCaptchaKey: () => ipcRenderer.invoke('settings:clearCaptchaKey'),
   getPreference: (key: string) => ipcRenderer.invoke('settings:getPreference', key),
   // Issue #157: memory gateway status line (Settings → Preferences).
   getMemoryStatus: () => ipcRenderer.invoke('memory:status'),

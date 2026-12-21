@@ -243,6 +243,44 @@ describe('SettingsModal', () => {
     expect(screen.getByTestId('memory-status').textContent).toMatch(/3 local entries/);
   });
 
+  it('issue #311: Preferences tab renders NO captcha field or section', async () => {
+    __setApiOverride({
+      getSettings: () =>
+        Promise.resolve(settingsFixture({ captchaKeyConfigured: true }))
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Preferences' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preferences' }));
+    await screen.findByTestId('memory-url');
+    expect(screen.queryByTestId('captcha-key')).toBeNull();
+    expect(screen.queryByTestId('captcha-key-status')).toBeNull();
+    expect(screen.queryByText('CAPTCHA auto-solve')).toBeNull();
+    expect(screen.queryByLabelText(/2Captcha API key/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /2Captcha key/i })).toBeNull();
+  });
+
+  it('issue #311: preload exposes no setCaptchaKey/clearCaptchaKey', async () => {
+    // Source-level contract check: importing preload pulls in electron,
+    // so we sweep the source instead.
+    const src = await import('node:fs').then((fs) =>
+      fs.promises.readFile('src/preload/index.ts', 'utf8')
+    );
+    expect(src).not.toMatch(/setCaptchaKey|clearCaptchaKey/);
+  });
+
+  it('issue #311: settings:get payload construction contains no secret material', async () => {
+    const src = await import('node:fs').then((fs) =>
+      fs.promises.readFile('src/main/index.ts', 'utf8')
+    );
+    // Extract the settings:get handler block and sweep it for secrets.
+    const start = src.indexOf("ipcMain.handle('settings:get'");
+    expect(start).toBeGreaterThan(-1);
+    const block = src.slice(start, src.indexOf('ipcMain.handle', start + 10));
+    // hasPassword is a boolean flag (no secret value) — exempt.
+    const swept = block.replace(/hasPassword/g, '');
+    expect(swept).not.toMatch(/apiKey|api_key|token|password|baseUrl|JOBLY_|JOBPOND_|captchaCreds|captchaKey/);
+  });
+
   it('does not render when closed', () => {
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
     render(React.createElement(SettingsModal, { open: false, onClose: () => {} }));
