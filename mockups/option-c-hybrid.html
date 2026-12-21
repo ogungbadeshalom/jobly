@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Option C — Hybrid (live cards + detach)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117; color: #e6edf3;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.5; padding: 32px 16px 64px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { color: #8b949e; font-size: 13px; margin-bottom: 24px; }
+  .chat {
+    background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+    padding: 20px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .bubble { max-width: 78%; padding: 10px 14px; border-radius: 14px; }
+  .bubble.user { align-self: flex-end; background: #1f6feb; color: #fff; border-bottom-right-radius: 4px; }
+  .bubble.bot  { align-self: flex-start; background: #21262d; border: 1px solid #30363d; border-bottom-left-radius: 4px; }
+  .run-card {
+    align-self: stretch; background: #1c2128; border: 1px solid #30363d;
+    border-radius: 10px; overflow: hidden; font-size: 13px;
+  }
+  .run-card header {
+    padding: 10px 14px; border-bottom: 1px solid #30363d;
+    font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .rc-count { color: #58a6ff; font-weight: 500; }
+  .detach {
+    background: #30363d; color: #58a6ff; border: none; padding: 4px 10px;
+    border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .detach:hover { background: #1f6feb; color: #fff; }
+  .job { border-bottom: 1px solid #21262d; }
+  .job-row { padding: 9px 14px; display: flex; gap: 8px; align-items: center; }
+  .job-name { font-weight: 600; }
+  .job-role { color: #8b949e; }
+  .job-status { margin-left: auto; font-size: 12px; }
+  .st-done { color: #3fb950; }
+  .st-active { color: #58a6ff; }
+  .st-paused { color: #d29922; }
+  .steps { padding: 4px 14px 10px 34px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  .steps .ok::before { content: "✓ "; color: #3fb950; }
+  .steps .ok { color: #c9d1d9; }
+  .steps .cur { color: #58a6ff; }
+  .steps .note { color: #d29922; }
+  .queued { padding: 8px 14px; color: #8b949e; font-style: italic; }
+  .run-footer {
+    padding: 10px 14px; border-top: 1px solid #30363d; display: flex;
+    justify-content: space-between; align-items: center; color: #8b949e;
+  }
+  .pill {
+    align-self: flex-start; background: #1c2128; border: 1px solid #30363d;
+    border-radius: 999px; padding: 8px 16px; font-size: 13px; cursor: pointer;
+    color: #c9d1d9; display: inline-flex; gap: 8px; align-items: center;
+  }
+  .pill:hover { border-color: #58a6ff; }
+  .pill b { color: #58a6ff; font-weight: 600; }
+  .pill-label { color: #8b949e; font-size: 12px; margin-bottom: 4px; }
+  .toast {
+    align-self: flex-end; background: #1c2128; border: 1px solid #30363d;
+    border-left: 3px solid #d29922; border-radius: 8px; padding: 10px 14px;
+    font-size: 13px; max-width: 85%; box-shadow: 0 4px 12px rgba(0,0,0,.4);
+  }
+  .toast .t-title { font-weight: 600; margin-bottom: 2px; }
+  .caption {
+    margin-top: 14px; background: #161b22; border: 1px solid #30363d;
+    border-left: 3px solid #58a6ff; border-radius: 8px; padding: 12px 14px;
+    font-size: 13.5px; color: #c9d1d9;
+  }
+  section { margin-top: 28px; }
+  h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  ul.see { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  ul.see li { padding-left: 22px; position: relative; color: #c9d1d9; }
+  ul.see li::before { content: "→"; position: absolute; left: 0; color: #58a6ff; }
+  .proscons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pc { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 14px; font-size: 13px; }
+  .pc h3 { font-size: 13px; margin-bottom: 8px; }
+  .pc.pro h3 { color: #3fb950; }
+  .pc.con h3 { color: #f85149; }
+  .pc ul { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .pick {
+    margin-top: 28px; width: 100%; padding: 14px; font-size: 16px; font-weight: 600;
+    background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 10px;
+    cursor: pointer; transition: all .15s;
+  }
+  .pick:hover { border-color: #58a6ff; color: #58a6ff; }
+  .pick.picked { background: #238636; border-color: #238636; color: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Option C — Hybrid (live cards + detach)</h1>
+  <p class="subtitle">Option B's live card, plus a Detach button. Live while you watch; background when you don't.</p>
+
+  <div class="chat">
+    <div class="bubble user">apply to the 20 queued jobs</div>
+    <div class="bubble bot">Plan: 20 jobs, auto-submit on. Starting now — watch here, or detach and I'll keep going.</div>
+
+    <div class="run-card">
+      <header>
+        <span>Run #4 — live</span>
+        <span style="display:flex;gap:10px;align-items:center;">
+          <span class="rc-count">3/20 done</span>
+          <button class="detach">Detach</button>
+        </span>
+      </header>
+
+      <div class="job">
+        <div class="job-row">
+          <span>✓</span><span class="job-name">Arcsen</span><span class="job-role">— Senior UI/UX</span>
+          <span class="job-status st-done">Submitted</span>
+        </div>
+        <div class="steps">
+          <span class="ok">Opening page · Filled 14 fields · CAPTCHA solved · Submitted</span>
+        </div>
+      </div>
+
+      <div class="job">
+        <div class="job-row">
+          <span>●</span><span class="job-name">Stripe</span><span class="job-role">— Backend Engineer</span>
+          <span class="job-status st-active">Filling 9/14…</span>
+        </div>
+        <div class="steps"><span class="cur">Filling…</span></div>
+      </div>
+
+      <div class="job">
+        <div class="job-row">
+          <span>⏸</span><span class="job-name">Linear</span><span class="job-role">— Product Engineer</span>
+          <span class="job-status st-paused">Needs you</span>
+        </div>
+        <div class="steps"><span class="note">Asks salary expectations → answer in review</span></div>
+      </div>
+
+      <div class="queued">… 17 more queued</div>
+      <div class="run-footer"><span>Run #4 · 3/20 done</span></div>
+    </div>
+
+    <div>
+      <div class="pill-label">After clicking Detach, the card collapses to:</div>
+      <button class="pill" onclick="alert('Tap to re-attach — the live card re-expands right here.')">
+        ▶ Run #4 running in background — 3/20 · tap to re-attach
+      </button>
+    </div>
+
+    <div class="toast">
+      <div class="t-title">🔔 jobly — Run #4 needs you</div>
+      <div>Linear asks salary expectations</div>
+    </div>
+  </div>
+
+  <p class="caption">Live while you watch. Detaches if you close the app or walk away — keeps going, reports via notifications, re-attaches on return.</p>
+
+  <section>
+    <h2>What you'd see</h2>
+    <ul class="see">
+      <li>Same live per-job card as Option B while the app is open and you're watching.</li>
+      <li>Detach (or just closing chat) collapses it to a one-line background pill.</li>
+      <li>Needs-you moments arrive as Windows notifications while detached.</li>
+      <li>Coming back re-attaches: the card re-expands to full live state.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Pros &amp; cons</h2>
+    <div class="proscons">
+      <div class="pc pro">
+        <h3>Pros</h3>
+        <ul>
+          <li>Best of both: transparency when you want it, silence when you don't.</li>
+          <li>Nothing batches unseen — needs-you pings you wherever you are.</li>
+          <li>Chat stays clean once detached.</li>
+        </ul>
+      </div>
+      <div class="pc con">
+        <h3>Cons</h3>
+        <ul>
+          <li>Two presentation modes to build and keep consistent.</li>
+          <li>Slightly more complex mental model ("am I attached?").</li>
+          <li>Detach/re-attach transitions need polish to feel seamless.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <button class="pick" onclick="this.classList.add('picked'); this.textContent='✓ Picked C — Hybrid'">Pick C — Hybrid</button>
+</div>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive workflow demo — click through the whole flow</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117; color: #e6edf3;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.5; padding: 32px 16px 64px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { color: #8b949e; font-size: 13px; margin-bottom: 20px; }
+  .dots { display: flex; gap: 8px; justify-content: center; margin-bottom: 20px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #30363d; transition: all .2s; }
+  .dot.on { background: #58a6ff; transform: scale(1.2); }
+  .chat {
+    background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+    padding: 20px; min-height: 380px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .stage { display: none; flex-direction: column; gap: 12px; }
+  .stage.active { display: flex; }
+  .bubble { max-width: 78%; padding: 10px 14px; border-radius: 14px; }
+  .bubble.user { align-self: flex-end; background: #1f6feb; color: #fff; border-bottom-right-radius: 4px; }
+  .bubble.bot  { align-self: flex-start; background: #21262d; border: 1px solid #30363d; border-bottom-left-radius: 4px; }
+  .bubble.typing { color: #8b949e; font-style: italic; }
+  .card {
+    align-self: stretch; background: #1c2128; border: 1px solid #30363d;
+    border-radius: 10px; padding: 14px; font-size: 13.5px;
+  }
+  .card h3 { font-size: 14px; margin-bottom: 8px; }
+  .card h3 span { color: #58a6ff; font-weight: 500; }
+  .row { display: flex; gap: 8px; padding: 6px 0; align-items: baseline; border-bottom: 1px solid #21262d; }
+  .row:last-of-type { border-bottom: none; }
+  .row .name { font-weight: 600; }
+  .row .role { color: #8b949e; }
+  .row .status { margin-left: auto; font-size: 12px; }
+  .st-done { color: #3fb950; }
+  .st-active { color: #58a6ff; }
+  .st-ask { color: #d29922; }
+  .steps { color: #8b949e; font-size: 12px; margin-top: 2px; }
+  .steps .ok::before { content: "✓ "; color: #3fb950; }
+  .steps .ok { color: #c9d1d9; }
+  .chip {
+    display: inline-block; background: #2d2200; border: 1px solid #d29922; color: #d29922;
+    font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; margin-top: 8px;
+  }
+  .ask-box { border: 1px solid #d29922; border-radius: 8px; padding: 12px; }
+  .ask-q { font-weight: 600; color: #d29922; margin-bottom: 6px; }
+  .ask-meta { color: #8b949e; font-size: 12px; margin-bottom: 10px; }
+  input[type="text"] {
+    width: 100%; padding: 9px 12px; background: #0d1117; border: 1px solid #30363d;
+    border-radius: 8px; color: #e6edf3; font-size: 14px; margin-bottom: 10px;
+    font-family: inherit;
+  }
+  input[type="text"]:focus { outline: none; border-color: #58a6ff; }
+  .btn {
+    background: #1f6feb; color: #fff; border: none; padding: 9px 16px;
+    border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover { background: #388bfd; }
+  .btn.secondary { background: #21262d; border: 1px solid #30363d; color: #e6edf3; }
+  .btn.secondary:hover { border-color: #58a6ff; color: #58a6ff; }
+  .tally { display: flex; gap: 10px; margin: 6px 0 12px; }
+  .tally div {
+    flex: 1; text-align: center; background: #161b22; border: 1px solid #30363d;
+    border-radius: 8px; padding: 12px 4px;
+  }
+  .tally .num { font-size: 22px; font-weight: 700; }
+  .tally .lbl { font-size: 11px; color: #8b949e; }
+  .n-green { color: #3fb950; } .n-yellow { color: #d29922; } .n-grey { color: #8b949e; }
+  .next-row { display: flex; gap: 8px; }
+  .caption {
+    margin-top: 14px; text-align: center; color: #8b949e; font-size: 12.5px; font-style: italic;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Interactive workflow demo — click through the whole flow</h1>
+  <p class="subtitle">From "apply to 20 jobs" to the final tally, one click at a time.</p>
+
+  <div class="dots">
+    <div class="dot on" id="d1"></div><div class="dot" id="d2"></div>
+    <div class="dot" id="d3"></div><div class="dot" id="d4"></div>
+  </div>
+
+  <div class="chat">
+
+    <!-- STAGE 1 -->
+    <div class="stage active" id="s1">
+      <div class="bubble user">apply to 20 jobs</div>
+      <div class="bubble bot">Here's the plan:</div>
+      <div class="card">
+        <h3>Apply run — <span>20 jobs · auto-submit on</span></h3>
+        <div style="color:#8b949e;">I'll open each posting in Chrome, fill every field I can, solve CAPTCHAs, and submit. Anything I can't answer (like salary expectations) goes to review instead of guessing.</div>
+      </div>
+      <div class="bubble bot">Ready when you are.</div>
+      <div class="next-row">
+        <button class="btn" onclick="go(2)">Start run</button>
+      </div>
+    </div>
+
+    <!-- STAGE 2 -->
+    <div class="stage" id="s2">
+      <div class="bubble bot">Run started — streaming here:</div>
+      <div class="card">
+        <h3>Run #1 — live · <span>2/20 done</span></h3>
+        <div class="row">
+          <span>✓</span><span class="name">Arcsen</span><span class="role">— Senior UI/UX</span>
+          <span class="status st-done">Submitted</span>
+        </div>
+        <div class="steps"><span class="ok">Opening page · Filled 14 fields · CAPTCHA solved · Submitted</span></div>
+        <div class="row">
+          <span>✓</span><span class="name">Vercel</span><span class="role">— Frontend Engineer</span>
+          <span class="status st-done">Submitted</span>
+        </div>
+        <div class="row">
+          <span>●</span><span class="name">Linear</span><span class="role">— Product Engineer</span>
+          <span class="status st-ask">Needs you</span>
+        </div>
+        <div class="steps">Filling… hit a field I'm not allowed to answer:</div>
+        <span class="chip">❓ ASK USER — salary expectations</span>
+      </div>
+      <div class="next-row">
+        <button class="btn" onclick="go(3)">Review the question →</button>
+      </div>
+    </div>
+
+    <!-- STAGE 3 -->
+    <div class="stage" id="s3">
+      <div class="card ask-box">
+        <div class="ask-q">Linear — Product Engineer asks:</div>
+        <div style="margin-bottom:8px;">"What are your salary expectations for this role?"</div>
+        <div class="ask-meta">Paused at field 11/14 · run waits · the rest of the run continues in the meantime</div>
+        <input type="text" id="answer" placeholder="e.g. $140k–$160k, open to discussion" value="">
+        <button class="btn" onclick="answer()">Answer &amp; continue</button>
+      </div>
+      <div class="bubble bot typing" id="afterAnswer" style="display:none;">Saving answer for future Linear forms too… resuming run ▶</div>
+      <div class="next-row">
+        <button class="btn" id="skipTo4" style="display:none;" onclick="go(4)">See how the run ends →</button>
+      </div>
+    </div>
+
+    <!-- STAGE 4 -->
+    <div class="stage" id="s4">
+      <div class="bubble bot">Run #1 finished — here's the tally:</div>
+      <div class="card">
+        <h3>Run #1 — <span>finished in 14 min</span></h3>
+        <div class="tally">
+          <div><div class="num n-green">17</div><div class="lbl">submitted ✓</div></div>
+          <div><div class="num n-yellow">2</div><div class="lbl">need review</div></div>
+          <div><div class="num n-grey">1</div><div class="lbl">unknown</div></div>
+        </div>
+        <div style="color:#8b949e;">The 2 in review are posts that asked questions I wouldn't guess on. "Unknown" = the site gave no confirmation page; worth a manual peek.</div>
+      </div>
+      <div class="next-row">
+        <button class="btn secondary" onclick="alert('Opens the Applications ledger — every run, job, timestamp and outcome.')">Open Applications ledger</button>
+        <button class="btn secondary" onclick="go(1)">↻ Replay</button>
+      </div>
+    </div>
+
+  </div>
+
+  <p class="caption">Mock — the real run drives your actual Chrome. Click through to feel the flow.</p>
+
+  <button class="btn secondary" id="feelBtn" style="width:100%;margin-top:20px;padding:14px;font-size:16px;"
+    onclick="this.textContent='✓ Noted — this flow feels right'">This flow feels right</button>
+</div>
+
+<script>
+  function go(n) {
+    for (var i = 1; i <= 4; i++) {
+      document.getElementById('s' + i).classList.toggle('active', i === n);
+      document.getElementById('d' + i).classList.toggle('on', i <= n);
+    }
+    if (n === 4) {
+      for (var j = 1; j <= 4; j++) document.getElementById('d' + j).classList.add('on');
+    }
+  }
+  function answer() {
+    var v = document.getElementById('answer').value.trim();
+    if (!v) { document.getElementById('answer').focus(); return; }
+    document.getElementById('afterAnswer').style.display = '';
+    document.getElementById('skipTo4').style.display = '';
+  }
+  document.getElementById('answer').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') answer();
+  });
+</script>
+</body>
+</html>
