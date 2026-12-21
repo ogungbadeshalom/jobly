@@ -397,6 +397,7 @@ export async function clickApplyCandidate(
   // (issue #109): Workday's adventureButton click can be a router no-op.
   if (candidate.href && /\/apply\/?$|applyurl/i.test(candidate.href)) {
     try {
+      assertHttpUrl(candidate.href);
       await page.goto(candidate.href, {
         waitUntil: 'domcontentloaded',
         timeout: 45_000

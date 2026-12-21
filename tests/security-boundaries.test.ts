@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { searchJobs } from '../src/jobpond/client';
 
@@ -70,6 +70,18 @@ describe('security-1: job URL scheme validation at the client boundary', () => {
     // the goto call site must be guarded by an http(s) scheme check
     expect(src).toMatch(/assertHttpUrl|isHttpUrl|validateJobUrl/);
     expect(src).toMatch(/page\.goto\(/);
+  });
+
+  it('apply-hop direct page.goto validates candidate.href as http(s) first', () => {
+    const src = readFileSync(
+      join(__dirname, '..', 'src', 'main', 'apply-agent.ts'),
+      'utf8'
+    );
+    const start = src.indexOf('if (candidate.href &&');
+    const goto = src.indexOf('await page.goto(candidate.href', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(goto).toBeGreaterThan(start);
+    expect(src.slice(start, goto)).toContain('assertHttpUrl(candidate.href)');
   });
 
   it('exports a reusable http(s) URL validator used at both boundaries', async () => {
@@ -198,5 +210,39 @@ describe('security-2: jobs:approve validates renderer payloads', () => {
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
     // jobs:approve must not pass the raw renderer object straight to the store
     expect(src).toMatch(/jobs:approve[\s\S]{0,200}validate/);
+  });
+});
+
+describe('security-4: resume upload cannot overwrite app data', () => {
+  it('resume:upload copies into a dedicated resumes folder, not userData root', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+    const start = src.indexOf("ipcMain.handle('resume:upload'");
+    expect(start).toBeGreaterThan(-1);
+    const handler = src.slice(start, start + 1500);
+    expect(handler).toContain('resumesDir(');
+    expect(handler).not.toMatch(/copyFile\([^)]*path\.join\(app\.getPath\('userData'\),\s*base\)/);
+  });
+
+  it('storedResumePath confines names to resumesDir and refuses legacy app data', async () => {
+    const { resumesDir, storedResumePath } = await import('../src/main/resume-file');
+    const dir = mkdtempSync(join(process.cwd(), 'scratch', 'sec4-'));
+    try {
+      const userData = join(dir, 'userData');
+      mkdirSync(join(userData, 'resumes'), { recursive: true });
+      writeFileSync(join(userData, 'settings.db'), 'x');
+      // A tampered/uploaded name must never resolve to an app DB or credential file.
+      expect(storedResumePath(userData, 'settings.db')).toBe(join(resumesDir(userData), 'settings.db'));
+      expect(storedResumePath(userData, '../settings.db')).toBe(join(resumesDir(userData), 'settings.db'));
+      expect(storedResumePath(userData, '..')).toBeUndefined();
+      // Current uploads resolve in resumesDir; legacy userData-root resumes still resolve.
+      const current = join(userData, 'resumes', 'cv.pdf');
+      writeFileSync(current, 'x');
+      expect(storedResumePath(userData, 'cv.pdf')).toBe(current);
+      const legacy = join(userData, 'old.docx');
+      writeFileSync(legacy, 'x');
+      expect(storedResumePath(userData, 'old.docx')).toBe(legacy);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

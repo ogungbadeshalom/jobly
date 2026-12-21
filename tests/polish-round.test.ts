@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deriveProfile, extractName, extractEmail, extractPhone } from '../src/main/resume-parse';
+import { resumesDir } from '../src/main/resume-file';
 import { deriveFirstLastName, mapField, FormField } from '../src/main/field-mapping';
 import { ApplyStore, canTransition } from '../src/main/apply-queue';
 import { visibleApplyBrowser, resolveApiKey } from '../src/main/config';
@@ -101,10 +102,10 @@ describe('resume upload copies into userData', () => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  it('copyFile places the uploaded resume at userData/<basename>', async () => {
+  it('copyFile places the uploaded resume at userData/resumes/<basename>', async () => {
     // Mirrors the handler in src/main/index.ts (resume:upload): parse from the
-    // source, copy to userData, store basename. Uses a worktree-internal tmp
-    // fixture dir; Electron's userData path is simulated with a local dir.
+    // source, copy to userData/resumes, store basename. Uses a worktree-internal
+    // tmp fixture dir; Electron's userData path is simulated with a local dir.
     const dir = mkdtempSync(join(process.cwd(), 'scratch', 'polish-'));
     dirs.push(dir);
     const userData = join(dir, 'userData');
@@ -113,10 +114,13 @@ describe('resume upload copies into userData', () => {
     writeFileSync(src, 'SUMMARY\nEngineer. jane@example.com');
 
     const base = 'my-resume.txt';
-    const destPath = join(userData, base);
+    const destDir = resumesDir(userData);
+    mkdirSync(destDir, { recursive: true });
+    const destPath = join(destDir, base);
     writeFileSync(destPath, readFileSync(src)); // handler: fs.promises.copyFile
 
     expect(existsSync(destPath)).toBe(true);
+    expect(existsSync(join(userData, base))).toBe(false);
     expect(readFileSync(destPath, 'utf8')).toContain('Engineer');
     expect(deriveProfile(readFileSync(destPath, 'utf8')).email).toBe('jane@example.com');
   });

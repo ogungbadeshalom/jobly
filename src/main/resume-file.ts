@@ -7,6 +7,7 @@
  */
 import mammoth from 'mammoth';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { deriveProfile, ResumeProfile } from './resume-parse';
 
@@ -79,6 +80,28 @@ export async function extractPdfText(data: Uint8Array): Promise<string> {
 export async function extractDocxText(data: Uint8Array): Promise<string> {
   const { value } = await mammoth.extractRawText({ buffer: Buffer.from(data) });
   return value;
+}
+
+/** Uploaded resume copies live in their own folder so a filename can never collide with app data. */
+export function resumesDir(userData: string): string {
+  return path.join(userData, 'resumes');
+}
+
+/**
+ * Resolve a stored resume's local path, confined to resumesDir. Legacy
+ * uploads (userData root) still resolve when the name has a resume extension,
+ * so a tampered file_name can't point the apply agent at an app database.
+ */
+export function storedResumePath(userData: string, fileName: string): string | undefined {
+  const base = path.basename(fileName);
+  if (!base || base === '.' || base === '..') return undefined;
+  const current = path.join(resumesDir(userData), base);
+  if (fs.existsSync(current)) return current;
+  if (/\.(pdf|docx|doc|txt)$/i.test(base)) {
+    const legacy = path.join(userData, base);
+    if (fs.existsSync(legacy)) return legacy;
+  }
+  return current;
 }
 
 /**

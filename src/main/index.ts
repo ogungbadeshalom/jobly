@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ChatStore } from './db';
 import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
-import { parseResumeFile } from './resume-file';
+import { parseResumeFile, resumesDir, storedResumePath } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { OutstandingBlockerRegistry } from './apply-blockers';
@@ -344,7 +344,7 @@ function getProfileData(): ProfileData | null {
     phone: phone || undefined,
     // slice #3 stores the original upload next to the db so the agent can
     // attach it to file inputs
-    resumePath: p.fileName ? path.join(app.getPath('userData'), p.fileName) : undefined,
+    resumePath: storedResumePath(app.getPath('userData'), p.fileName),
     // Issue #185: optional cover letter — a PDF/DOCX in userData named
     // cover-letter.* is picked up automatically when present.
     coverLetterPath: (() => {
@@ -792,8 +792,11 @@ function registerIpc(): void {
     const base = path.basename(filePath);
     // Copy the resume into userData so the review payload's resume path
     // always points at a file the app owns (the original may move/disappear,
-    // and the apply agent needs a stable local path).
-    const destPath = path.join(app.getPath('userData'), base);
+    // and the apply agent needs a stable local path). Keep copies in a
+    // dedicated folder so uploaded names cannot overwrite app data files.
+    const destDir = resumesDir(app.getPath('userData'));
+    await fs.promises.mkdir(destDir, { recursive: true });
+    const destPath = path.join(destDir, base);
     await fs.promises.copyFile(filePath, destPath);
     const profile = await parseResumeFile(filePath);
     const saved = resumeStore!.save(profile, base);
