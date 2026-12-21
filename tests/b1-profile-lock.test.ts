@@ -19,7 +19,14 @@ import {
  *  - the fresh fallback dir is never the same path as the primary dir.
  */
 
+// C-Hybrid Phase 1: the CDP-attach launcher (and its retry logic) was
+// extracted into the driver module — these source invariants follow the code
+// there; behavior is unchanged. Shared helpers stay in apply-agent.ts.
 const agentSrc = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
+const driverSrc = readFileSync(
+  join(__dirname, '..', 'src', 'main', 'drivers', 'cdp-driver.ts'),
+  'utf8'
+);
 
 describe('B1: "Opening in existing browser session" is handled explicitly', () => {
   it('recognizes the existing-session message', () => {
@@ -35,8 +42,8 @@ describe('B1: "Opening in existing browser session" is handled explicitly', () =
 
   it('the launcher detects an early child exit and retries with a fresh dir', () => {
     // the spawn/wait path must consult isExistingSessionFailure and fall back
-    expect(agentSrc).toMatch(/isExistingSessionFailure/);
-    expect(agentSrc).toMatch(/cdpLaunchFallbackDir/);
+    expect(driverSrc).toMatch(/isExistingSessionFailure/);
+    expect(driverSrc).toMatch(/cdpLaunchFallbackDir/);
     // snapshot copy must skip the lock files (Singleton*) that a running
     // Chrome holds — copying them is what poisons the snapshot dir
     expect(agentSrc).toMatch(/singleton/i);
@@ -44,7 +51,7 @@ describe('B1: "Opening in existing browser session" is handled explicitly', () =
 
   it('the retry connects instead of failing the launch', () => {
     // one retry: catch → fallback spawnAndConnect with the fresh dir
-    expect(agentSrc).toMatch(
+    expect(driverSrc).toMatch(
       /catch[\s\S]{0,400}?isExistingSessionFailure[\s\S]{0,600}?cdpLaunchFallbackDir/
     );
   });

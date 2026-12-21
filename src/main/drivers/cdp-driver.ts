@@ -3,7 +3,7 @@
 // apply-agent.ts as a pure REFACTOR (zero behavior change): we spawn the
 // user's real Chrome (Edge fallback) with a minimal flag set and attach over
 // CDP — see tests/apply-cdp.test.ts for the pinned contract (connectOverCDP
-// used, launchPersistentContext never, spawn with minimal flags).
+// used, Playwright-owned profile launches never, spawn with minimal flags).
 //
 // This file also keeps the launch mechanics modules (spawn-and-connect,
 // launchForProfile, session persistence) that apply-agent re-exports so its
