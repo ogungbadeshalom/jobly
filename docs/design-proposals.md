@@ -208,11 +208,11 @@ research shows a strong technical user segment asking for it.
    - `Failed ✗` ← any `FAILED_*` / `CANCELLED` (taxonomy label shown in the card)
    - `Unknown SUBMIT ?` ← `UNKNOWN_SUBMIT` (never rendered as success, never auto-retried — PR-C rules hold on this surface too)
 4. **Needs-you moments:** forbidden-field question (PR-D closed vocabulary — `ASK_USER`), CAPTCHA fallback (no shipped key), OTP timeout → the card shows the question inline + a Windows notification fires. User answers in the card (input + "Answer & continue"). Answers flow through the existing `NEEDS_USER` → back-to-`QUEUED` resolution path; the LLM still never supplies values, only the user does.
-5. **Detach:** a `[Detach]` button collapses the whole run to a pill: "▶ Run #4 running in background — 3/20 · tap to re-attach". The run continues in the main process (already true — control plane). Closing the app does NOT kill the run (queue is persistent; on relaunch the pill re-attaches with live state — lease heartbeat + `run.json` sweep from PR-B are what make this honest). Notifications keep flowing for needs-you moments. STOP from the pill or from chat still fires the epoch transaction — stopping detached works identically to stopping attached.
+5. **Detach:** a `[Detach]` button collapses the whole run to a pill: "▶ Run #4 running in background — 3/20 · tap to re-attach". The run continues in the main process (already true — control plane). **Closing the app PAUSES the run** — queue rows persist; relaunch re-attaches and resumes from the queue (in-flight job restarts cleanly via the attempt path). The detach pill reflects paused state on relaunch. *(Builder-check resolution, owner decision 2026-12-21: pause-on-close accepted over an out-of-process worker — that is Phase-2-sized; revisit only if the owner later asks.)* Notifications keep flowing for needs-you moments while the app is open. STOP from the pill or from chat still fires the epoch transaction — stopping detached works identically to stopping attached. *(Builder-check Q3 additions: `run_id` → `chat_id` binding is needed for pill re-attach; Windows notification plumbing for needs-you moments while detached must be built — blockers currently only fire the in-app modal; STOP-from-pill already works via the epoch transaction.)*
 6. **Finish:** final tally card: "17 ✓ submitted · 2 need review · 1 unknown-submit" + `[Open Applications ledger]`. Unknown-submit items in the tally link to the PR-C resolution pair ("I applied manually / it's confirmed" · "it did not go through").
-7. **Applications panel = ledger only:** read-only history (per-job outcome, logs, filters). ALL start/queue/configure actions removed from it. Re-include stays (it's a ledger action).
-8. **Auto-submit default:** submissions happen automatically. Settings → "Review before submitting" toggle (default OFF). When ON, each job pauses at the review gate as today. When OFF, only forbidden-field questions pause — the PR-D never-auto-answer list (EEO, salary, work authorization, relocation, criminal history, attestations) is **hard**: auto-submit never bypasses it, default is ask.
-9. **Per-chat run history:** each chat conversation shows its own run cards in its timeline (chat-scoped, not global). The ledger remains global.
+7. **Applications panel = ledger only:** read-only history (per-job outcome, logs, filters). ALL start/queue/configure actions removed from it. Re-include stays (it's a ledger action). *(Builder-check Q5 demotion detail: remove onStart / profile-picker / config from `ApplyPanel.tsx`; keep ledger rows, pagination, filters, job-log dialog, re-include, unknown-submit resolution links.)*
+8. **Auto-submit default:** submissions happen automatically. Settings → "Review before submitting" toggle (default OFF). When ON, each job pauses at the review gate as today. When OFF, only forbidden-field questions pause — the PR-D never-auto-answer list (EEO, salary, work authorization, relocation, criminal history, attestations) is **hard**: auto-submit never bypasses it, default is ask. *(Builder-check Q4 gate addition: the auto-submit wrapper must refuse to submit when `unansweredRequired.length > 0` or forbidden-field `ASK_USER` results exist → route to `NEEDS_USER` instead. Strengthens the gate; ~20 lines in the shell's auto-submit wrapper.)*
+9. **Per-chat run history:** each chat conversation shows its own run cards in its timeline (chat-scoped, not global). The ledger remains global. *(Builder-check Q2 plumbing note: run cards are EPHEMERAL timeline items rendered from live queue state — not persisted messages; history comes from the ledger. Per-chat binding via `chat_id` on the run + `executionId` re-keyed as `apply-${runId}-${jobId}`.)*
 
 ## Requirements mapped from the owner's complaints (verbatim intent)
 
@@ -227,7 +227,7 @@ research shows a strong technical user segment asking for it.
 ## Constraints
 
 - Closed vocabulary + stop epoch + `UNKNOWN_SUBMIT` + all control-plane behaviors are IMMUTABLE (integrate, don't weaken)
-- Driver architecture: browser-use (https://github.com/browser-use/browser-use, Python) becomes the PRIMARY automation driver in Phase 2 — the current CDP/playwright-core attach becomes the FALLBACK behind a driver abstraction interface. Integration shape (Python sidecar process over IPC vs TypeScript reimplementation of its patterns) is an implementation decision the builder check must resolve; the owner accepts bundle-size/sidecar tradeoffs as long as it works well. Phase 1 (flow UI) is driver-agnostic and ships before Phase 2 (driver swap).
+- Driver architecture *(builder-check Q1 resolution, owner directive: browser-use as main, but constrained)*: **Driver interface extracted in Phase 1** (cheap refactor — `launchContext`/`launchForProfile` seams exist). The **CDP-attach TS driver remains PRIMARY** — it implements browser-use's useful patterns (frame-aware DOM extraction, consent-wall navigation, fill ladder with readback) in a deterministic, closed-vocabulary-safe way. **browser-use** (https://github.com/browser-use/browser-use, Python) slots in as an **OPTIONAL driver behind the interface WITHOUT its own LLM loop** (custom-action/restricted mode only) — its autonomous agent loop would violate the immutable closed vocabulary. browser-use's own Playwright-managed browser is incompatible with the real-Chrome fingerprint design; it supports `connect_over_cdp` for attach if ever needed. Phase 1 (flow UI) is driver-agnostic and ships before Phase 2 (driver swap).
 - Applications panel keeps pagination, filters, logs (QA-passed features)
 - Release hold in effect: this design merges to main; implementation follows but NO builds
 
@@ -235,6 +235,7 @@ research shows a strong technical user segment asking for it.
 
 1. Run-card chat components + activity-stream → chat-timeline plumbing
 2. Run detachment (pill state, re-attach, notifications)
+3. **Phase 1 scope addition (builder check): Driver interface extraction** (~1 day, driver-agnostic refactor using existing `launchContext`/`launchForProfile` seams)
 3. Auto-submit default + review toggle in settings
 4. Startup modal removal + panel demotion (remove start buttons, keep ledger)
 5. Per-chat run binding
@@ -242,7 +243,7 @@ research shows a strong technical user segment asking for it.
 
 ## Phase 2 — Driver swap
 
-Driver swap: introduce Driver interface; port the fill engine to browser-use as primary driver (Python sidecar or TS equivalent — builder check decides); CDP attach kept as fallback; canary/bot-detection checks before switching per-ATS behavior over.
+*(Amended by builder check Q1, owner directive: browser-use as main but constrained — see the driver-architecture constraint above.)* Driver swap: the Driver interface (extracted in Phase 1) gets a browser-use implementation as an OPTIONAL driver — custom-action/restricted mode only, NO autonomous LLM loop (closed vocabulary is immutable); the CDP-attach TS driver remains PRIMARY; browser-use's Playwright-managed browser is incompatible with the real-Chrome fingerprint design (use `connect_over_cdp` if attach is ever needed); canary/bot-detection checks before switching per-ATS behavior over.
 
 ## Approaches considered
 
