@@ -97,6 +97,102 @@ export function resolveProfileValue(
   }
 }
 
+/**
+ * PR-D — closed vocabulary. The model may only name profile keys or decline:
+ *   { "<field id>": { kind: 'FILL', profile_key } | { kind: 'ASK_USER' } | { kind: 'SKIP' } }
+ * Raw values never pass; anything schema-invalid resolves to ASK_USER.
+ */
+export type ClosedVocabAction =
+  | { kind: 'FILL'; profile_key: string }
+  | { kind: 'ASK_USER' }
+  | { kind: 'SKIP' };
+
+/**
+ * PR-D never-auto-answer list. These map to ASK_USER unless the user
+ * explicitly confirmed the corresponding profile field for auto-fill
+ * (`confirmedForAutoFill`, default off — mere presence is not consent).
+ */
+const FORBIDDEN_RE = new RegExp(
+  [
+    'eeo', 'self[-\\s]?iden', 'race', 'ethnicit', 'gender', 'veteran',
+    'disability', 'sexual[-\\s]?orientation', 'he[-\\s]?she[-\\s]?they\\s+identify',
+    'salary', 'compensation', 'pay\\s+(range|expect|rate)', 'wage',
+    'work\\s+authoriz', 'legally\\s+authoriz', 'sponsorship', 'sponsor\\s',
+    'visa\\s+(sponsor|status)', 'right\\s+to\\s+work',
+    'relocat', 'criminal', 'felony', 'convict', 'arrest', 'background\\s+check',
+    'attest', '\\bsign(ature|ing|ed)?\\b', 'e-?sign', 'agree\\s+to\\s+the', 'terms\\s+and\\s+conditions',
+    'legal\\s+agreement', 'non[-\\s]?compete',
+  ].join('|'),
+  'i',
+);
+
+export function isForbiddenField(label: string): boolean {
+  return FORBIDDEN_RE.test(label);
+}
+
+/** Profile fields gated behind explicit user confirmation (PR-D). */
+export function isUnconfirmedForbiddenKey(
+  profileKey: string,
+  profile: Record<string, unknown>,
+): boolean {
+  const flag = (profile as { confirmedForAutoFill?: Record<string, unknown> })
+    .confirmedForAutoFill?.[profileKey];
+  return flag !== true;
+}
+
+export interface ClosedVocabParseOpts {
+  profileKeys: Set<string>;
+  /** When given, forbidden labels force ASK_USER regardless of model output. */
+  fieldLabels?: Record<string, string>;
+  /** When given, a FILL of a forbidden-profile key requires user confirmation. */
+  profile?: Record<string, unknown>;
+}
+
+/**
+ * Parse the model response into per-field actions. Every field id we sent
+ * appears exactly once in the result; anything invalid → ASK_USER.
+ */
+export function parseClosedVocab(
+  sentIds: string[],
+  raw: unknown,
+  opts: ClosedVocabParseOpts,
+): Record<string, ClosedVocabAction> {
+  const out: Record<string, ClosedVocabAction> = {};
+  const parsed =
+    raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : null;
+  for (const id of sentIds) {
+    let a: ClosedVocabAction = { kind: 'ASK_USER' };
+    const entry = parsed?.[id];
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const kind = (entry as Record<string, unknown>).kind;
+      if (kind === 'SKIP') a = { kind: 'SKIP' };
+      else if (kind === 'ASK_USER') a = { kind: 'ASK_USER' };
+      else if (kind === 'FILL') {
+        const key = (entry as Record<string, unknown>).profile_key;
+        if (typeof key === 'string' && opts.profileKeys.has(key)) {
+          a = { kind: 'FILL', profile_key: key };
+        }
+      }
+    }
+    // b: never-auto-answer wins over any model output — including FILL.
+    const label = opts.fieldLabels?.[id];
+    if (a.kind === 'FILL' && (label === undefined || isForbiddenField(label))) {
+      a = { kind: 'ASK_USER' };
+    }
+    if (
+      a.kind === 'FILL' &&
+      opts.profile &&
+      isUnconfirmedForbiddenKey(a.profile_key, opts.profile)
+    ) {
+      a = { kind: 'ASK_USER' };
+    }
+    out[id] = a;
+  }
+  return out;
+}
+
 export interface Tier2Result {
   /** field id → concrete value (already resolved from the allowlist). */
   mappings: Record<string, string>;
