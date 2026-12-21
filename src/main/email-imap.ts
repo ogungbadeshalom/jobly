@@ -112,13 +112,24 @@ export function classifyImapError(err: unknown, config: ImapConfig): { error: st
 
 export async function testConnection(
   config: ImapConfig,
-  factory: ClientFactory = defaultFactory
+  factory: ClientFactory = defaultFactory,
+  timeoutMs = 30_000
 ): Promise<{ ok: boolean; error?: string; detail?: string }> {
   let client: ImapFlow | null = null;
   try {
     client = factory(config);
-    await client.connect();
-    return { ok: true };
+    // Issue #315: imapflow's connect() can hang past its own timeout on an
+    // unroutable host — bound the whole test so the UI always gets an answer.
+    const timedOut = Symbol('timeout');
+    const result = await Promise.race([
+      client.connect().then(() => ({ ok: true as const })),
+      new Promise((resolve) => setTimeout(() => resolve(timedOut), timeoutMs))
+    ]);
+    if (result === timedOut) {
+      const { error, detail } = classifyImapError(new Error('connection timed out'), config);
+      return { ok: false, error, detail };
+    }
+    return result;
   } catch (err) {
     const { error, detail } = classifyImapError(err, config);
     // Raw detail stays available for logs/support but is not what the user

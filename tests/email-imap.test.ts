@@ -105,6 +105,17 @@ describe('IMAP client (read-only)', () => {
     expect(result.error).not.toContain('CONNECT_TIMEOUT');
   });
 
+  it('issue #315: caps testConnection at ~30s when connect() never resolves (unroutable host)', async () => {
+    const factory = () =>
+      ({
+        connect: () => new Promise(() => {}),
+        logout: () => Promise.resolve()
+      }) as never;
+    const result = await testConnection(server.config, factory, 50);
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/timed out/i);
+  }, 2000);
+
   it('translates TLS certificate failures into a user-fixable message', async () => {
     const factory = () => {
       const err = new Error('unable to verify the first certificate');
