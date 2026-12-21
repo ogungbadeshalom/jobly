@@ -274,10 +274,34 @@ export async function mapUnmatched(
 }
 
 /** Strip a ```json fence if the model wrapped its output. */
-function stripFence(raw: string): string {
+export function stripFence(raw: string): string {
   const t = raw.trim();
   const m = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
   return m ? m[1] : t;
+}
+
+/**
+ * PR-D2: the closed-vocabulary prompt — the model may only name profile keys
+ * or decline (ASK_USER/SKIP); raw values are never an option.
+ */
+export function closedVocabPrompt(fields: MapperField[], profileKeys: Set<string>): string {
+  const fieldList = fields
+    .map((f) => `- id: ${JSON.stringify(f.id)} | label: ${JSON.stringify(f.label)} | type: ${f.type}`)
+    .join('\n');
+  const keys = [...profileKeys].map((k) => JSON.stringify(k)).join(', ');
+  return [
+    'You are filling a job application form. For each field below, choose ONE action.',
+    'Output ONLY JSON of the form {"<field id>": ACTION} where ACTION is exactly one of:',
+    '{"kind":"FILL","profile_key":"<key>"} | {"kind":"ASK_USER"} | {"kind":"SKIP"}.',
+    'profile_key MUST be one of the allowed keys below; NEVER output a raw value.',
+    'Use SKIP only for upload/attachment fields. No prose.',
+    '',
+    'FIELDS:',
+    fieldList,
+    '',
+    'ALLOWED PROFILE KEYS:',
+    keys,
+  ].join('\n');
 }
 
 /**

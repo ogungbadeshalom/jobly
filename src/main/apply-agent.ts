@@ -691,10 +691,18 @@ function cssEscape(value: string): string {
 
 // ─── TIER 2 + CACHE + TIER 3 (final architecture) ──────────────────────────
 
-import { buildValueAllowlist, mapUnmatched, makeLlmCall, LlmCallBudget } from './llm-mapper';
+import {
+  buildValueAllowlist,
+  makeLlmCall,
+  parseClosedVocab,
+  isForbiddenField,
+  closedVocabPrompt,
+  stripFence,
+  type ClosedVocabAction
+} from './llm-mapper';
 import { resolveLocateModel } from './config';
 import { LocateCache } from './locate-cache';
-import { MappingCache, cacheKey } from './mapping-cache';
+import { FieldMappingCache, fieldCacheKey } from './mapping-cache';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
@@ -743,8 +751,12 @@ export function planTier3Retry(results: FillResult[], retryDepth: number): Tier3
   return { retry: failed, needsHuman: false };
 }
 
-/** Per-session mapping cache (skips Tier 2 on a label-set hit). */
-export const mappingCache = new MappingCache();
+/**
+ * PR-D2: per-field closed-vocabulary cache (PR-D composite key + model-version
+ * pin). Verified fills accumulate here under the CURRENT model; a promoted
+ * entry (N>=3 verified, zero corrections) is the Layer-2 deterministic map.
+ */
+export const fieldCache = new FieldMappingCache();
 
 /**
  * Per-session locator cache (Midscene-pattern quick win, PR #204): resolved
@@ -1798,18 +1810,15 @@ export class ApplyAgent {
         }
       }
 
-      // ── TIER 2 (+ cache): LLM mapping of what Tier 0/0.5/1 left unmatched ──
-      // Cache key = ATS + company + label set. On a hit, Tier 2 is skipped
-      // entirely and the cached profile-key mapping is applied.
+      // ── TIER 2 (PR-D2 closed vocabulary): forbidden-first check → per-field
+      // FieldMappingCache → one closed-vocab LLM call. Values come ONLY from
+      // profile substitution; raw model output always resolves ASK_USER.
       const recipeClaimed = new Set([
         ...Object.keys(recipeMappings),
         ...Object.keys(semanticMappings)
       ]);
       const stillUnmapped = unmapped.filter((f) => !recipeClaimed.has(f.id));
       let tier2Values: Record<string, string> = {};
-      const labels = scrape.fields.map((f) => f.label || f.nameAttr || f.id);
-      const ckey = cacheKey(ats, row.company, labels);
-      const cached = mappingCache.get(ckey);
       if (stillUnmapped.length > 0) {
         // Issue #157: company history is the LAST-resort answer — profile /
         // settings / learned beat it; it only fills questions nothing else
@@ -1817,54 +1826,99 @@ export class ApplyAgent {
         const answerLookupForTier2 = (q: string): string =>
           this.deps.settingsLookup?.(q) ?? this.deps.learnedLookup(q) ?? companyContext;
         const answers: Record<string, string> = {};
-        for (const f of stillUnmapped) {
+        for (const f of stillUnmapped.filter((f) => !isForbiddenField(greenhouseLabel(f) || f.label || f.id))) {
           const a = answerLookupForTier2(f.label) ?? answerLookupForTier2(greenhouseLabel(f));
           if (a) answers[f.label || greenhouseLabel(f)] = a;
         }
-        if (cached) {
-          // Cache hit: cached field-id → profile-key mapping; resolve values
-          // from the profile only (same allowlist discipline as Tier 2).
-          const allow = buildValueAllowlist(profile, {});
-          for (const [fieldId, profileKey] of Object.entries(cached)) {
-            const value = (profile as unknown as Record<string, unknown>)[profileKey];
-            if (typeof value === 'string' && value.trim() !== '') {
-              tier2Values[fieldId] = value.trim();
-            } else if (allow[profileKey]) {
-              tier2Values[fieldId] = allow[profileKey];
-            }
+
+        // ── PR-D2: forbidden check runs FIRST — before any cache or LLM call.
+        // EEO/self-ID, salary, sponsorship, relocation, criminal history,
+        // attestations resolve to ASK_USER ALWAYS, even with a warm cache
+        // entry or a learned answer: those fields source ONLY from explicit
+        // user-confirmed profile fields.
+        const actionable = stillUnmapped.filter((f) => {
+          const label = greenhouseLabel(f) || f.label || f.id;
+          return !isForbiddenField(label);
+        });
+        // Forbidden fields never reach the cache or the model below — they
+        // stay unmapped → review-payload unmapped + unansweredRequired.
+
+        // ── PR-D2: FieldMappingCache (composite key + model-version pin) —
+        // the Layer-2 deterministic map, consulted before the LLM call.
+        const model = resolveLocateModel(this.deps.locateModelPrefs?.() ?? {});
+        const allow = buildValueAllowlist(profile, answers);
+        const cacheHits: Record<string, string> = {};
+        const cacheMissFields = actionable.filter((f) => {
+          const label = greenhouseLabel(f) || f.label || f.id;
+          const key = fieldCacheKey(ats, label, f.type, '', '');
+          const profileKey = fieldCache.getPromoted(key, model);
+          if (!profileKey) return true;
+          const value = allow[profileKey];
+          if (typeof value === 'string' && value.trim() !== '') {
+            cacheHits[f.id] = value.trim();
+            return false;
           }
-        } else {
-          const allowlist = buildValueAllowlist(profile, answers);
-          const budget = new LlmCallBudget();
+          return true;
+        });
+
+        let closedActions: Record<string, ClosedVocabAction> = {};
+        if (cacheMissFields.length > 0) {
+          const profileKeys = new Set(Object.keys(allow));
           // Locate-model split (PR #204 quick win): the Tier 2 mapping call is
           // a grounding-class call — it goes to the configured locate model
-          // (settings `locateModel` / JOBLY_LOCATE_MODEL) when set, else the
-          // current single model, byte-for-byte.
+          // when set, else the current single model, byte-for-byte.
           const callLLM =
             this.deps.llmCall ??
-            makeLlmCall({ model: resolveLocateModel(this.deps.locateModelPrefs?.() ?? {}) });
-          const tier2 = await mapUnmatched(
-            stillUnmapped.map((f) => ({ id: f.id, label: greenhouseLabel(f) || f.label, type: f.type })),
-            allowlist,
-            callLLM,
-            budget,
-          );
-          tier2Values = tier2.mappings;
-          // Cache the FIELD-ID → PROFILE-KEY direction (not values) so a hit
-          // never replays stale user data.
-          if (Object.keys(tier2.mappings).length > 0) {
-            // Re-derive keys by matching values back to the allowlist.
-            const valueToKey = new Map<string, string>();
-            for (const [k, v] of Object.entries(allowlist)) {
-              if (!valueToKey.has(v)) valueToKey.set(v, k);
-            }
-            const keyMapping: Record<string, string> = {};
-            for (const [fieldId, value] of Object.entries(tier2.mappings)) {
-              const k = valueToKey.get(value);
-              if (k) keyMapping[fieldId] = k;
-            }
-            if (Object.keys(keyMapping).length > 0) mappingCache.set(ckey, keyMapping);
+            makeLlmCall({ model });
+          const sentFields = cacheMissFields.map((f) => ({
+            id: f.id,
+            label: greenhouseLabel(f) || f.label,
+            type: f.type
+          }));
+          const raw = await callLLM(closedVocabPrompt(sentFields, profileKeys)).catch(() => '');
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(stripFence(raw));
+          } catch {
+            parsed = undefined; // malformed → every field ASK_USER
           }
+          // PR-D closed vocabulary: every action is FILL(profile_key)/ASK_USER/
+          // SKIP; raw values and unknown keys resolve to ASK_USER here.
+          closedActions = parseClosedVocab(
+            sentFields.map((f) => f.id),
+            parsed,
+            {
+              profileKeys,
+              fieldLabels: Object.fromEntries(sentFields.map((f) => [f.id, f.label]))
+            }
+          );
+        }
+
+        // Substitute FILL actions from the allowlist (never free text).
+        for (const f of actionable) {
+          const action = closedActions[f.id];
+          if (!action) continue;
+          if (action.kind === 'FILL') {
+            const value = allow[action.profile_key];
+            if (typeof value === 'string' && value.trim() !== '') {
+              tier2Values[f.id] = value.trim();
+            }
+          }
+          // ASK_USER / SKIP → the field stays unmapped; ASK_USER fields land
+          // in the review payload via finalUnmapped (existing flow).
+        }
+        for (const [fieldId, value] of Object.entries(cacheHits)) {
+          tier2Values[fieldId] = value;
+        }
+
+        // PR-F: record verified cache entries only for cacheable input types.
+        for (const f of actionable) {
+          const action = closedActions[f.id];
+          if (action?.kind !== 'FILL') continue;
+          const label = greenhouseLabel(f) || f.label || f.id;
+          if (!FieldMappingCache.cacheable(f.type, label.toLowerCase())) continue;
+          const key = fieldCacheKey(ats, label, f.type, '', '');
+          fieldCache.recordVerified(key, action.profile_key, model);
         }
       }
       const tier2Mapped = Object.entries(tier2Values).map(([fieldId, value]) => {

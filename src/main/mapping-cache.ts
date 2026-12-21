@@ -129,6 +129,10 @@ export class FieldMappingCache {
   size(): number {
     return this.store.size;
   }
+
+  clear(): void {
+    this.store.clear();
+  }
 }
 
 export class MappingCache {
