@@ -33,6 +33,7 @@ export interface SettingsView {
     memoryGatewayUrl?: unknown;
     memoryEnabled?: unknown;
     autonomyMode?: unknown;
+    reviewBeforeSubmit?: unknown;
   };
 }
 
@@ -242,6 +243,15 @@ export default function SettingsModal(props: {
   const autonomyMode = normalizeAutonomyMode(settings?.prefs.autonomyMode);
   const setAutonomyMode = async (mode: AutonomyMode) => {
     await window.jobly.setPreference('autonomyMode', mode);
+    await reload();
+  };
+
+  // C-Hybrid Q4: "Review before submitting" — default OFF (auto-submit on).
+  const toggleReviewBeforeSubmit = async () => {
+    // Default OFF — an unset pref counts as false, so toggling flips from
+    // the effective value.
+    const current = settings?.prefs.reviewBeforeSubmit === true;
+    await window.jobly.setPreference('reviewBeforeSubmit', !current);
     await reload();
   };
 
@@ -548,6 +558,22 @@ export default function SettingsModal(props: {
                 <p className="hint">
                   How much Jobly does on its own. Captcha stops and daily safety limits apply in
                   every mode.
+                </p>
+                <label className="toggle-row" htmlFor="pref-review-before-submit">
+                  {/* C-Hybrid Q4: default OFF — applications submit
+                      automatically; forbidden questions always pause. */}
+                  <input
+                    id="pref-review-before-submit"
+                    type="checkbox"
+                    checked={settings.prefs.reviewBeforeSubmit === true}
+                    onChange={toggleReviewBeforeSubmit}
+                  />
+                  Review before submitting
+                </label>
+                <p className="hint">
+                  When on, every application pauses for your review before it is submitted.
+                  When off, applications submit automatically — questions Jobly must not
+                  answer for you always pause.
                 </p>
                 {(
                   [

@@ -8,11 +8,21 @@
 // DPAPI-encrypted cookies from a copied profile may not decrypt in the copied
 // dir — a re-login on protected sites is an accepted tradeoff (snapshot
 // semantics).
-import { chromium, type BrowserContext, type Page, type Frame } from 'playwright-core';
-import { spawn, execSync } from 'node:child_process';
+import type { BrowserContext } from 'playwright-core';
+import { execSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Driver, DriverPage } from './driver';
+import {
+  scrapeFields,
+  fillOne,
+  clickSubmit,
+  attachResume,
+  dismissConsentWall,
+  clickApplyCandidate,
+  findApplyCandidateOnPage
+} from './driver';
 import {
   FormField,
   ProfileData,
@@ -21,18 +31,7 @@ import {
   unansweredRequiredFields,
   formatUnansweredRequired
 } from './field-mapping';
-import {
-  ProfileRegistry,
-  DEFAULT_PROFILE_ID,
-  ProfileRecord
-} from './profile-registry';
-import {
-  readSession,
-  writeSession,
-  clearSession,
-  isSessionFresh,
-  SessionRecord
-} from './profile-session';
+import type { ProfileRegistry } from './profile-registry';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
 import type { ActivityType } from './agent-activity';
@@ -278,333 +277,21 @@ export function assertAgentWindowIsolated(
   // null/no id = the Playwright-owned process: trivially isolated.
 }
 
-/** Enumerate form fields via Playwright locator/eval APIs — same shape as v1.
- * Issue #104: frame-aware — iCIMS renders its apply form inside
- * #icims_content_iframe, so the main-frame probe alone sees an empty page.
- * Each same-origin child frame is probed; the frame with a real form wins. */
-export async function scrapeFields(page: Page): Promise<
-  { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
-> {
-  const scrapeOne = async (scope: Page | Frame): Promise<
-    { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
-  > => {
-    try {
-      // Issue #109: formless scraping — the collector does NOT require a
-      // <form> wrapper (Workday's apply form is bare React inputs). When a
-      // form exists its controls are preferred; otherwise document-wide.
-      // collectFields is fully self-contained, so its source can be shipped
-      // into the page as an expression string (closures over module scope do
-      // NOT survive Playwright's serialization).
-      const result = await scope.evaluate(
-        `(${collectFields.toString()})(document)` as never
-      );
-      return result as
-        | { ok: true; fields: FormField[]; submitText: string }
-        | { ok: false; error: string };
-    } catch (err) {
-      return { ok: false, error: String((err as Error).message ?? err) };
-    }
-  };
-
-  // Main frame first; then any child frames (iCIMS: the form is in a child).
-  // A child frame's result wins when the main frame has no usable form.
-  const mainResult = await scrapeOne(page);
-  if (mainResult.ok && mainResult.fields.length > 0) return mainResult;
-  const framesFn = (page as Page & { frames?: () => Frame[] }).frames;
-  if (typeof framesFn === 'function') {
-    for (const frame of framesFn.call(page)) {
-      if (frame === (page as unknown as Frame)) continue; // main already probed
-      const r = await scrapeOne(frame as unknown as Page);
-      if (r.ok && r.fields.length > 0) return r;
-    }
-  }
-  return mainResult;
-}
-
-/**
- * Issue #109: dismiss cookie/consent walls (OneTrust, Workday's own banner)
- * that mask both the Apply control and the form. Clicks an obvious
- * accept/decline button; failure is fine (no wall present). Self-contained
- * for page.evaluate serialization.
- */
-export async function dismissConsentWall(page: Page): Promise<boolean> {
-  return await page.evaluate(() => {
-    const texts = [
-      /^(accept|agree|allow)( all)?( cookies)?$/i,
-      /^accept all$/i,
-      /^accept and close$/i,
-      /^decline$/i,
-      /^reject( all)?$/i
-    ];
-    const btn = Array.from(document.querySelectorAll('button, a')).find((b) => {
-      const t = (b.textContent ?? '').trim();
-      return texts.some((re) => re.test(t));
-    });
-    if (!btn) return false;
-    (btn as HTMLElement).click();
-    return true;
-  });
-}
-
-/**
- * Issue #109: click an Apply candidate with Workday fallbacks — the
- * adventureButton anchor's href navigates to itself, so a plain Playwright
- * click can be a no-op on the SPA router; a data-automation-id locator and
- * a JS click are tried before declaring failure. Frame-aware.
- */
-export async function clickApplyCandidate(
-  page: Page,
-  candidate: { text: string; href: string; selector: string }
-): Promise<boolean> {
-  const scopes: Array<Page | Frame> = [page, ...page.frames()];
-  for (const scope of scopes) {
-    // 1. The candidate's own selector.
-    if (candidate.selector.startsWith('#') || candidate.selector.startsWith('a[')) {
-      try {
-        await (scope as Frame).locator(candidate.selector).first().click({ timeout: 5_000 });
-        return true;
-      } catch { /* next */ }
-    }
-    // 2. data-automation-id containing apply (Workday adventureButton).
-    try {
-      const byData = (scope as Frame).locator('[data-automation-id*="pply" i]').first();
-      if ((await byData.count()) > 0) {
-        await byData.click({ timeout: 5_000 });
-        return true;
-      }
-    } catch { /* next */ }
-    // 3. JS-level click on the best text match (SPA-router safe).
-    try {
-      const did = await (scope as Frame).evaluate((text: string) => {
-        const needle = text.trim().toLowerCase();
-        const el = Array.from(
-          document.querySelectorAll('a, button, input[type="button"], input[type="submit"], [role="button"]')
-        ).find((b) => {
-          const t = (b.textContent ?? '').trim().toLowerCase();
-          if (!needle || !t.includes(needle)) return false;
-          const href = (b.getAttribute('href') ?? '').toLowerCase();
-          return /apply|applyurl/i.test(t) || /apply|applyurl/i.test(href);
-        });
-        if (!el) return false;
-        (el as HTMLElement).click();
-        return true;
-      }, candidate.text);
-      if (did) return true;
-    } catch { /* next */ }
-  }
-  // 4. SPA-router fallback: an href ending in /apply (or an applyUrl link)
-  // IS the destination — navigate to it directly. Live verification
-  // (issue #109): Workday's adventureButton click can be a router no-op.
-  if (candidate.href && /\/apply\/?$|applyurl/i.test(candidate.href)) {
-    try {
-      assertHttpUrl(candidate.href);
-      await page.goto(candidate.href, {
-        waitUntil: 'domcontentloaded',
-        timeout: 45_000
-      });
-      return true;
-    } catch { /* fall through */ }
-  }
-  return false;
-}
-
-/**
- * Issue #109: find the best Apply-type control on the page, including inside
- * child frames (iCIMS's Apply lives in #icims_content_iframe). Returns the
- * candidate with a Playwright-usable selector, or null. Frame candidates are
- * reported with their frame's selector scope.
- */
-export async function findApplyCandidateOnPage(
-  page: Page
-): Promise<{ text: string; href: string; selector: string } | null> {
-  const probeOne = async (scope: Page | Frame) => {
-    try {
-      return await scope.evaluate(() => {
-        const sel =
-          'a, button, input[type="button"], input[type="submit"], [role="button"]';
-        const els = Array.from(document.querySelectorAll(sel));
-        const hrefRe = /apply|applyurl/i;
-        const textRe = /^apply\b|^apply now\b|^apply manually\b|^start your application\b/i;
-        let hrefHit: { text: string; href: string; selector: string } | null = null;
-        let textHit: { text: string; href: string; selector: string } | null = null;
-        let attrHit: { text: string; href: string; selector: string } | null = null;
-        for (const el of els) {
-          const tag = el.tagName;
-          const role = el.getAttribute('role');
-          const isRole = role === 'button' || role === 'link';
-          const isInput =
-            tag === 'INPUT' &&
-            ['button', 'submit'].includes((el.getAttribute('type') ?? '').toLowerCase());
-          if (!isRole && tag !== 'A' && tag !== 'BUTTON' && !isInput) continue;
-          const href = (el.getAttribute('href') ?? '').trim();
-          const text = (el.textContent ?? '').trim();
-          const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${
-            typeof el.className === 'string' ? el.className : ''
-          } ${el.id}`;
-          const isAttr = /apply/i.test(attrs) && text.length < 60;
-          if (!(hrefRe.test(href) || textRe.test(text) || isAttr)) continue;
-          const cssEsc = (v: string) => v.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
-          const selector = el.id
-            ? `#${cssEsc(el.id)}`
-            : href
-              ? `a[href="${href.replace(/"/g, '\\"')}"]`
-              : `text=${text}`;
-          const c = { text, href, selector };
-          if (href && hrefRe.test(href) && !hrefHit) hrefHit = c;
-          else if (textRe.test(text) && !textHit) textHit = c;
-          else if (isAttr && !attrHit) attrHit = c;
-        }
-        return hrefHit ?? textHit ?? attrHit;
-      });
-    } catch {
-      return null;
-    }
-  };
-  const main = await probeOne(page);
-  if (main) return main;
-  const framesFn = (page as Page & { frames?: () => Frame[] }).frames;
-  if (typeof framesFn === 'function') {
-    for (const frame of framesFn.call(page)) {
-      if (frame === (page as unknown as Frame)) continue;
-      const r = await probeOne(frame as unknown as Page);
-      if (r) return r;
-    }
-  }
-  return null;
-}
-
-/**
- * Fill one field via Playwright APIs. SELECT keeps v1's fallback order:
- * exact text → case-insensitive text → option value. File inputs use
- * setInputFiles — v2 fixes v1's known "file inputs must be attached
- * natively" limitation. Playwright fires input/change events itself.
- * Issue #104: frame-aware — when the main frame lacks the field, child
- * frames (iCIMS's #icims_content_iframe) are tried in order.
- */
-export async function fillOne(
-  scope: Page,
-  id: string,
-  value: string
-): Promise<{ ok: boolean; reason?: string }> {
-  const fillInScope = async (page: Page): Promise<{ ok: boolean; reason?: string }> => {
-    const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
-    if ((await locator.count()) === 0) return { ok: false };
-    const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
-    if (tag === 'select') {
-      const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
-      const options = await select.locator('option').allTextContents();
-      const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
-      let chosen: string | null = null;
-      for (let i = 0; i < options.length; i++) {
-        if (options[i].trim() === value) { chosen = values[i]; break; }
-      }
-      if (chosen === null) {
-        for (let i = 0; i < options.length; i++) {
-          if (options[i].trim().toLowerCase() === value.toLowerCase()) { chosen = values[i]; break; }
-        }
-      }
-      if (chosen === null) {
-        for (const v of values) {
-          if (v === value) { chosen = v; break; }
-        }
-      }
-      if (chosen === null) return { ok: false, reason: 'no matching option' };
-      await select.selectOption(chosen);
-      return { ok: true };
-    }
-    if (tag === 'input' && (await locator.getAttribute('type')) === 'file') {
-      // File inputs need a real path; Playwright attaches natively.
-      return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
-    }
-    await locator.fill(value);
-    return { ok: true };
-  };
-
-  const mainResult = await fillInScope(scope).catch(() => ({ ok: false }));
-  if (mainResult.ok) return mainResult;
-  // Main frame doesn't hold the field — try child frames (iCIMS).
-  const framesFn = (scope as Page & { frames?: () => Frame[] }).frames;
-  if (typeof framesFn === 'function') {
-    for (const frame of framesFn.call(scope)) {
-      try {
-        const r = await fillInScope(frame as unknown as Page);
-        if (r.ok) return r;
-      } catch {
-        // frame navigated away / cross-origin — try the next
-      }
-    }
-  }
-  return mainResult;
-}
-
-/** Attach a resume to the first empty file input on the page (if any). */
-async function attachResume(
-  page: Page,
-  resumePath: string,
-  coverLetterPath?: string
-): Promise<{ attached: boolean; resumeInputPresent: boolean }> {
-  const inputs = page.locator('input[type="file"]');
-  const n = await inputs.count();
-  let resumeAttached = false;
-  let coverAttached = false;
-  // True when the form actually has a non-cover-letter file input the resume
-  // could have gone to — the caller may only fail with "resume not attached"
-  // when the form asked for a resume at all (a cover-letter-only form never
-  // does).
-  let resumeInputPresent = false;
-  for (let i = 0; i < n; i++) {
-    const input = inputs.nth(i);
-    // Identify the input: label text via the accessible name / id / name
-    // attrs (Playwright's locator doesn't give us the label directly).
-    const attrs = await input
-      .evaluate((el) => ({
-        id: el.id ?? '',
-        name: el.getAttribute('name') ?? '',
-        aria: el.getAttribute('aria-label') ?? '',
-        cls: el.className ?? ''
-      }))
-      .catch(() => ({ id: '', name: '', aria: '', cls: '' }));
-    const text = `${attrs.id} ${attrs.name} ${attrs.aria} ${attrs.cls}`;
-    const isCover = /cover[\s_-]*ing?[\s_-]*letter|cover[\s_-]*letter/i.test(text);
-    if (isCover) {
-      if (coverLetterPath) {
-        try {
-          await input.setInputFiles(coverLetterPath);
-          coverAttached = true;
-        } catch {
-          // hidden/disabled input — try the next one
-        }
-      }
-      continue; // a cover-letter input is never a resume target
-    }
-    resumeInputPresent = true;
-    if (!resumeAttached) {
-      try {
-        await input.setInputFiles(resumePath);
-        resumeAttached = true;
-      } catch {
-        // hidden/disabled input — try the next one
-      }
-    }
-  }
-  return { attached: resumeAttached || coverAttached, resumeInputPresent };
-}
-
-/** Click the form's submit button through Playwright. */
-async function clickSubmit(page: Page): Promise<{ ok: boolean; error?: string }> {
-  const form = page.locator('form');
-  if ((await form.count()) === 0) return { ok: false, error: 'no form' };
-  // No .first() on the form handle: locator('form') already resolves to the
-  // first match, and strict-mode off means the inner locator click targets
-  // the first submit button. Some test doubles return null from .first(),
-  // or expose a single flat locator with no nested .locator() — in that case
-  // the submit button IS the form locator itself.
-  const btn =
-    typeof form.locator === 'function' ? form.locator('[type=submit], button') : form;
-  if ((await btn.count()) === 0) return { ok: false, error: 'no submit button' };
-  await btn.click();
-  return { ok: true };
-}
+// ─── C-Hybrid Phase 1: page operations moved to src/main/driver.ts ──────────
+// scrapeFields / dismissConsentWall / clickApplyCandidate /
+// findApplyCandidateOnPage / fillOne / attachResume / clickSubmit are now
+// driver-agnostic functions over the DriverPage surface, exported from
+// './driver' (imported at the top of this file). Re-exported so the public
+// surface — and every suite importing them from apply-agent — stays intact.
+export {
+  scrapeFields,
+  dismissConsentWall,
+  clickApplyCandidate,
+  findApplyCandidateOnPage,
+  fillOne,
+  attachResume,
+  clickSubmit
+};
 
 /**
  * PR-A §3 kill-order step 2–3: after the DB STOP transaction commits, tear
@@ -708,8 +395,18 @@ import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { FailureBreaker, BREAKER_MESSAGE } from './apply-run';
-import { collectFields } from './form-collect';
 import { fillWithReadback, type LadderState } from './dom-readback';
+// C-Hybrid Phase 1: CDP-attach driver extracted (refactor, zero behavior
+// change). The agent acts on the browser ONLY through the Driver interface;
+// the launch mechanics below re-export the extracted modules so the public
+// surface (and every suite importing from apply-agent) stays intact.
+import {
+  createCdpDriver,
+  launchForProfile,
+  ProfileInUseError,
+  persistSessionForProfile,
+  listLiveTargets
+} from './drivers/cdp-driver';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 import {
   CAPTCHA_PAUSE_MESSAGE,
@@ -837,6 +534,14 @@ export interface AgentDeps {
    * to the CDP-attach launcher (spawn real browser → connectOverCDP).
    */
   launchContext?: (profileDir: string) => Promise<BrowserContext>;
+  /**
+   * C-Hybrid Phase 1 (Task 1): full Driver seam — an implementation of the
+   * Driver interface built per run. When set, the agent acts on the browser
+   * ONLY through it. Default: the CDP-attach driver
+   * (src/main/drivers/cdp-driver.ts), wired with the deps below — behavior
+   * byte-for-byte identical to the pre-extraction launcher.
+   */
+  driverFactory?: () => Promise<Driver>;
   /** v12 D1: per-navigation deadline in ms. Default DEFAULT_NAVIGATION_TIMEOUT_MS. */
   navigationTimeoutMs?: number;
   /** Issue #295: deadline for the whole OPENING leg (launch + first goto).
@@ -862,7 +567,7 @@ export interface AgentDeps {
    * (CAPTCHA, OTP timeout). The UI shows a modal; the run continues when the
    * user resolves it (resumeOtpWait / captcha-continue IPC).
    */
-  onBlocker?: (jobId: string, blocker: { kind: 'captcha' | 'otp-timeout' | 'run-paused'; message: string }) => void;
+  onBlocker?: (jobId: string, blocker: { kind: 'captcha' | 'otp-timeout' | 'run-paused' | 'needs-user'; message: string }) => void;
   /** Resolves an in-flight blocker wait (user clicked Continue / retried). */
   resolveBlocker?: (jobId: string) => void;
   /**
@@ -904,184 +609,19 @@ export interface AgentDeps {
   onScopeDrained?: () => void;
 }
 
-/** Default Chrome user-data dir to snapshot (per-user profile). */
-function defaultChromeProfileSourceDir(): string {
-  return path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data');
-}
-
-/**
- * Issue #153 Phase 2: the registry-facing launch entry point. Shared spawn
- * mechanics with spawnAndConnect (module-level so both the default
- * single-profile path and named profiles use the identical flag/port/wait
- * logic — no drift between the two paths).
- *
- * A named profile in use by another browser window is surfaced as a
- * PROFILE_IN_USE error — NO silent fallback (a silent profile swap mid-apply
- * corrupts the run's expectations: logins may be missing on the new dir).
- * The legacy default path keeps isExistingSessionFailure →
- * cdpLaunchFallbackDir behavior unchanged.
- */
-export class ProfileInUseError extends Error {
-  constructor(profileName: string) {
-    super(
-      `profile "${profileName}" is in use — close the other browser window or pick another profile`
-    );
-    this.name = 'ProfileInUseError';
-  }
-}
-
-export interface LaunchForProfileResult {
-  endpoint: string;
-  context: BrowserContext;
-  child: { kill: () => void };
-  /** True when the session was reattached instead of a cold spawn. */
-  reattached: boolean;
-}
-
-/** Ask the endpoint's /json/list for live page target ids (reattach probe). */
-async function listLiveTargets(endpoint: string): Promise<string[]> {
-  try {
-    const res = await fetch(`${endpoint.replace(/\/+$/, '')}/json/list`, {
-      signal: AbortSignal.timeout(1500)
-    });
-    if (!res.ok) return [];
-    const list = (await res.json()) as Array<{ type?: string; id?: string }>;
-    return list.filter((t) => t.type === 'page' && t.id).map((t) => t.id as string);
-  } catch {
-    return [];
-  }
-}
-
-export async function launchForProfile(opts: {
-  registry: ProfileRegistry;
-  profileId: string;
-  showBrowser: boolean;
-  /** chrome-profile root — session.json lives here. */
-  sessionRoot: string;
-  findExe?: typeof findBrowserExecutable;
-  pickPort?: typeof pickFreePort;
-  waitEndpoint?: typeof waitForCdpEndpoint;
-  connect?: (endpoint: string) => Promise<BrowserContext>;
-  /** Test seam: enumerate live page targets on an endpoint (reattach probe). */
-  listTargets?: (endpoint: string) => Promise<string[]>;
-  /** Test seam: spawn the browser; returns a killable handle. */
-  spawnBrowser?: (
-    exe: string,
-    args: string[]
-  ) => { kill: () => void; on: (ev: string, cb: (err?: Error) => void) => void };
-  now?: number;
-}): Promise<LaunchForProfileResult> {
-  const findExe = opts.findExe ?? findBrowserExecutable;
-  const pickPort = opts.pickPort ?? pickFreePort;
-  const waitEndpoint = opts.waitEndpoint ?? waitForCdpEndpoint;
-  const listTargets = opts.listTargets ?? listLiveTargets;
-  const spawnBrowser =
-    opts.spawnBrowser ??
-    ((exe: string, args: string[]) => {
-      const child = spawn(exe, args, { stdio: 'ignore', detached: false });
-      return child;
-    });
-  const connect =
-    opts.connect ?? (async (endpoint: string) => {
-      const browser = await chromium.connectOverCDP(endpoint);
-      return browser.contexts()[0] ?? (await browser.newContext({ viewport: null }));
-    });
-
-  const exe = findExe();
-  if (!exe) {
-    throw new Error(
-      'no browser available — install Chrome or Edge so the apply agent can attach to it'
-    );
-  }
-
-  // ── Phase 3: reattach when the SAME profile has a fresh, live session ──
-  const session = readSession(opts.sessionRoot);
-  if (
-    session &&
-    isSessionFresh(session, opts.profileId, opts.now ?? Date.now()) &&
-    opts.profileId !== DEFAULT_PROFILE_ID
-  ) {
-    const endpoint = `http://127.0.0.1:${session.port}`;
-    const live = await listTargets(endpoint);
-    if (live.length > 0) {
-      const context = await connect(endpoint);
-      return {
-        endpoint,
-        context,
-        child: { kill: () => {} }, // we did not spawn it — never kill it here
-        reattached: true
-      };
-    }
-    // Dead socket → fall through to spawn; drop the stale record first.
-    clearSession(opts.sessionRoot);
-  }
-
-  // ── Resolve the profile to a user-data-dir ──
-  let userDataDir: string;
-  let record: ProfileRecord | null = null;
-  if (opts.profileId === DEFAULT_PROFILE_ID) {
-    userDataDir = opts.registry.profileDir(DEFAULT_PROFILE_ID);
-  } else {
-    const resolved = opts.registry.resolveProfile(opts.profileId);
-    if (!resolved) userDataDir = opts.registry.profileDir(DEFAULT_PROFILE_ID);
-    else {
-      userDataDir = resolved.userDataDir;
-      record = resolved.record;
-    }
-  }
-
-  const spawnOnce = async (dir: string) => {
-    const port = await pickPort();
-    const endpoint = `http://127.0.0.1:${port}`;
-    const child = spawnBrowser(exe, buildCdpLaunchArgs(port, dir, { showBrowser: opts.showBrowser }));
-    const up = await waitEndpoint(endpoint);
-    if (!up) {
-      try { child.kill(); } catch { /* already dead */ }
-      const probeMsg = `the browser debug endpoint did not open at ${endpoint}`;
-      throw new Error(probeMsg);
-    }
-    return { endpoint, child };
-  };
-
-  let spawned: { endpoint: string; child: import('node:child_process').ChildProcess };
-  try {
-    spawned = await spawnOnce(userDataDir);
-  } catch (err) {
-    const message = String((err as Error).message ?? err);
-    if (isExistingSessionFailure(message) && record) {
-      // Named profile locked by another window: surface to the UI, never
-      // silently swap profiles mid-apply.
-      throw new ProfileInUseError(record.name);
-    }
-    // Default profile keeps the legacy fallback behavior: one retry in a
-    // fresh jobly-dedicated dir.
-    if (isExistingSessionFailure(message)) {
-      spawned = await spawnOnce(cdpLaunchFallbackDir(userDataDir));
-    } else {
-      throw err;
-    }
-  }
-
-  const context = await connect(spawned.endpoint);
-  return {
-    endpoint: spawned.endpoint,
-    context,
-    child: { kill: () => { try { spawned.child.kill(); } catch { /* dead */ } } },
-    reattached: false
-  };
-}
-
-/** Persist the current CDP session for a later reattach (Phase 3). */
-export function persistSessionForProfile(
-  sessionRoot: string,
-  profileId: string,
-  endpoint: string,
-  targetIds: string[]
-): void {
-  const port = Number(endpoint.match(/:(\d+)$/)?.[1] ?? 0);
-  if (!port || targetIds.length === 0) return;
-  writeSession(sessionRoot, { profileId, port, targetIds, at: new Date().toISOString() });
-}
+// ─── C-Hybrid Phase 1: launch mechanics moved to src/main/drivers/cdp-driver.ts ──
+// defaultChromeProfileSourceDir / ProfileInUseError / LaunchForProfileResult /
+// listLiveTargets / launchForProfile / persistSessionForProfile are extracted
+// verbatim into the CDP driver module (refactor, zero behavior change).
+// Re-exported so the public surface — and every suite importing them from
+// apply-agent — stays intact.
+export {
+  launchForProfile,
+  persistSessionForProfile,
+  listLiveTargets
+};
+export { ProfileInUseError } from './drivers/cdp-driver';
+export type { LaunchForProfileResult } from './drivers/cdp-driver';
 
 /**
  * Pure URL-match check for submit-after-navigation (issue #23, security-4):
@@ -1102,9 +642,14 @@ export function agentWindowMatchesJob(windowUrl: string, jobUrl: string): boolea
 
 export class ApplyAgent {
   private deps: AgentDeps;
-  private context: BrowserContext | null = null;
-  private page: Page | null = null;
-  private spawnedBrowser: { kill: () => void } | null = null;
+  /** C-Hybrid Phase 1: the browser is reached ONLY through the Driver
+   * interface (default: CDP-attach driver). */
+  private driver: Driver | null = null;
+  private page: DriverPage | null = null;
+  /** v8 QA D2 flag: the cached driver's context was destroyed (browser
+   * killed / crashed) — the next pageForJob rebuilds it behind the
+   * PR-B relaunch gate. */
+  private contextDestroyed = false;
   /** Issue #153: profile id the cached context belongs to (null = legacy). */
   private contextProfileId: string | null = null;
 
@@ -1249,171 +794,36 @@ export class ApplyAgent {
   }
 
   /**
-   * Launch (or reuse) the CDP-attached browser. B1: spawn the user's real
-   * Chrome (Edge fallback) with a minimal flag set and attach over CDP.
-   * Reports which browser won so the chat can tell the user.
+   * Launch (or reuse) the browser through the Driver interface. Default
+   * implementation: the CDP-attach driver (spawn the user's real Chrome /
+   * Edge fallback with a minimal flag set, attach over CDP). Test seams:
+   * `driverFactory` replaces the whole driver; `launchContext` replaces just
+   * the CDP launcher (v8/v12 suites).
    */
-  private async browser(): Promise<BrowserContext> {
-    // v8 QA D2: a cached context can die out from under us (the browser is
-    // killed, a crash, or the profile was locked by a stale instance).
-    // Detect a closed/dead cached context and relaunch instead.
-    // PR-B relaunch gate: only with the DB's permission (no resurrection).
-    if (this.context && this.contextClosed()) {
-      if (this.currentJobId && !this.relaunchAllowed(this.currentJobId)) {
-        throw new Error(`relaunch gate closed for ${this.currentJobId} — not relaunching`);
-      }
-      console.error('[apply-agent] cached browser context was closed — relaunching');
-      this.context = null;
-      this.page = null;
-    }
-    if (this.context) return this.context;
+  private async makeDriver(): Promise<Driver> {
+    if (this.deps.driverFactory) return this.deps.driverFactory();
+    const driver = createCdpDriver({
+      chromeProfileSourceDir: this.deps.chromeProfileSourceDir,
+      showBrowserPref: this.deps.showBrowserPref,
+      launchContext: this.deps.launchContext,
+      profileRegistry: this.deps.profileRegistry,
+      joblyProfile: this.deps.joblyProfile
+    });
     const profileDir = this.deps.profileDir ?? '';
     if (!profileDir) throw new Error('no chrome-profile directory configured');
-    // Issue #153: a named profile (registry wired + id != default) launches
-    // through launchForProfile — persistent dir, session reattach, and a
-    // ProfileInUseError surfaced to the UI instead of a silent swap.
-    const requested = this.deps.joblyProfile?.() ?? DEFAULT_PROFILE_ID;
-    if (this.deps.profileRegistry && requested !== DEFAULT_PROFILE_ID) {
-      const result = await launchForProfile({
-        registry: this.deps.profileRegistry,
-        profileId: requested,
-        showBrowser: this.deps.showBrowserPref ? this.deps.showBrowserPref() : true,
-        sessionRoot: profileDir
-      });
-      this.context = result.context;
-      this.contextProfileId = requested;
-      this.spawnedBrowser = result.child;
-      // Phase 3: persist the session so a NEXT run for the same profile can
-      // reattach instead of spawning cold. Only for cold spawns — a
-      // reattached session is already persisted.
-      if (!result.reattached) {
-        try {
-          const list = await fetch(`${result.endpoint}/json/list`, {
-            signal: AbortSignal.timeout(1500)
-          });
-          const targets = list.ok
-            ? ((await list.json()) as Array<{ type?: string; id?: string }>)
-                .filter((t) => t.type === 'page' && t.id)
-                .map((t) => t.id as string)
-            : [];
-          persistSessionForProfile(profileDir, requested, result.endpoint, targets);
-        } catch {
-          // session persistence is best-effort; the next run just spawns cold
-        }
-      }
-      return this.context;
-    }
-    const launcher =
-      this.deps.launchContext ??
-      (async (dir: string) => this.launchOverCdp(dir));
-    this.context = await launcher(profileDir);
-    this.contextProfileId = null;
-    return this.context;
+    await driver.connect(profileDir);
+    return driver;
   }
 
-  /**
-   * The B1 CDP-attach launcher: find an installed browser, snapshot the
-   * user's Chrome profile into the user-data-dir, spawn it with minimal
-   * flags, wait for the debug socket, and connectOverCDP. A profile-snapshot
-   * failure falls back to a fresh dir; a Chrome spawn failure retries with
-   * Edge.
-   */
-  private async launchOverCdp(userDataDir: string): Promise<BrowserContext> {
-    try {
-      return await this.spawnAndConnect(userDataDir, true);
-    } catch (err) {
-      // B1: profile lock — the user's own Chrome (or a stale instance) is
-      // holding the snapshot dir. Retry ONCE with a fresh jobly-dedicated dir
-      // instead of failing every launch while Chrome is open.
-      const message = String((err as Error).message ?? err);
-      if (isExistingSessionFailure(message)) {
-        console.error(
-          '[apply-agent] user-data-dir appears locked — retrying with a fresh dir:',
-          message
-        );
-        return await this.spawnAndConnect(cdpLaunchFallbackDir(userDataDir), false);
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * One spawn attempt: snapshot (optional), spawn the browser with minimal
-   * flags, wait for the debug socket, connectOverCDP. `snapshot` is false on
-   * the B1 retry — a locked dir means the copy itself may be poisoned.
-   */
-  private async spawnAndConnect(userDataDir: string, snapshot: boolean): Promise<BrowserContext> {
-    const exe = findBrowserExecutable();
-    if (!exe) {
-      throw new Error(
-        'no browser available — install Chrome or Edge so the apply agent can attach to it'
-      );
-    }
-    const label = browserLabelFor(exe);
-    // Snapshot the user's real profile (logins/preferences ride along). On
-    // failure use the configured dir as-is (fresh/agent-owned).
-    if (
-      snapshot &&
-      !copyProfileSnapshot(this.deps.chromeProfileSourceDir ?? defaultChromeProfileSourceDir(), userDataDir)
-    ) {
-      console.error('[apply-agent] profile snapshot failed — using a fresh user-data-dir');
-      fs.mkdirSync(userDataDir, { recursive: true });
-    }
-    const port = await pickFreePort();
-    const endpoint = `http://127.0.0.1:${port}`;
-    // Issue #150: read the visibility preference per launch, not at startup.
-    const showBrowser = this.deps.showBrowserPref ? this.deps.showBrowserPref() : true;
-    const child = spawn(exe, buildCdpLaunchArgs(port, userDataDir, { showBrowser }), {
-      stdio: 'ignore',
-      detached: false
-    });
-    this.spawnedBrowser = child;
-    child.on('error', (err) => console.error('[apply-agent] browser spawn error:', err.message));
-    const up = await waitForCdpEndpoint(endpoint);
-    if (!up) {
-      try { child.kill(); } catch { /* already dead */ }
-      this.spawnedBrowser = null;
-      throw new Error(`the ${label} debug endpoint did not open at ${endpoint}`);
-    }
-    try {
-      // connectOverCDP hands back a Browser; the default context (the one
-      // backed by --user-data-dir) is its only pre-existing context.
-      const browser = await chromium.connectOverCDP(endpoint);
-      const context =
-        browser.contexts()[0] ?? (await browser.newContext({ viewport: null }));
-
-      return context;
-    } catch (err) {
-      try { child.kill(); } catch { /* already dead */ }
-      this.spawnedBrowser = null;
-      throw err;
-    }
-  }
-
-  /** True when the cached context can no longer produce pages. Playwright
-   * exposes no isClosed() on BrowserContext, so probe it: a dead context
-   * rejects newPage with "Target page, context or browser has been closed". */
-  private contextClosed(): boolean {
-    if (!this.context) return false;
-    // A closed context has no open pages AND rejects a probe newPage; probing
-    // is async, so the cheap synchronous signal is: the cached page is closed
-    // AND the context has been through a close()/crash. We treat a rejected
-    // newPage (handled in pageForJob) plus an explicit closed flag.
-    return this.contextDestroyed;
-  }
-
-  private contextDestroyed = false;
-
-  private async pageForJob(): Promise<Page> {
+  private async pageForJob(): Promise<DriverPage> {
     if (this.page && !this.page.isClosed()) return this.page;
     // PR-B relaunch gate: a dead page triggers the relaunch path below — only
     // with the DB's permission (autopilot on + active run + epoch match).
     if (this.currentJobId && !this.relaunchAllowed(this.currentJobId)) {
       throw new Error(`relaunch gate closed for ${this.currentJobId} (stopped or epoch moved) — not relaunching`);
     }
-    const context = await this.browser();
     try {
-      this.page = await context.newPage();
+      this.page = await this.newDriverPage();
       return this.page;
     } catch (err) {
       // v8 QA D2: the cached context died (Chrome killed / crashed). Drop it
@@ -1424,29 +834,46 @@ export class ApplyAgent {
         throw new Error(`relaunch gate closed for ${this.currentJobId} — refusing to relaunch a killed browser`);
       }
       this.contextDestroyed = true;
-      this.context = null;
+      this.driver = null;
       this.page = null;
       const message = String((err as Error).message ?? err);
       console.error('[apply-agent] browser context died — relaunching:', message);
-      const fresh = await this.browser();
-      this.contextDestroyed = false;
-      this.page = await fresh.newPage();
+      this.page = await this.newDriverPage();
       return this.page;
     }
   }
 
+  /** One page-opening attempt against the current driver. A fresh driver is
+   * built when none is cached or the cached one was destroyed. */
+  private async newDriverPage(): Promise<DriverPage> {
+    // v8 QA D2: a cached context can die out from under us (the browser is
+    // killed, a crash, or the profile was locked by a stale instance).
+    // Detect a destroyed cached driver and rebuild instead.
+    // PR-B relaunch gate: only with the DB's permission (no resurrection).
+    if (this.driver && this.contextDestroyed) {
+      if (this.currentJobId && !this.relaunchAllowed(this.currentJobId)) {
+        throw new Error(`relaunch gate closed for ${this.currentJobId} — not relaunching`);
+      }
+      console.error('[apply-agent] cached browser context was closed — relaunching');
+      this.driver = null;
+      this.page = null;
+    }
+    if (!this.driver) {
+      this.driver = await this.makeDriver();
+      this.contextDestroyed = false;
+    }
+    return await this.driver.newPage();
+  }
+
   async close(): Promise<void> {
     if (this.page && !this.page.isClosed()) await this.page.close().catch(() => {});
-    if (this.context) await this.context.close().catch(() => {});
+    if (this.driver) await this.driver.close().catch(() => {});
     this.page = null;
-    this.context = null;
+    this.driver = null;
     this.contextDestroyed = false;
     this.contextProfileId = null;
-    // The spawned browser is ours: shutting the agent down shuts it down too.
-    if (this.spawnedBrowser) {
-      try { this.spawnedBrowser.kill(); } catch { /* already dead */ }
-      this.spawnedBrowser = null;
-    }
+    // The spawned browser is ours: shutting the agent down shuts it down too
+    // (the CDP driver kills the child it spawned inside driver.close()).
   }
 
   /**
@@ -1562,7 +989,7 @@ export class ApplyAgent {
       // releases, and the run continues to the next job.
       const openingDeadlineMs =
         this.deps.openingDeadlineMs ?? DEFAULT_OPENING_DEADLINE_MS;
-      const openLeg = async (): Promise<Page> => {
+      const openLeg = async (): Promise<DriverPage> => {
         const page = await this.pageForJob();
         const navTimeoutMs = this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS;
         await page.goto(row.url, {
@@ -1571,7 +998,7 @@ export class ApplyAgent {
         });
         return page;
       };
-      let page: Page;
+      let page: DriverPage;
       const openingDeadlineAt = Date.now() + openingDeadlineMs;
       try {
         const leg = openLeg();
@@ -2201,7 +1628,7 @@ export class ApplyAgent {
    * the caller falls back to the human-in-the-loop pause; the failure reason
    * is scrubbed of the API key before it reaches any activity surface.
    */
-  private async tryAutoSolveCaptcha(jobId: string, page: Page, html: string): Promise<boolean> {
+  private async tryAutoSolveCaptcha(jobId: string, page: DriverPage, html: string): Promise<boolean> {
     const apiKey = this.deps.captchaApiKey?.() ?? null;
     if (!apiKey) return false;
     const htmlWidget = extractCaptchaWidget(html);

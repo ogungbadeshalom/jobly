@@ -31,3 +31,48 @@ export function shouldAutoSubmit(
 export function waitsForProceed(mode: AutonomyMode): boolean {
   return mode !== 'full-auto';
 }
+
+// ─── C-Hybrid Phase 1, Task 2 (docs/design-proposals.md Q4 resolution) ──────
+
+/**
+ * "Review before submitting" preference (default FALSE = auto-submit on).
+ * When FALSE, rows reaching awaiting-review submit automatically — UNLESS
+ * the strengthened gate refuses (see autoSubmitGateVerdict). When TRUE,
+ * every job pauses at the review gate as today.
+ *
+ * Combined with the autonomy dial: auto-submit requires full-auto AND
+ * review-before-submit off AND a clean gate. (shouldAutoSubmit above keeps
+ * its old contract for existing callers/tests.)
+ */
+export function shouldAutoSubmitWithReviewPref(
+  reviewBeforeSubmit: boolean,
+  unansweredRequired: Array<string | { label?: string }> | null | undefined
+): boolean {
+  if (reviewBeforeSubmit) return false;
+  return (unansweredRequired?.length ?? 0) === 0;
+}
+
+/**
+ * The strengthened pre-submit gate (Q4 builder-check addition). Returns the
+ * routing verdict for a row that reached awaiting-review with auto-submit
+ * enabled:
+ *  - 'submit'    → auto-submit (clean payload);
+ *  - 'needs-user'→ route to NEEDS_USER (awaiting-review + persisted blocker)
+ *                  — unanswered required questions or forbidden-field
+ *                  ASK_USER results exist; the gate REFUSES, never weakens;
+ *  - 'review'    → reviewBeforeSubmit is ON: pause for review as today.
+ *
+ * Forbidden fields ALWAYS resolve ASK_USER regardless of the toggle (closed
+ * vocabulary hard rule) — the caller passes them in askUserLabels; presence
+ * of ANY of them forces 'needs-user' even when the list is otherwise empty.
+ */
+export function autoSubmitGateVerdict(
+  reviewBeforeSubmit: boolean,
+  unansweredRequired: Array<string | { label?: string }> | null | undefined,
+  askUserLabels: string[] | null | undefined
+): 'submit' | 'needs-user' | 'review' {
+  if (reviewBeforeSubmit) return 'review';
+  if ((unansweredRequired?.length ?? 0) > 0) return 'needs-user';
+  if ((askUserLabels?.length ?? 0) > 0) return 'needs-user';
+  return 'submit';
+}

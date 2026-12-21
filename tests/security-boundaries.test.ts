@@ -73,8 +73,11 @@ describe('security-1: job URL scheme validation at the client boundary', () => {
   });
 
   it('apply-hop direct page.goto validates candidate.href as http(s) first', () => {
+    // C-Hybrid Phase 1: the apply-hop click helper moved to the driver-agnostic
+    // page operations (src/main/driver.ts) — the security boundary moved with
+    // the code, unchanged.
     const src = readFileSync(
-      join(__dirname, '..', 'src', 'main', 'apply-agent.ts'),
+      join(__dirname, '..', 'src', 'main', 'driver.ts'),
       'utf8'
     );
     const start = src.indexOf('if (candidate.href &&');

@@ -1,0 +1,411 @@
+// C-Hybrid Phase 1 (docs/design-proposals.md, builder-check Q1 resolution):
+// the browser-automation surface the apply agent actually uses, extracted
+// behind an interface. The CDP-attach TS driver (src/main/drivers/cdp-driver.ts)
+// is the PRIMARY implementation; browser-use slots in here as an OPTIONAL
+// Phase-2 driver (restricted mode, NO LLM loop — the closed vocabulary is
+// immutable, see docs/control-plane-safety-design.md).
+//
+// Split:
+//  - Driver: the attach level — produce pages, tear everything down.
+//  - DriverPage / DriverLocator: one automation page, structurally (any
+//    Playwright Page/Locator satisfies them, and so do the test doubles).
+//  - The page operations (scrapeFields/collectFields, fillOne with the
+//    frame-aware probe, clickSubmit, attachResume, consent-wall dismissal,
+//    apply-hop candidates) are pure functions over DriverPage defined HERE —
+//    every driver gets them for free, which is exactly what keeps a future
+//    browser-use driver closed-vocabulary-safe.
+
+/** In-page element handle surface (Playwright Locator satisfies it). */
+export interface DriverLocator {
+  count(): Promise<number>;
+  first(): DriverLocator;
+  locator(selector: string): DriverLocator;
+  nth(index: number): DriverLocator;
+  click(opts?: { timeout?: number }): Promise<unknown>;
+  fill(value: string): Promise<unknown>;
+  press(key: string): Promise<unknown>;
+  type?(value: string): Promise<unknown>;
+  selectOption(value: string): Promise<unknown>;
+  setInputFiles(files: string | string[]): Promise<unknown>;
+  getAttribute(name: string): Promise<string | null>;
+  allTextContents(): Promise<string[]>;
+  evaluate<R = unknown>(fn: unknown, arg?: unknown): Promise<R>;
+  evaluateAll<R = unknown>(fn: unknown, arg?: unknown): Promise<R>;
+}
+
+/** One automation page. */
+export interface DriverPage {
+  /**
+   * Navigate. The AGENT asserts the URL is http(s) (assertHttpUrl) BEFORE
+   * calling this — never load file:/data: into the browser holding the
+   * user's saved logins (issue #25 security boundary, defense in depth).
+   */
+  goto(
+    url: string,
+    opts?: { waitUntil?: string; timeout?: number }
+  ): Promise<unknown>;
+  /** Current URL (submit-after-navigation guard). */
+  url(): string;
+  /** True when the page can no longer be driven. */
+  isClosed(): boolean;
+  close(): Promise<unknown>;
+  /** In-page evaluation (scrape, CAPTCHA HTML read, submit marker). */
+  evaluate<R = unknown>(fn: unknown, arg?: unknown): Promise<R>;
+  /** Child frames (frame-aware scraping/filling — iCIMS). Optional: doubles
+   * without frames are probed main-frame only. */
+  frames?(): DriverPage[];
+  waitForLoadState(state: string, opts?: { timeout?: number }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<unknown>;
+  locator(selector: string): DriverLocator;
+  /** PNG screenshot (capped by the caller's readback-ladder state). */
+  screenshot(opts?: { type?: 'png' | 'jpeg' }): Promise<Buffer>;
+}
+
+/** The attach level: produce pages, then tear everything down. */
+export interface Driver {
+  /** Open a fresh page in the attached browser. */
+  newPage(): Promise<DriverPage>;
+  /** Close the page(s) AND the browser this driver spawned (a reattached
+   * session's owner browser is the implementation's concern — the CDP
+   * driver never kills a browser it did not spawn). */
+  close(): Promise<void>;
+}
+
+// ─── Page operations (driver-agnostic, moved verbatim from apply-agent) ─────
+
+import { FormField } from './field-mapping';
+import { collectFields } from './form-collect';
+import { assertHttpUrl } from '../jobpond/client.js';
+
+type DP = DriverPage;
+
+/** Enumerate form fields via locator/eval APIs — same shape as v1.
+ * Issue #104: frame-aware — iCIMS renders its apply form inside
+ * #icims_content_iframe, so the main-frame probe alone sees an empty page.
+ * Each same-origin child frame is probed; the frame with a real form wins. */
+export async function scrapeFields(page: DP): Promise<
+  { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
+> {
+  const scrapeOne = async (scope: DP): Promise<
+    { ok: true; fields: FormField[]; submitText: string } | { ok: false; error: string }
+  > => {
+    try {
+      // Issue #109: formless scraping — the collector does NOT require a
+      // <form> wrapper (Workday's apply form is bare React inputs). When a
+      // form exists its controls are preferred; otherwise document-wide.
+      // collectFields is fully self-contained, so its source can be shipped
+      // into the page as an expression string (closures over module scope do
+      // NOT survive Playwright's serialization).
+      const result = await scope.evaluate(
+        `(${collectFields.toString()})(document)` as never
+      );
+      return result as
+        | { ok: true; fields: FormField[]; submitText: string }
+        | { ok: false; error: string };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  };
+
+  // Main frame first; then any child frames (iCIMS: the form is in a child).
+  // A child frame's result wins when the main frame has no usable form.
+  const mainResult = await scrapeOne(page);
+  if (mainResult.ok && mainResult.fields.length > 0) return mainResult;
+  if (typeof page.frames === 'function') {
+    for (const frame of page.frames()) {
+      if (frame === page) continue; // main already probed
+      const r = await scrapeOne(frame);
+      if (r.ok && r.fields.length > 0) return r;
+    }
+  }
+  return mainResult;
+}
+
+/**
+ * Issue #109: dismiss cookie/consent walls (OneTrust, Workday's own banner)
+ * that mask both the Apply control and the form. Clicks an obvious
+ * accept/decline button; failure is fine (no wall present). Self-contained
+ * for page.evaluate serialization.
+ */
+export async function dismissConsentWall(page: DP): Promise<boolean> {
+  return await page.evaluate(() => {
+    const texts = [
+      /^(accept|agree|allow)( all)?( cookies)?$/i,
+      /^accept all$/i,
+      /^accept and close$/i,
+      /^decline$/i,
+      /^reject( all)?$/i
+    ];
+    const btn = Array.from(document.querySelectorAll('button, a')).find((b) => {
+      const t = (b.textContent ?? '').trim();
+      return texts.some((re) => re.test(t));
+    });
+    if (!btn) return false;
+    (btn as HTMLElement).click();
+    return true;
+  });
+}
+
+/**
+ * Issue #109: click an Apply candidate with Workday fallbacks — the
+ * adventureButton anchor's href navigates to itself, so a plain click can be
+ * a no-op on the SPA router; a data-automation-id locator and a JS click are
+ * tried before declaring failure. Frame-aware.
+ */
+export async function clickApplyCandidate(
+  page: DP,
+  candidate: { text: string; href: string; selector: string }
+): Promise<boolean> {
+  const scopes: DP[] = [page, ...(typeof page.frames === 'function' ? page.frames() : [])];
+  for (const scope of scopes) {
+    // 1. The candidate's own selector.
+    if (candidate.selector.startsWith('#') || candidate.selector.startsWith('a[')) {
+      try {
+        await scope.locator(candidate.selector).first().click({ timeout: 5_000 });
+        return true;
+      } catch { /* next */ }
+    }
+    // 2. data-automation-id containing apply (Workday adventureButton).
+    try {
+      const byData = scope.locator('[data-automation-id*="pply" i]').first();
+      if ((await byData.count()) > 0) {
+        await byData.click({ timeout: 5_000 });
+        return true;
+      }
+    } catch { /* next */ }
+    // 3. JS-level click on the best text match (SPA-router safe).
+    try {
+      const did = await scope.evaluate((text: string) => {
+        const needle = text.trim().toLowerCase();
+        const el = Array.from(
+          document.querySelectorAll('a, button, input[type="button"], input[type="submit"], [role="button"]')
+        ).find((b) => {
+          const t = (b.textContent ?? '').trim().toLowerCase();
+          if (!needle || !t.includes(needle)) return false;
+          const href = (b.getAttribute('href') ?? '').toLowerCase();
+          return /apply|applyurl/i.test(t) || /apply|applyurl/i.test(href);
+        });
+        if (!el) return false;
+        (el as HTMLElement).click();
+        return true;
+      }, candidate.text);
+      if (did) return true;
+    } catch { /* next */ }
+  }
+  // 4. SPA-router fallback: an href ending in /apply (or an applyUrl link)
+  // IS the destination — navigate to it directly. Live verification
+  // (issue #109): Workday's adventureButton click can be a router no-op.
+  if (candidate.href && /\/apply\/?$|applyurl/i.test(candidate.href)) {
+    try {
+      assertHttpUrl(candidate.href);
+      await page.goto(candidate.href, {
+        waitUntil: 'domcontentloaded',
+        timeout: 45_000
+      });
+      return true;
+    } catch { /* fall through */ }
+  }
+  return false;
+}
+
+/**
+ * Issue #109: find the best Apply-type control on the page, including inside
+ * child frames (iCIMS's Apply lives in #icims_content_iframe). Returns the
+ * candidate with a locator-usable selector, or null.
+ */
+export async function findApplyCandidateOnPage(
+  page: DP
+): Promise<{ text: string; href: string; selector: string } | null> {
+  const probeOne = async (scope: DP) => {
+    try {
+      return await scope.evaluate(() => {
+        const sel =
+          'a, button, input[type="button"], input[type="submit"], [role="button"]';
+        const els = Array.from(document.querySelectorAll(sel));
+        const hrefRe = /apply|applyurl/i;
+        const textRe = /^apply\b|^apply now\b|^apply manually\b|^start your application\b/i;
+        let hrefHit: { text: string; href: string; selector: string } | null = null;
+        let textHit: { text: string; href: string; selector: string } | null = null;
+        let attrHit: { text: string; href: string; selector: string } | null = null;
+        for (const el of els) {
+          const tag = el.tagName;
+          const role = el.getAttribute('role');
+          const isRole = role === 'button' || role === 'link';
+          const isInput =
+            tag === 'INPUT' &&
+            ['button', 'submit'].includes((el.getAttribute('type') ?? '').toLowerCase());
+          if (!isRole && tag !== 'A' && tag !== 'BUTTON' && !isInput) continue;
+          const href = (el.getAttribute('href') ?? '').trim();
+          const text = (el.textContent ?? '').trim();
+          const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${
+            typeof el.className === 'string' ? el.className : ''
+          } ${el.id}`;
+          const isAttr = /apply/i.test(attrs) && text.length < 60;
+          if (!(hrefRe.test(href) || textRe.test(text) || isAttr)) continue;
+          const cssEsc = (v: string) => v.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
+          const selector = el.id
+            ? `#${cssEsc(el.id)}`
+            : href
+              ? `a[href="${href.replace(/"/g, '\\"')}"]`
+              : `text=${text}`;
+          const c = { text, href, selector };
+          if (href && hrefRe.test(href) && !hrefHit) hrefHit = c;
+          else if (textRe.test(text) && !textHit) textHit = c;
+          else if (isAttr && !attrHit) attrHit = c;
+        }
+        return hrefHit ?? textHit ?? attrHit;
+      });
+    } catch {
+      return null;
+    }
+  };
+  const main = await probeOne(page);
+  if (main) return main;
+  if (typeof page.frames === 'function') {
+    for (const frame of page.frames()) {
+      if (frame === page) continue;
+      const r = await probeOne(frame);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
+/** CSS ident/string escape usable in Node (CSS.escape is a browser-only global). */
+function cssEscape(value: string): string {
+  return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
+}
+
+/**
+ * Fill one field via locator APIs. SELECT keeps v1's fallback order:
+ * exact text → case-insensitive text → option value. File inputs use
+ * setInputFiles — v2 fixes v1's known "file inputs must be attached
+ * natively" limitation. Fires input/change events like the platform does.
+ * Issue #104: frame-aware — when the main frame lacks the field, child
+ * frames (iCIMS's #icims_content_iframe) are tried in order.
+ */
+export async function fillOne(
+  scope: DP,
+  id: string,
+  value: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const fillInScope = async (page: DP): Promise<{ ok: boolean; reason?: string }> => {
+    const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
+    if ((await locator.count()) === 0) return { ok: false };
+    const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
+    if (tag === 'select') {
+      const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
+      const options = await select.locator('option').allTextContents();
+      const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+      let chosen: string | null = null;
+      for (let i = 0; i < options.length; i++) {
+        if (options[i].trim() === value) { chosen = values[i]; break; }
+      }
+      if (chosen === null) {
+        for (let i = 0; i < options.length; i++) {
+          if (options[i].trim().toLowerCase() === value.toLowerCase()) { chosen = values[i]; break; }
+        }
+      }
+      if (chosen === null) {
+        for (const v of values) {
+          if (v === value) { chosen = v; break; }
+        }
+      }
+      if (chosen === null) return { ok: false, reason: 'no matching option' };
+      await select.selectOption(chosen);
+      return { ok: true };
+    }
+    if (tag === 'input' && (await locator.getAttribute('type')) === 'file') {
+      // File inputs need a real path; attached natively via setInputFiles.
+      return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
+    }
+    await locator.fill(value);
+    return { ok: true };
+  };
+
+  const mainResult = await fillInScope(scope).catch(() => ({ ok: false }));
+  if (mainResult.ok) return mainResult;
+  // Main frame doesn't hold the field — try child frames (iCIMS).
+  if (typeof scope.frames === 'function') {
+    for (const frame of scope.frames()) {
+      try {
+        const r = await fillInScope(frame);
+        if (r.ok) return r;
+      } catch {
+        // frame navigated away / cross-origin — try the next
+      }
+    }
+  }
+  return mainResult;
+}
+
+/** Attach a resume to the first empty file input on the page (if any). */
+export async function attachResume(
+  page: DP,
+  resumePath: string,
+  coverLetterPath?: string
+): Promise<{ attached: boolean; resumeInputPresent: boolean }> {
+  const inputs = page.locator('input[type="file"]');
+  const n = await inputs.count();
+  let resumeAttached = false;
+  let coverAttached = false;
+  // True when the form actually has a non-cover-letter file input the resume
+  // could have gone to — the caller may only fail with "resume not attached"
+  // when the form asked for a resume at all (a cover-letter-only form never
+  // does).
+  let resumeInputPresent = false;
+  for (let i = 0; i < n; i++) {
+    const input = inputs.nth(i);
+    // Identify the input: label text via the accessible name / id / name
+    // attrs (the locator doesn't give us the label directly).
+    const attrs = await input
+      .evaluate((el) => ({
+        id: el.id ?? '',
+        name: el.getAttribute('name') ?? '',
+        aria: el.getAttribute('aria-label') ?? '',
+        cls: el.className ?? ''
+      }))
+      .catch(() => ({ id: '', name: '', aria: '', cls: '' }));
+    const text = `${attrs.id} ${attrs.name} ${attrs.aria} ${attrs.cls}`;
+    const isCover = /cover[\s_-]*ing?[\s_-]*letter|cover[\s_-]*letter/i.test(text);
+    if (isCover) {
+      if (coverLetterPath) {
+        try {
+          await input.setInputFiles(coverLetterPath);
+          coverAttached = true;
+        } catch {
+          // hidden/disabled input — try the next one
+        }
+      }
+      continue; // a cover-letter input is never a resume target
+    }
+    resumeInputPresent = true;
+    if (!resumeAttached) {
+      try {
+        await input.setInputFiles(resumePath);
+        resumeAttached = true;
+      } catch {
+        // hidden/disabled input — try the next one
+      }
+    }
+  }
+  return { attached: resumeAttached || coverAttached, resumeInputPresent };
+}
+
+/** Click the form's submit button. */
+export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: string }> {
+  const form = page.locator('form');
+  if ((await form.count()) === 0) return { ok: false, error: 'no form' };
+  // No .first() on the form handle: locator('form') already resolves to the
+  // first match, and strict-mode off means the inner locator click targets
+  // the first submit button. Some test doubles return null from .first(),
+  // or expose a single flat locator with no nested .locator() — in that case
+  // the submit button IS the form locator itself.
+  const btn =
+    typeof (form as unknown as { locator?: unknown }).locator === 'function'
+      ? form.locator('[type=submit], button')
+      : form;
+  if ((await btn.count()) === 0) return { ok: false, error: 'no submit button' };
+  await btn.click();
+  return { ok: true };
+}

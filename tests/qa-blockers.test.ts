@@ -56,14 +56,21 @@ describe('QA blocker 2: agent never touches the main window', () => {
   });
 
   it('v2: ApplyAgent runs in a separate real-browser process — no Electron window, dedicated profile dir', () => {
+    // C-Hybrid Phase 1: the CDP-attach attach lives in the driver module —
+    // the marker follows the code; the agent itself still never touches Electron.
     const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
+    const driverSrc = readFileSync(
+      join(__dirname, '..', 'src', 'main', 'drivers', 'cdp-driver.ts'),
+      'utf8'
+    );
     // B1: attach over CDP to the user's real browser instead of a
     // Playwright-hosted persistent context.
-    expect(src).toContain('connectOverCDP');
+    expect(driverSrc).toContain('connectOverCDP');
     expect(src).toContain('chrome-profile');
-    // no Electron BrowserWindow in the agent at all — isolation is structural
+    // no Electron BrowserWindow in either — isolation is structural
     expect(src).not.toMatch(/new BrowserWindow\(/);
     expect(src).not.toMatch(/BrowserWindow\.getAllWindows/);
+    expect(driverSrc).not.toMatch(/new BrowserWindow\(/);
   });
 
   it('main index passes a persistent chrome-profile dir to the agent', () => {

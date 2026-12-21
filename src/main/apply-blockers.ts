@@ -17,7 +17,7 @@ import path from 'node:path';
 
 export interface OutstandingBlocker {
   jobId: string;
-  kind: 'captcha' | 'otp-timeout';
+  kind: 'captcha' | 'otp-timeout' | 'needs-user';
   message: string;
   /** Raised-at timestamp (audit only). */
   t: number;

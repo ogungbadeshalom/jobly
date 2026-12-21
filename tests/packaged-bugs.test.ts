@@ -12,23 +12,30 @@ import { join } from 'node:path';
  */
 
 describe('packaged bug: apply-agent browser runtime import', () => {
+  // C-Hybrid Phase 1: the CDP-attach launcher moved to the driver module —
+  // the runtime-import contract moved with the code, unchanged.
   const src = readFileSync(join(__dirname, '..', 'src', 'main', 'apply-agent.ts'), 'utf8');
+  const driverSrc = readFileSync(
+    join(__dirname, '..', 'src', 'main', 'drivers', 'cdp-driver.ts'),
+    'utf8'
+  );
 
   it('does not import electron at all (v2 runs in real Chrome via Playwright)', () => {
     expect(src.match(/from\s+['"]electron['"]/g) ?? []).toEqual([]);
+    expect(driverSrc.match(/from\s+['"]electron['"]/g) ?? []).toEqual([]);
   });
 
   it('imports playwright-core as a value import providing chromium at runtime', () => {
-    expect(src).toMatch(/import\s+\{[^}]*chromium[^}]*\}\s+from\s+['"]playwright-core['"]/);
+    expect(driverSrc).toMatch(/import\s+\{[^}]*chromium[^}]*\}\s+from\s+['"]playwright-core['"]/);
   });
 
   it('does not import electron at runtime (already covered above) and spawns via node:child_process', () => {
-    expect(src).toMatch(/from\s+['"]node:child_process['"]/);
+    expect(driverSrc).toMatch(/from\s+['"]node:child_process['"]/);
   });
 
   it('attaches to a real browser at runtime (regression is real, not vacuous)', () => {
     // B1: CDP attach replaced the Playwright-hosted persistent context.
-    expect(src).toContain('connectOverCDP');
+    expect(driverSrc).toContain('connectOverCDP');
   });
 });
 
