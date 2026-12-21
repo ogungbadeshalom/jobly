@@ -203,7 +203,20 @@ export async function markPool(baseUrl, payload, fetchImpl = globalThis.fetch, t
   }
 
   const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token) {
+    // Issue #309: a bearer token over plain http to a non-loopback host can be
+    // intercepted — refuse unless the dev explicitly opted in.
+    let host = '';
+    try { host = new URL(baseUrl).hostname; } catch { /* regex above already gated scheme */ }
+    const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host);
+    if (!/^https:/i.test(baseUrl) && !loopback && process.env.JOBLY_ALLOW_INSECURE_POOL !== '1') {
+      throw new Error(
+        `markPool: refusing to send the Authorization: Bearer token over insecure http://${host} — ` +
+          `use the https base URL, or set JOBLY_ALLOW_INSECURE_POOL=1 to opt in (dev only)`,
+      );
+    }
+    headers.Authorization = `Bearer ${token}`;
+  }
 
   const body = JSON.stringify({
     url: payload.url,

@@ -19,7 +19,8 @@ describe('resolveJobPondUrl', () => {
 
   it('neither → production VPS default', () => {
     expect(resolveJobPondUrl({})).toBe(JOBPOND_VPS_DEFAULT);
-    expect(resolveJobPondUrl({})).toBe('http://167.233.41.251:3120');
+    // Issue #309: HTTPS migration — Cloudflare tunnel, valid cert.
+    expect(resolveJobPondUrl({})).toBe('https://jobpond.pitchr.com.ng');
   });
 });
 

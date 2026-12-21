@@ -287,6 +287,44 @@ test('markPool sends {url, status} per the Dec 2026 contract', async () => {
   }
 });
 
+test('markPool refuses to send the bearer token over plain http to a non-loopback host (issue #309)', async () => {
+  let called = false;
+  const fetchImpl = async () => { called = true; return { ok: true, status: 200 }; };
+  await assert.rejects(
+    () => markPool('http://167.233.41.251:3120', { url: 'https://ats.example/j1' }, fetchImpl, 'tok'),
+    /refusing to send.*Bearer.*insecure|JOBLY_ALLOW_INSECURE_POOL/i,
+  );
+  assert.equal(called, false, 'request must not go out');
+  // explicit dev opt-in permits it
+  process.env.JOBLY_ALLOW_INSECURE_POOL = '1';
+  try {
+    await markPool('http://167.233.41.251:3120', { url: 'https://ats.example/j1' }, fetchImpl, 'tok');
+    assert.ok(called, 'opt-in must allow the insecure call');
+  } finally {
+    delete process.env.JOBLY_ALLOW_INSECURE_POOL;
+  }
+  // tokenless http stays allowed (nothing to leak)
+  await markPool('http://167.233.41.251:3120', { url: 'https://ats.example/j1' }, fetchImpl, undefined);
+});
+
+test('markPool allows http on loopback (mock) and https anywhere', async () => {
+  let httpsCalled = false;
+  const fetchImpl = async (u) => {
+    if (u.startsWith('https://')) httpsCalled = true;
+    return { ok: true, status: 200 };
+  };
+  // loopback mock keeps working over http
+  const mock = await startMockJobPond({ jobs: [] });
+  try {
+    await markPool(mock.url, { url: 'https://ats.example/j1' }, undefined, 'tok');
+  } finally {
+    await mock.close();
+  }
+  // https + token works (issue #309 acceptance c)
+  await markPool('https://jobpond.pitchr.com.ng', { url: 'https://ats.example/j1' }, fetchImpl, 'tok');
+  assert.ok(httpsCalled);
+});
+
 test('searchJobs rejects an invalid baseUrl', async () => {
   await assert.rejects(() => searchJobs('not-a-url', {}), /baseUrl must be/);
 });
