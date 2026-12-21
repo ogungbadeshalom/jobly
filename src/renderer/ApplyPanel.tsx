@@ -110,7 +110,7 @@ interface Props {
   onPageSizeChange?: (size: number) => void;
 }
 
-const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
+export const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   queued: 'Queued',
   filling: 'Filling…',
   'awaiting-review': 'Awaiting your review',

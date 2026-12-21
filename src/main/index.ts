@@ -1495,12 +1495,31 @@ function registerIpc(): void {
   // panel's Stop button.
   const stopAllApplyRows = (): { ok: boolean; cancelled?: number; skipped?: number; error?: string } => {
     try {
+      // Issue #313: queued/paused rows are skipped ("Don't apply"), not
+      // cancelled — exclude them BEFORE the DB STOP so stop()'s
+      // `excluded = 0` filter leaves them queued and Re-include-able
+      // (#244/#260). Otherwise they flip to terminal cancelled and the
+      // Applications tab dead-ends while Jobs-for-you still says Queued.
+      const pending = applyStore!.excludePendingForStop();
+      for (const row of pending) {
+        // Ledger: a global stop skips queued rows — reversal-style record.
+        if (runOutcomesFile) {
+          appendRunOutcome(runOutcomesFile, {
+            jobId: row.job_id,
+            title: row.title,
+            company: row.company,
+            outcome: 'skipped',
+            reason: 'run stopped by user'
+          });
+        }
+      }
+      const skipped = pending.length;
       // PR-A (docs/control-plane-safety-design.md §3): the DB STOP runs FIRST
-      // — stop_epoch++ + autopilot_enabled=0 + every non-terminal row →
-      // cancelled, one batch. Kill-order rule: the durable fact commits before
-      // any browser teardown. The epoch IS the gate: the #260 latch below and
-      // every CAS re-proof compose with it.
-      applyStore!.stop();
+      // — stop_epoch++ + autopilot_enabled=0 + every remaining non-terminal
+      // row → cancelled, one batch. Kill-order rule: the durable fact commits
+      // before any browser teardown. The epoch IS the gate: the #260 latch
+      // below and every CAS re-proof compose with it.
+      const stopped = applyStore!.stop();
       // Issue #260 (BUG-2): arm the hard stop BEFORE the sweep. agent.cancel()
       // below fires onStateChange, whose auto-advance (processNextQueued)
       // would otherwise pick the first not-yet-excluded queued row and start
@@ -1510,40 +1529,20 @@ function registerIpc(): void {
       // releases. Cleared only by an explicit user restart.
       agent!.stopRun();
       void killApplyBrowser(agent!);
-      const rows = applyStore!.list();
-      // Issue #283 D5: cancelled (live rows) and skipped (queued rows, now
-      // excluded) are counted separately so the stop narration reports
-      // actual counts — "1 cancelled, 35 skipped", never a merged total.
-      let n = 0;
-      let skipped = 0;
-      for (const row of rows) {
-        if (row.state === 'filling' || row.state === 'awaiting-review') {
-          try {
-            blockerRegistry?.clear(row.job_id);
-            agent!.cancel(row.job_id);
-            n++;
-          } catch {
-            // already terminal — leave it as history
-          }
-        } else if ((row.state === 'queued' || row.state === 'paused') && !row.excluded) {
-          applyStore!.setExcluded(row.job_id, true);
-          // Ledger: a global stop skips queued rows — reversal-style record.
-          if (runOutcomesFile) {
-            appendRunOutcome(runOutcomesFile, {
-              jobId: row.job_id,
-              title: row.title,
-              company: row.company,
-              outcome: 'skipped',
-              reason: 'run stopped by user'
-            });
-          }
-          skipped++;
+      // Issue #283 D5: live rows canceled by STOP and queued rows skipped
+      // above are counted separately — never a merged total.
+      for (const jobId of stopped) {
+        blockerRegistry?.clear(jobId);
+        try {
+          agent!.cancel(jobId);
+        } catch {
+          // PR-A STOP already moved the row to cancelled — teardown only.
         }
       }
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
       }
-      return { ok: true, cancelled: n, skipped };
+      return { ok: true, cancelled: stopped.length, skipped };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { useDialogA11y } from './dialog-a11y';
-import { ApplicationRowView } from './ApplyPanel';
+import { ApplicationRowView, STATE_LABEL } from './ApplyPanel';
 
 export interface FitInfo {
   score: number;
@@ -68,6 +68,11 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
 
   const queueFor = (jobId: string): ApplicationRowView | undefined =>
     queue.find((r) => r.job_id === jobId);
+  // Issue #313: count only rows the agent will actually pick up — a cancelled
+  // (stopped) or excluded row is not queued work.
+  const queuedCount = queue.filter(
+    (r) => (r.state ?? 'queued') === 'queued' && !r.excluded
+  ).length;
 
   return (
     <div className="jobs-overlay" role="dialog" aria-modal="true" aria-label="Jobs found for you" ref={dialogRef}>
@@ -162,7 +167,7 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
                           Re-include
                         </button>
                       </>
-                    ) : (
+                    ) : (row.state ?? 'queued') === 'queued' ? (
                       <>
                         <span className="apply-state state-queued">Queued</span>
                         <button
@@ -173,6 +178,12 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
                           Don&apos;t apply
                         </button>
                       </>
+                    ) : (
+                      // Issue #313: never label a stopped/cancelled row
+                      // "Queued" — mirror the ledger state instead.
+                      <span className={`apply-state state-${row.state}`}>
+                        {STATE_LABEL[row.state] ?? row.state}
+                      </span>
                     )}
                   </span>
                 )}
@@ -190,7 +201,7 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
           })}
         </div>
         <footer className="jobs-footer">
-          <span className="jobs-count">{queue.filter((r) => !r.excluded).length} queued</span>
+          <span className="jobs-count">{queuedCount} queued</span>
         </footer>
       </div>
     </div>

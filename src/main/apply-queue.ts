@@ -924,6 +924,20 @@ export class ApplyStore {
   }
 
   /**
+   * Issue #313: global Stop skips queued/paused rows ("Don't apply") instead
+   * of cancelling them — they stay queued and re-includable (#244/#260).
+   * Exclude them BEFORE stop() so its `excluded = 0` filter leaves their
+   * state alone. Returns the newly excluded rows.
+   */
+  excludePendingForStop(): ApplicationRow[] {
+    const pending = this.list().filter(
+      (r) => (r.state === 'queued' || r.state === 'paused') && !r.excluded
+    );
+    for (const r of pending) this.setExcluded(r.job_id, true);
+    return pending;
+  }
+
+  /**
    * Queue-pop CAS (§4): claim a queued row only while autopilot is on, per
    * the DB's live answer. changes===0 → lost race or autopilot off — the
    * caller must NOT act.
