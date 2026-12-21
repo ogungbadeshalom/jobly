@@ -43,29 +43,36 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
     ? params.keywords.filter((k) => typeof k === 'string' && k.trim().length > 0)
     : [];
 
-  let jobs;
+  let result;
   if (keywords.length > 0) {
     // Issue #243: the query's terms must reach the service. /pool/fresh takes
     // no query, so keyword flows use /pool/search — with or without a parsed
     // resume (the resume only re-ranks locally afterwards).
-    jobs = await searchJobs(baseUrl, { keywords, limit: params.limit }, fetchImpl);
+    result = await searchJobs(baseUrl, { keywords, limit: params.limit }, fetchImpl);
   } else if (parsedResume != null) {
     // Issue #112 defect 1: fetch source-by-source with progress so the chat
     // can narrate ("checking adp… 30 jobs so far") during the wait.
-    jobs = await fetchFreshJobsBySource(
-      baseUrl,
-      SEARCH_SOURCES,
-      { limit: params.limit ?? 50 },
-      deps.onProgress,
-      fetchImpl
-    );
+    result = {
+      jobs: await fetchFreshJobsBySource(
+        baseUrl,
+        SEARCH_SOURCES,
+        { limit: params.limit ?? 50 },
+        deps.onProgress,
+        fetchImpl
+      ),
+      quarantined: [],
+      contract_version: null,
+    };
   } else {
-    jobs = await fetchFreshJobs(baseUrl, { limit: params.limit ?? 50 }, fetchImpl);
+    result = await fetchFreshJobs(baseUrl, { limit: params.limit ?? 50 }, fetchImpl);
   }
 
+  // PR-E: quarantine info rides along to the caller (warn-logged in client.js);
+  // the UI can surface it later. contract_version is recorded when present.
+  const { jobs, quarantined, contract_version } = result;
   if (!parsedResume) {
     // No resume parsed yet: return jobs unscored rather than failing.
-    return { jobs: jobs.map((job) => ({ ...job, fit: null })) };
+    return { jobs: jobs.map((job) => ({ ...job, fit: null })), quarantined, contract_version };
   }
-  return { jobs: rankJobs(parsedResume, jobs) };
+  return { jobs: rankJobs(parsedResume, jobs), quarantined, contract_version };
 }

@@ -54,8 +54,8 @@ export async function fetchFreshJobs(baseUrl, params = {}, fetchImpl = globalThi
   if (typeof params.source === 'string' && params.source.length > 0) {
     query.set('source', params.source);
   }
-  const jobs = await jobPondRequest(baseUrl, '/pool/fresh', query, fetchImpl);
-  return jobs.map(normalizeJob).map(validateJob);
+  const payload = await jobPondRequest(baseUrl, '/pool/fresh', query, fetchImpl);
+  return validatePage(payload.jobs, payload.contract_version);
 }
 
 /**
@@ -75,13 +75,13 @@ export async function fetchFreshJobsBySource(baseUrl, sources, params = {}, onPr
   const jobs = [];
   if (list.length === 0) {
     const fetched = await fetchFreshJobs(baseUrl, params, fetchImpl);
-    onProgress?.(null, fetched.length);
-    return fetched;
+    onProgress?.(null, fetched.jobs.length);
+    return fetched.jobs;
   }
   for (const source of list) {
     try {
       const fetched = await fetchFreshJobs(baseUrl, { ...params, source }, fetchImpl);
-      jobs.push(...fetched);
+      jobs.push(...fetched.jobs);
     } catch {
       // one dead source must not kill the whole search — keep going
     }
@@ -112,8 +112,8 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
   }
   if (params.limit != null) query.set('limit', String(Number(params.limit)));
 
-  const jobs = await jobPondRequest(baseUrl, '/pool/search', query, fetchImpl);
-  return jobs.map(normalizeJob).map(validateJob);
+  const payload = await jobPondRequest(baseUrl, '/pool/search', query, fetchImpl);
+  return validatePage(payload.jobs, payload.contract_version);
 }
 
 /**
@@ -138,7 +138,7 @@ export const JOBPOND_SEARCH_TIMEOUT_MS = 90_000;
  * @param {'/pool/search' | '/pool/fresh'} path
  * @param {URLSearchParams} query
  * @param {typeof fetch} fetchImpl
- * @returns {Promise<object[]>}
+ * @returns {Promise<object>} the full JSON payload (e.g. { jobs, contract_version? })
  */
 async function jobPondRequest(baseUrl, path, query, fetchImpl) {
   if (typeof baseUrl !== 'string' || !/^https?:\/\//.test(baseUrl)) {
@@ -178,7 +178,7 @@ async function jobPondRequest(baseUrl, path, query, fetchImpl) {
     throw new Error('JobPond response is malformed: expected { jobs: [...] }');
   }
 
-  return payload.jobs;
+  return payload;
 }
 
 /**
@@ -238,6 +238,47 @@ export function assertHttpUrl(url) {
   if (typeof url !== 'string' || url.length === 0 || !/^https?:\/\//i.test(url)) {
     throw new Error(`job url must be an http(s) URL, got: ${String(url).slice(0, 80)}`);
   }
+}
+
+/**
+ * PR-E boundary tolerance (docs/control-plane-safety-design.md): validate a
+ * whole page of jobs. A row that fails validation is quarantined with a
+ * `contract_violation` reason (field + raw value snippet) instead of throwing
+ * away the whole page — one malformed row must never kill the results.
+ *
+ * Returns `{ jobs, quarantined, contract_version }` — `quarantined` rows carry
+ * a `contract_violation` reason; `contract_version` is null when the response
+ * does not carry one (optional, forward-compatible).
+ *
+ * @param {object[]} rows raw page entries
+ * @param {unknown} [contractVersion] response-level contract_version if present
+ * @returns {{jobs: object[], quarantined: {reason: string, raw: string}[], contract_version: string|null}}
+ */
+function validatePage(rows, contractVersion) {
+  const jobs = [];
+  const quarantined = [];
+  for (const row of rows) {
+    try {
+      jobs.push(validateJob(normalizeJob(row)));
+    } catch (err) {
+      const snippet = typeof row === 'object' && row !== null ? JSON.stringify(row) : String(row);
+      quarantined.push({
+        reason: `contract_violation: ${err && err.message ? err.message : String(err)}`,
+        raw: snippet.slice(0, 200),
+      });
+    }
+  }
+  if (quarantined.length > 0) {
+    console.warn(
+      `[jobpond] quarantined ${quarantined.length}/${rows.length} malformed rows`,
+      quarantined.map((q) => q.reason).join('; '),
+    );
+  }
+  return {
+    jobs,
+    quarantined,
+    contract_version: typeof contractVersion === 'string' ? contractVersion : null,
+  };
 }
 
 /**

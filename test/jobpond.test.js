@@ -48,7 +48,7 @@ test('searchJobs GETs /pool/search with only search parameters (privacy)', async
 test('searchJobs returns validated jobs from the mock server', async () => {
   const mock = await startMockJobPond({ jobs: JOBS });
   try {
-    const jobs = await searchJobs(mock.url, { keywords: ['engineer'] });
+    const jobs = (await searchJobs(mock.url, { keywords: ['engineer'] })).jobs;
     assert.equal(jobs.length, 2);
     assert.equal(jobs[0].id, 'https://ats.example/j1');
     assert.equal(jobs[0].source, 'greenhouse');
@@ -75,7 +75,7 @@ test('searchJobs normalizes real VPS pool entries (no id, HTML company, "Company
   ];
   const mock = await startMockJobPond({ jobs: vpsJobs });
   try {
-    const jobs = await searchJobs(mock.url, { keywords: ['software engineer'] });
+    const jobs = (await searchJobs(mock.url, { keywords: ['software engineer'] })).jobs;
     assert.equal(jobs.length, 1);
     assert.equal(jobs[0].id, vpsJobs[0].url, 'id must be derived from the URL');
     assert.equal(jobs[0].company, 'Bybit', 'company must be derived from the "Company:" title prefix');
@@ -117,7 +117,11 @@ test('searchJobs throws on malformed responses', async () => {
     body: JSON.stringify({ jobs: [{ url: 'https://x.example/a' }] }),
   });
   try {
-    await assert.rejects(() => searchJobs(missingField.url, {}), /missing string field "title"/);
+    // PR-E: a bad row is quarantined with a reason, not a page-killing error.
+    const result = await searchJobs(missingField.url, {});
+    assert.equal(result.jobs.length, 0);
+    assert.equal(result.quarantined.length, 1);
+    assert.match(result.quarantined[0].reason, /missing string field "title"/);
   } finally {
     await missingField.close();
   }
@@ -176,7 +180,7 @@ test('fetchFreshJobs passes fit_score through (Dec 2026 contract)', async () => 
   ];
   const mock = await startMockJobPond({ jobs: vpsJobs });
   try {
-    const jobs = await fetchFreshJobs(mock.url, {});
+    const jobs = (await fetchFreshJobs(mock.url, {})).jobs;
     assert.equal(jobs.length, 2);
     assert.equal(jobs[0].fit_score, 0.87);
     assert.equal(jobs[1].fit_score, null, 'unscored jobs must stay null, not 0');
@@ -216,7 +220,7 @@ test('searchJobs accepts jobs with missing, null, or empty source (issue #259)',
   ];
   const mock = await startMockJobPond({ jobs: vpsJobs });
   try {
-    const jobs = await searchJobs(mock.url, {});
+    const jobs = (await searchJobs(mock.url, {})).jobs;
     assert.equal(jobs.length, 3, 'missing/null/empty source must not reject the job');
     for (const job of jobs) {
       assert.equal(job.source, 'unknown', 'source must fall back to "unknown"');
@@ -225,12 +229,16 @@ test('searchJobs accepts jobs with missing, null, or empty source (issue #259)',
     await mock.close();
   }
 
-  // Security-relevant fields stay strictly required.
+  // Security-relevant fields stay strictly required — but per PR-E the row is
+  // quarantined with a reason instead of taking down the page.
   const strict = await startMockJobPond({
     body: JSON.stringify({ jobs: [{ url: 'https://x.example/a', source: 'greenhouse' }] }),
   });
   try {
-    await assert.rejects(() => searchJobs(strict.url, {}), /missing string field "title"/);
+    const result = await searchJobs(strict.url, {});
+    assert.equal(result.jobs.length, 0);
+    assert.equal(result.quarantined.length, 1);
+    assert.match(result.quarantined[0].reason, /missing string field "title"/);
   } finally {
     await strict.close();
   }
@@ -238,7 +246,7 @@ test('searchJobs accepts jobs with missing, null, or empty source (issue #259)',
   // /pool/fresh shares the same validator.
   const fresh = await startMockJobPond({ jobs: vpsJobs });
   try {
-    const jobs = await fetchFreshJobs(fresh.url, {});
+    const jobs = (await fetchFreshJobs(fresh.url, {})).jobs;
     assert.equal(jobs.length, 3);
     assert.ok(jobs.every((j) => j.source === 'unknown'));
   } finally {
