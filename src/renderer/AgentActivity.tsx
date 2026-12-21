@@ -73,14 +73,17 @@ function StatusDot({ status, failed }: { status: ActivityEventView['status']; fa
 
 export default function AgentActivity({
   events,
-  running = false
+  running = false,
+  defaultExpanded = false
 }: {
   events: ActivityEventView[];
   autoFollow?: boolean;
   /** True while the execution is live (streaming). */
   running?: boolean;
+  /** Start open (used when embedded in an expanded run card). */
+  defaultExpanded?: boolean;
 }): React.ReactElement | null {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   // Collapse rows sharing executionId+operation+timestamp (keep the LAST) so
   // the tracker's in-place rebroadcast replaces the running row.
