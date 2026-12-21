@@ -1,0 +1,228 @@
+/**
+ * PR-F — deterministic DOM-readback ladder (replaces the Tier-3 "vision
+ * retry"). After a fill, re-read the field from the DOM: value, aria-invalid,
+ * checkValidity(), nearby [role=alert]/.error text, and an occlusion check
+ * (getBoundingClientRect + elementFromPoint at center). If the value didn't
+ * take, climb the retry ladder — cheapest first:
+ *   1. click → select-all → type
+ *   2. keyboard.insertText
+ *   3. native value setter + input/change/blur events (React/Angular)
+ * Each rung's result is re-read via readback. Screenshots LAST, capped per
+ * run so a bad run doesn't produce 200 PNGs.
+ */
+
+/** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
+export const MAX_LADDER_SCREENSHOTS = 3;
+
+export interface LadderState {
+  /** data URLs captured for the final diagnostic bundle, newest last. */
+  screenshots: string[];
+}
+
+export interface ReadbackResult {
+  ok: boolean;
+  reason?: string;
+}
+
+interface ReadbackPayload {
+  found: boolean;
+  value?: string;
+  selectedLabel?: string | null;
+  ariaInvalid?: boolean;
+  valid?: boolean;
+  alertText?: string | null;
+  identity?: string;
+  occludedBy?: string | null;
+}
+
+/** In-page script: read back field state + occlusion at its center. */
+const READBACK_SCRIPT = (sel: string): ReadbackPayload | { found: false } => {
+  const el = document.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
+  if (!el) return { found: false };
+  let occludedBy: string | null = null;
+  try {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (at && at !== el && !el.contains(at)) {
+        occludedBy = at.className
+          ? `.${String(at.className).trim().split(/\s+/).join('.')}`
+          : at.id
+            ? `#${at.id}`
+            : at.tagName.toLowerCase();
+      }
+    }
+  } catch {
+    // occlusion probe is best-effort
+  }
+  let alertText: string | null = null;
+  try {
+    const group = el.closest('div, fieldset, li, p');
+    const alert = group?.querySelector('[role=alert], .error');
+    alertText = alert ? (alert.textContent ?? '').trim() || null : null;
+  } catch {
+    // best-effort
+  }
+  let valid = true;
+  try {
+    valid = (el as HTMLInputElement).checkValidity?.() ?? true;
+  } catch {
+    // best-effort
+  }
+  let selectedLabel: string | null = null;
+  if (el instanceof HTMLSelectElement) {
+    selectedLabel = el.selectedOptions[0]?.textContent?.trim() ?? null;
+  }
+  return {
+    found: true,
+    value: el.value,
+    selectedLabel,
+    ariaInvalid: el.getAttribute('aria-invalid') === 'true',
+    valid,
+    alertText,
+    identity: `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}`,
+    occludedBy
+  };
+};
+
+/** In-page script: native setter + input/change/blur (React/Angular rung). */
+const NATIVE_SET_SCRIPT = (args: { sel: string; value: string }): boolean => {
+  const el = document.querySelector<HTMLInputElement>(args.sel);
+  if (!el) return false;
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+  if (!desc?.set) return false;
+  desc.set.call(el, args.value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  el.dispatchEvent(new Event('blur', { bubbles: true }));
+  return true;
+};
+
+/** CSS ident/string escape (browser-safe subset), same as apply-agent's. */
+function cssEscape(value: string): string {
+  return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
+}
+
+function selectorFor(id: string): string {
+  return `[name="${cssEscape(id)}"], #${cssEscape(id)}`;
+}
+
+/** Verdict: fill is verified only when value matches intent AND no complaint. */
+function verdict(rb: ReadbackPayload, intent: string): ReadbackResult {
+  if (!rb.found) return { ok: false, reason: 'field not found' };
+  if (rb.occludedBy) return { ok: false, reason: `field covered by ${rb.occludedBy}` };
+  const landed = rb.value === intent || (rb.selectedLabel !== null && rb.selectedLabel === intent);
+  if (!landed) return { ok: false, reason: 'value did not take' };
+  if (rb.ariaInvalid) return { ok: false, reason: 'aria-invalid after fill' };
+  if (rb.alertText) return { ok: false, reason: `validation alert: ${rb.alertText}` };
+  if (rb.valid === false) return { ok: false, reason: 'checkValidity() false after fill' };
+  return { ok: true };
+}
+
+/**
+ * PR-F entry point: fill `id` with `value` through locator.fill, verify via
+ * the readback, and on failure climb the deterministic ladder. `state`
+ * accumulates the run's screenshots (capped at MAX_LADDER_SCREENSHOTS).
+ * Works against any Playwright-like Page/Frame (locator + evaluate).
+ */
+export async function fillWithReadback(
+  page: {
+    locator: (sel: string) => {
+      count: () => Promise<number>;
+      first: () => {
+        click: () => Promise<void>;
+        press: (key: string) => Promise<void>;
+        fill: (v: string) => Promise<void>;
+        type?: (v: string) => Promise<void>;
+      };
+    };
+    evaluate: (fn: unknown, arg?: unknown) => Promise<unknown>;
+    keyboard?: { insertText: (v: string) => Promise<void> };
+    screenshot?: () => Promise<Buffer | string>;
+  },
+  id: string,
+  value: string,
+  state: LadderState
+): Promise<ReadbackResult> {
+  const sel = selectorFor(id);
+  const locator = page.locator(sel).first();
+
+  const readback = async (): Promise<ReadbackPayload> => {
+    const rb = (await page.evaluate(READBACK_SCRIPT, { kind: 'readback', sel })) as ReadbackPayload;
+    return rb ?? { found: false };
+  };
+
+  // Rung 0: normal fill + readback verify.
+  if ((await locator.count()) > 0) {
+    await locator.fill(value);
+  }
+  let rb = await readback();
+  let v = verdict(rb, value);
+  if (v.ok) return v;
+
+  // Occlusion is not a retry problem — nothing typed can fix an overlay.
+  if (rb.found && rb.occludedBy) {
+    await captureScreenshot(page, state);
+    return v;
+  }
+
+  // Rung 1: click → select-all → type.
+  try {
+    if ((await locator.count()) > 0) {
+      await locator.click();
+      await locator.press('ControlOrMeta+a');
+      await (locator.type ? locator.type(value) : locator.fill(value));
+      rb = await readback();
+      v = verdict(rb, value);
+      if (v.ok) return v;
+      if (rb.found && rb.occludedBy) return v;
+    }
+  } catch {
+    // fall through to the next rung
+  }
+
+  // Rung 2: keyboard.insertText (into the focused field).
+  try {
+    if (page.keyboard) {
+      await page.keyboard.insertText(value);
+      rb = await readback();
+      v = verdict(rb, value);
+      if (v.ok) return v;
+      if (rb.found && rb.occludedBy) return v;
+    }
+  } catch {
+    // fall through
+  }
+
+  // Rung 3: native value setter + input/change/blur (React/Angular).
+  try {
+    await page.evaluate(NATIVE_SET_SCRIPT, { kind: 'nativeSet', sel, value });
+    rb = await readback();
+    v = verdict(rb, value);
+    if (v.ok) return v;
+  } catch {
+    // ladder exhausted
+  }
+
+  await captureScreenshot(page, state);
+  return v;
+}
+
+/** Screenshot LAST, capped per run (PR-F: e.g. max 3). */
+async function captureScreenshot(page: { screenshot?: () => Promise<Buffer | string> }, state: LadderState): Promise<void> {
+  if (state.screenshots.length >= MAX_LADDER_SCREENSHOTS) return;
+  if (typeof page.screenshot !== 'function') return;
+  try {
+    const shot = await page.screenshot();
+    const data = typeof shot === 'string' ? shot : `data:image/png;base64,${shot.toString('base64')}`;
+    state.screenshots.push(data);
+  } catch {
+    // screenshot is diagnostic-only; never fail the fill for it
+  }
+}

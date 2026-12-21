@@ -709,6 +709,7 @@ import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { FailureBreaker, BREAKER_MESSAGE } from './apply-run';
 import { collectFields } from './form-collect';
+import { fillWithReadback, type LadderState } from './dom-readback';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 import {
   CAPTCHA_PAUSE_MESSAGE,
@@ -2314,6 +2315,9 @@ export class ApplyAgent {
       throw new Error(`agent page is no longer open for ${jobId} — refusing to submit`);
     }
     const page = this.page;
+    // PR-F: screenshot cap is per-run — one LadderState shared by every
+    // fillWithReadback call in this submit pass.
+    const ladderState: LadderState = { screenshots: [] };
     // Submit-after-navigation guard (issue #23, security-4): the review
     // snapshot was taken on the job's URL. If the page has since navigated
     // (user intervention, redirect, reuse for the next job), do not click —
@@ -2331,12 +2335,14 @@ export class ApplyAgent {
       .filter(([id, value]) => typeof value === 'string' && value.trim() !== '')
       .map(([id, value]) => ({ id, value: value.trim() }));
     if (reviewAnswers.length > 0) {
-      // TIER 3: verify each fill; on failure, ONE targeted retry (the retry
-      // itself is fillOne with the error surfaced); still failing →
-      // needs-human. Never a second full re-fill of the form.
+      // TIER 3 (PR-F): every fill goes through the deterministic DOM-readback
+      // ladder — readback verify after each fill, occlusion check, retry
+      // ladder (click+type → insertText → native setter), screenshots last
+      // and capped. Replaces the screenshot/vision retry; the LLM/Vision
+      // layer (llm-mapper) stays for field MAPPING only.
       const results: FillResult[] = [];
       for (const { id, value } of reviewAnswers) {
-        const res = await fillOne(page, id, value).catch(() => ({ ok: false }));
+        const res = await fillWithReadback(page, id, value, ladderState).catch(() => ({ ok: false }));
         results.push({ id, ok: res.ok, reason: res.reason });
       }
       const firstPass = planTier3Retry(results, 1);
@@ -2345,7 +2351,7 @@ export class ApplyAgent {
         const retryResults: FillResult[] = [];
         for (const r of firstPass.retry) {
           const value = reviewAnswers.find((a) => a.id === r.id)?.value ?? '';
-          const res = await fillOne(page, r.id, value).catch(() => ({ ok: false }));
+          const res = await fillWithReadback(page, r.id, value, ladderState).catch(() => ({ ok: false }));
           retryResults.push({ id: r.id, ok: res.ok, reason: res.reason ?? r.error });
         }
         const secondPass = planTier3Retry(retryResults, 2);
@@ -2353,10 +2359,14 @@ export class ApplyAgent {
           const ids = secondPass
             ? retryResults.filter((r) => !r.ok).map((r) => r.id)
             : [];
+          const detail = ids
+            .map((fid) => retryResults.find((r) => r.id === fid)?.reason ?? '')
+            .filter(Boolean)
+            .join('; ');
           applyStore.setState(
             jobId,
             'failed',
-            `needs-human: could not fill field(s) ${ids.join(', ')} after retry`
+            `needs-human: could not fill field(s) ${ids.join(', ')} after retry${detail ? ` (${detail})` : ''}`
           );
           this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
           throw new Error(`needs-human: fields ${ids.join(', ')} still failed after one retry`);
