@@ -147,6 +147,26 @@ export function deriveRunView(
 }
 
 /**
+ * Issue #312: pick the rows an explicit run works. A STALE non-empty plan
+ * scope matching no queued row (a plan stopped mid-run never drains —
+ * processNextQueued returns early on runStopped before the drain check) used
+ * to filter everything out and startApplyRun became a silent no-op: the row
+ * sat at OPENING forever with no browser, no log, no failure. An explicit
+ * user run with queued rows present must always run something → fall back to
+ * the whole queue and reopen the scope.
+ */
+export function selectRunQueue(
+  allQueued: ApplicationRow[],
+  scope: Set<string> | null
+): { queue: ApplicationRow[]; scopeReopened: boolean } {
+  if (scope && scope.size > 0) {
+    const planned = allQueued.filter((r) => scope.has(r.job_id));
+    if (planned.length > 0) return { queue: planned, scopeReopened: false };
+  }
+  return { queue: allQueued, scopeReopened: scope !== null };
+}
+
+/**
  * Issue #248: identical-failure circuit breaker. 3 CONSECUTIVE identical
  * failure reasons within one run trip the breaker — the run pauses instead of
  * burning the rest of the queue on the same systematic problem. A different
