@@ -2,7 +2,7 @@
 // Phase 1 final batch: Detach pill + Windows notifications for needs-you
 // moments + reviewBeforeSubmit UI verification.
 // Design: docs/design-proposals.md §C-Hybrid step 5 (2026-12-21).
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import * as helpers from './app-test-helpers';
@@ -121,7 +121,9 @@ describe('detach wiring in App', () => {
     await screen.findByTestId('empty-headline');
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
-    fireEvent.click(screen.getByTestId('run-detach'));
+    // runChat/queue state flushes in a microtask outside act — await the
+    // pill's Detach affordance before clicking (findByTestId polls).
+    fireEvent.click(await screen.findByTestId('run-detach'));
     await waitFor(() => expect(attachedReports[attachedReports.length - 1]).toBe(false));
   });
 
@@ -136,7 +138,7 @@ describe('detach wiring in App', () => {
     await screen.findByTestId('empty-headline');
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
-    fireEvent.click(screen.getByTestId('run-detach'));
+    fireEvent.click(await screen.findByTestId('run-detach'));
     expect(screen.getByTestId('run-detach-pill')).toBeTruthy();
     reattach?.();
     expect(screen.getByTestId('run-card-j2')).toBeTruthy();
