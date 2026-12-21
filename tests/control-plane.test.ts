@@ -555,6 +555,24 @@ describe('PR-B: lease heartbeat', () => {
     store.close();
   });
 
+  it('renewLease does NOT sync-flush the db to disk (stability: heartbeat ran every 10s with a full db.export)', async () => {
+    // Renewing a lease is the only recurring mutation on the run's hot path
+    // (~10s cadence). A lease heartbeat carries no durability requirement: if
+    // the process dies, the 30s reaper recovers the stale row from the last
+    // flush. The full-DB export + writeFileSync it used to run on the main
+    // thread every 10s is the freeze suspect (stability investigation).
+    const store = await tmpStore();
+    enqueue(store, 'j1');
+    store.enableAutopilot();
+    store.casClaim('j1', 'run-1', 0);
+    const flushes: number[] = [];
+    (store as unknown as { flush: (n: number) => void }).flush = (n: number) => flushes.push(n);
+    store.renewLease('j1');
+    expect(flushes).toHaveLength(0);
+    expect(store.getByJobId('j1')!.lease_heartbeat).toBeGreaterThan(0);
+    store.close();
+  });
+
   it('expired lease (>30s) requeues the item with attempts++ within the cap', async () => {
     const store = await tmpStore();
     enqueue(store, 'j1');
