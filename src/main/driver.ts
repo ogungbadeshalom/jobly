@@ -85,25 +85,29 @@ import { createBrowserUseDriver } from './drivers/browser-use-driver';
 
 /** The closed vocabulary of drivers. Adding an entry is a design decision. */
 export const DRIVER_IDS = ['cdp', 'browser-use'] as const;
-export type DriverId = (typeof DRIVER_IDS)[number];
 
 type DriverFactory = () => Promise<Driver> | Driver;
 
-const registry = new Map<string, DriverFactory>([
-  ['cdp', () => createCdpDriver()],
-  ['browser-use', () => createBrowserUseDriver()]
-]);
+const registry: Record<string, DriverFactory> = {
+  cdp: () => createCdpDriver(),
+  'browser-use': () => createBrowserUseDriver()
+};
 
 /** Register or replace a driver factory (tests / future drivers). */
 export function registerDriver(id: string, factory: DriverFactory): void {
-  registry.set(id, factory);
+  registry[id] = factory;
 }
 
-/** Resolve the requested driver id: env var, default `cdp`, unknown → cdp. */
-export function resolveDriverId(env: NodeJS.ProcessEnv = process.env): DriverId {
+/** Drivers that need a capability probe before use (the OPTIONAL ones). */
+const PROBED_DRIVER_IDS = ['browser-use'] as const;
+
+/** Resolve the requested driver id: env var, default `cdp`, unknown → cdp.
+ * A registry-registered id (test seam / future driver) resolves as itself. */
+export function resolveDriverId(env: NodeJS.ProcessEnv = process.env): string {
   const requested = env.JOBBY_APPLY_DRIVER?.trim();
   if (!requested) return 'cdp';
-  if ((DRIVER_IDS as readonly string[]).includes(requested)) return requested as DriverId;
+  if ((DRIVER_IDS as readonly string[]).includes(requested)) return requested;
+  if (requested in registry) return requested;
   console.warn(
     `[driver] unknown JOBBY_APPLY_DRIVER '${requested}' — falling back to 'cdp' (valid: ${DRIVER_IDS.join(', ')})`
   );
@@ -118,26 +122,27 @@ export interface DriverProbeResult {
 export interface CreateDriverOptions {
   env?: NodeJS.ProcessEnv;
   /** Test seam: replace the capability probe. */
-  probe?: (id: DriverId) => Promise<DriverProbeResult>;
+  probe?: (id: string) => Promise<DriverProbeResult>;
   /** Test seam: inject the registry (defaults to the module registry). */
   registry?: Record<string, DriverFactory>;
 }
 
 /**
  * Resolve + probe + construct the driver for this run. Only the OPTIONAL
- * driver (browser-use) is probed — the PRIMARY cdp driver is always
- * considered available. A failed/unavailable probe falls back to cdp with a
+ * drivers (browser-use) are probed — the PRIMARY cdp driver is always
+ * considered available, and a registry-registered id (test seam) is not
+ * probed. A failed/unavailable probe falls back to cdp with a
  * logged warning (never throws for availability — a missing optional driver
  * must not kill the apply run).
  */
 export async function createDriver(
   opts: CreateDriverOptions = {}
-): Promise<{ driver: Driver; id: DriverId; fallbackFrom?: DriverId }> {
+): Promise<{ driver: Driver; id: string; fallbackFrom?: string }> {
   const env = opts.env ?? process.env;
-  const reg = opts.registry ?? (registry as unknown as Record<string, DriverFactory>);
+  const reg = opts.registry ?? registry;
   let id = resolveDriverId(env);
-  let fallbackFrom: DriverId | undefined;
-  if (id !== 'cdp') {
+  let fallbackFrom: string | undefined;
+  if ((PROBED_DRIVER_IDS as readonly string[]).includes(id)) {
     const probe = opts.probe ?? probeDriver;
     const result = await probe(id).catch((err: unknown) => ({
       available: false,
@@ -155,6 +160,7 @@ export async function createDriver(
   return { driver: await factory(), id, fallbackFrom };
 }
 
+
 /**
  * Capability probe for an optional driver: is browser-use usable AT ALL —
  * installed, restricted (no-LLM) mode possible, connect_over_cdp attach
@@ -163,7 +169,7 @@ export async function createDriver(
  * missing. When the probe starts passing, the driver flips usable without
  * further seam changes.
  */
-export async function probeDriver(id: DriverId): Promise<DriverProbeResult> {
+export async function probeDriver(id: string): Promise<DriverProbeResult> {
   if (id === 'cdp') return { available: true };
   // browser-use: probe the Python package (browser-use is a Python library —
   // `browser-use --version` on PATH) AND an LLM key would be needed by its

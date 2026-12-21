@@ -18,7 +18,7 @@
 // src/main/driver.ts reports the gap until then):
 //  1. A no-LLM programmatic mode: its browser-control primitives
 //     (navigate / DOM extraction / execute custom actions) reachable WITHOUT
-//     constructing its Agent (no LLM call in the path at all).
+//     constructing its autonomous agent loop (no LLM call in the path at all).
 //  2. `connect_over_cdp` attach to jobly's REAL Chrome (its own
 //     Playwright-managed browser is incompatible with the real-Chrome
 //     fingerprint design).
