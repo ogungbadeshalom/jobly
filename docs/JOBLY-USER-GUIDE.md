@@ -61,7 +61,7 @@ To set it up (you can skip during the wizard and do it later — the first apply
 
 1. Open **Settings → Email access**.
 2. Fill in **IMAP host**, **IMAP port** (993 for almost everyone), **Email address**, and an **App password** (not your normal password).
-3. Click **Test connection** — you'll see "Connection OK" or the exact error so you can fix it.
+3. Click **Test connection** — the button shows "Testing…" while checking (capped at ~30 s), then "Connection OK" or the exact error so you can fix it.
 4. Click **Save email access**.
 
 **Getting an app password:**
