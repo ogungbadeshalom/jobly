@@ -44,6 +44,7 @@ import {
 import type { ApplicationRow } from '../main/apply-queue';
 import { ApplyErrorBoundary } from './apply-error-boundary';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
+import RunCard, { applyEventBelongsTo } from './RunCard';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
 import { MemoizedMessageRow } from './message-row';
@@ -185,6 +186,12 @@ export default function App(): React.ReactElement {
   // the 20 default.
   const [applyPageSize, setApplyPageSize] = useState<number>(20);
   const applyFillingRef = useRef<Set<string>>(new Set());
+  // Batch 2: {runId, chatId} of the run bound to a chat (C-Hybrid step 9).
+  // main sets it at apply:start and broadcasts it; apply activity events
+  // re-keyed apply-<runId>-<jobId> route into that conversation's timeline.
+  const [runChat, setRunChat] = useState<{ runId: string; chatId: number | null } | null>(null);
+  const runChatRef = useRef<{ runId: string; chatId: number | null } | null>(null);
+  runChatRef.current = runChat;
   // Issue #283 D3: key of the turn whose stream is currently live. The delta
   // flush writes into that turn's own assistant row (matched by streamKey);
   // null = no live turn, so late deltas from a finished stream are dropped
@@ -750,6 +757,9 @@ export default function App(): React.ReactElement {
       }
       applyFillingRef.current = fillingIds;
     });
+    const unsubRunChat = window.jobly.onRunChat?.((run) => {
+      setRunChat((run as { runId: string; chatId: number | null } | null) ?? null);
+    });
     const unsubReview = window.jobly.onApplyReview((payload) => {
       // Issue #282 D6: validate before touching state — a payload without the
       // fields/unmapped arrays (or null) must degrade to an inline review
@@ -828,14 +838,10 @@ export default function App(): React.ReactElement {
     // conversation never replays another chat's tree. A brand-new chat
     // (activeId null) shows nothing until its first turn runs.
     const belongsToActive = (executionId: string): boolean => {
-      // Apply-flow executions key by jobId (no chat-/search- prefix) and are
-      // global — always show them.
-      if (!/^(chat|search)-/.test(executionId)) return true;
-      if (activeId === null) return false;
-      return (
-        executionId.startsWith(`chat-${activeId}-`) ||
-        executionId.startsWith(`search-${activeId}-`)
-      );
+      // Batch 2 (C-Hybrid step 9): apply events re-keyed `apply-<runId>-<jobId>`
+      // route into the run's owning conversation (runChatRef); run-less apply
+      // events (panel runs) stay global; chat-/search- scope by conversation.
+      return applyEventBelongsTo(executionId, runChatRef.current, activeId);
     };
     let unsubActivity: (() => void) | undefined;
     void window.jobly.getAgentActivitySnapshot().then((snapshot) => {
@@ -870,6 +876,7 @@ export default function App(): React.ReactElement {
       unsub();
       unsubJobs();
       unsubQueue();
+      unsubRunChat?.();
       unsubReview();
       unsubBlocker?.();
       unsubLearned?.();
@@ -1399,6 +1406,36 @@ export default function App(): React.ReactElement {
               <div className="bubble">{s}</div>
             </div>
           ))}
+          {/* Batch 2 (C-Hybrid steps 3-5): live run cards, EPHEMERAL timeline
+              items rendered from the apply:queue broadcast — never persisted
+              as messages; history comes from the ledger. Only this run's own
+              conversation shows them. Collapsed by default; ONLY the active
+              (filling) job's card is expanded. Blockers render inline in the
+              card instead of the modal; [Stop run] fires the epoch txn. */}
+          {runChat && activeId === runChat.chatId && (
+            <div className="run-cards" data-testid="run-cards">
+              {applyQueue.map((r) => (
+                <RunCard
+                  key={r.job_id}
+                  row={r}
+                  expanded={r.state === 'filling' && !applyQueue.some((o) => o !== r && o.state === 'filling' && applyQueue.indexOf(o) < applyQueue.indexOf(r))}
+                  events={activityEvents.filter(
+                    (e) => e.executionId === `apply-${runChat.runId}-${r.job_id}` || e.executionId === r.job_id
+                  )}
+                  blocker={applyBlocker?.jobId === r.job_id ? applyBlocker : null}
+                  onContinue={(jobId, answer) => {
+                    void window.jobly.continueAfterBlocker(jobId);
+                    setApplyBlocker(null);
+                    setApplyBlockerQueue((q) => {
+                      if (q.length > 0) setApplyBlocker(q[0]);
+                      return q.slice(1);
+                    });
+                  }}
+                  onStop={() => void stopEntireRun()}
+                />
+              ))}
+            </div>
+          )}
           <AgentActivity events={activityEvents} running={streaming} />
         </div>
         <div className="composer">
