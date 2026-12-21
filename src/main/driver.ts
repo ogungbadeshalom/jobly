@@ -198,6 +198,14 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { assertHttpUrl } from '../jobpond/client.js';
+import {
+  RealismDeps,
+  isIdentityField,
+  jitterMs,
+  fillWorkdayCombobox,
+  TYPE_JITTER_MIN_MS,
+  TYPE_JITTER_MAX_MS
+} from './input-realism';
 
 type DP = DriverPage;
 
@@ -409,11 +417,20 @@ function cssEscape(value: string): string {
 export async function fillOne(
   scope: DP,
   id: string,
-  value: string
+  value: string,
+  realism?: RealismDeps
 ): Promise<{ ok: boolean; reason?: string }> {
   const fillInScope = async (page: DP): Promise<{ ok: boolean; reason?: string }> => {
     const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
     if ((await locator.count()) === 0) return { ok: false };
+    // PR-G: Workday comboboxes take the click→type→listbox→Enter recipe —
+    // never a selectOption-style fill. Non-combobox fields fall through.
+    if (realism) {
+      const combo = await fillWorkdayCombobox(page as never, id, value, realism).catch(
+        () => false
+      );
+      if (combo) return { ok: true };
+    }
     const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
     if (tag === 'select') {
       const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
@@ -440,6 +457,29 @@ export async function fillOne(
     if (tag === 'input' && (await locator.getAttribute('type')) === 'file') {
       // File inputs need a real path; attached natively via setInputFiles.
       return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
+    }
+    // PR-G realism tiers (only when deps are wired):
+    //  - long textareas → page-scoped keyboard.insertText (humans paste; per-char
+    //    pacing on long text wrecks runtime for zero realism gain)
+    //  - identity fields (name/email/phone) → pressSequentially with 25–70ms
+    //    jitter — page-scoped Playwright input (CDP in-browser dispatch), the
+    //    same class of input the leak guard's page-scoped exception covers
+    //  - everything else keeps locator.fill
+    if (realism) {
+      const kb = (page as { keyboard?: { insertText(v: string): Promise<void> } }).keyboard;
+      if (tag === 'textarea' && kb) {
+        await kb.insertText(value);
+        return { ok: true };
+      }
+      const identity = isIdentityField(id);
+      if (identity && typeof (locator as { pressSequentially?: unknown }).pressSequentially === 'function') {
+        const jitter = jitterMs(realism.rng, TYPE_JITTER_MIN_MS, TYPE_JITTER_MAX_MS);
+        await (locator as { pressSequentially(v: string, o: { delay: number }): Promise<unknown> }).pressSequentially(
+          value,
+          { delay: jitter }
+        );
+        return { ok: true };
+      }
     }
     await locator.fill(value);
     return { ok: true };

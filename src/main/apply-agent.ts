@@ -42,8 +42,11 @@ import type { ActivityType } from './agent-activity';
  * form, fill what it can, and pause for user review before anything is
  * submitted.
  *
- * Anti-bot honesty: v2 makes no attempt to evade detection (real Chrome, real
- * fingerprint). Noted in README.
+ * Anti-bot honesty (PR-G, owner-approved 2026-12-21): input realism (jittered
+ * mouse/typing pacing) and one automation-flag mitigation
+ * (--disable-blink-features=AutomationControlled). Still NOT a stealth
+ * product: real Chrome, real fingerprint, user-visible behavior. Noted in
+ * README.
  */
 
 /** Installed-Chrome candidates, in probe order. */
@@ -147,7 +150,10 @@ export function buildCdpLaunchArgs(
     // user-data-dir, so no process-singleton handoff happens).
     '--profile-directory=Default',
     '--no-first-run',
-    '--no-default-browser-check'
+    '--no-default-browser-check',
+    // PR-G (owner-approved): the single automation-flag mitigation. Hides the
+    // navigator.webdriver blink signal. Still NOT a stealth product.
+    '--disable-blink-features=AutomationControlled'
   ];
   if (opts.showBrowser !== false) args.push('--start-maximized');
   return args;
@@ -423,6 +429,11 @@ import {
   solveCaptcha
 } from './captcha-solver';
 import { redactCaptchaSecrets } from './captcha-secrets';
+import {
+  defaultRealismDeps,
+  humanizeMouse,
+  pageDwellMs
+} from './input-realism';
 
 /** Result of trying to fill one field (used by the Tier 3 planner). */
 export interface FillResult {
@@ -1173,6 +1184,25 @@ export class ApplyAgent {
         return;
       }
 
+      // ── PR-G: input realism ──
+      // Page-level dwell (20–60s, jittered) BEFORE first interaction, measured
+      // from page-ready (form readiness above) to the first action. Workday
+      // gets the full dwell; other ATS get a jittered mouse approach only
+      // (cheap realism, no runtime cost blowout). NO per-field micro-pauses.
+      const realism = defaultRealismDeps();
+      const atsIsWorkday = fingerprintAts(row.url) === 'workday';
+      if (atsIsWorkday) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'waiting_input',
+          operation: 'pageDwell',
+          detail: 'humanized reading pause before interacting with the form'
+        });
+        await realism.delay(pageDwellMs(realism.rng));
+      }
+      await humanizeMouse(page, realism).catch(() => {});
+      if (checkCancel()) return;
+
       const profile = this.deps.getProfile();
       if (!profile) {
         this.deps.onActivity?.({
@@ -1412,7 +1442,7 @@ export class ApplyAgent {
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'fillFields' });
         for (const m of textFills) {
           if (checkCancel()) return; // v12 D3: cooperative cancel between steps
-          const res = await fillOne(page, m.field.id, m.value as string).catch(() => ({ ok: false }));
+          const res = await fillOne(page, m.field.id, m.value as string, realism).catch(() => ({ ok: false }));
           if (res.ok) fillOk = true;
         }
       }

@@ -116,9 +116,9 @@ The agent launches Chrome with a dedicated profile directory under the app's use
 
 Unlike the old Electron-window path, v2 attaches your resume to file inputs natively via Playwright's `setInputFiles` — the "file inputs must be attached natively" stub is gone.
 
-### Still no evasion
+### Not a stealth product
 
-The agent makes **no attempt to evade anti-bot detection**. It fills Greenhouse-style structured application forms, pauses for your review before submitting, and stores everything (resume, learned answers, application history) locally on your machine.
+The agent uses **input realism** (human-paced mouse movement, typing jitter on short identity fields, human reading pauses between form pages) and **one automation-flag mitigation** (`--disable-blink-features=AutomationControlled` on the spawned browser). It still runs your real Chrome with its real fingerprint, stays fully user-visible, and makes **no attempt to actively evade anti-bot detection** beyond that. It fills structured application forms, pauses for your review before submitting, and stores everything (resume, learned answers, application history) locally on your machine. (Posture updated 2026-12-21, owner-approved.)
 
 ### CAPTCHA handling
 
