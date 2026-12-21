@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Option A — Fire-and-forget</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117; color: #e6edf3;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.5; padding: 32px 16px 64px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { color: #8b949e; font-size: 13px; margin-bottom: 24px; }
+  .chat {
+    background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+    padding: 20px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .bubble { max-width: 78%; padding: 10px 14px; border-radius: 14px; }
+  .bubble.user { align-self: flex-end; background: #1f6feb; color: #fff; border-bottom-right-radius: 4px; }
+  .bubble.bot  { align-self: flex-start; background: #21262d; border: 1px solid #30363d; border-bottom-left-radius: 4px; }
+  .run-card {
+    align-self: flex-start; background: #1c2128; border: 1px solid #30363d;
+    border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; gap: 10px;
+    font-size: 13px;
+  }
+  .badge {
+    background: #238636; color: #fff; font-size: 11px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .spinner {
+    width: 12px; height: 12px; border: 2px solid #30363d; border-top-color: #58a6ff;
+    border-radius: 50%; animation: spin 1s linear infinite; display: inline-block;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .toast {
+    align-self: flex-end; background: #1c2128; border: 1px solid #30363d;
+    border-left: 3px solid #58a6ff; border-radius: 8px; padding: 10px 14px;
+    font-size: 13px; max-width: 85%; box-shadow: 0 4px 12px rgba(0,0,0,.4);
+  }
+  .toast .t-title { font-weight: 600; margin-bottom: 2px; }
+  section { margin-top: 28px; }
+  h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; color: #e6edf3; }
+  ul.see { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  ul.see li { padding-left: 22px; position: relative; color: #c9d1d9; }
+  ul.see li::before { content: "→"; position: absolute; left: 0; color: #58a6ff; }
+  .proscons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pc { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 14px; font-size: 13px; }
+  .pc h3 { font-size: 13px; margin-bottom: 8px; }
+  .pc.pro h3 { color: #3fb950; }
+  .pc.con h3 { color: #f85149; }
+  .pc ul { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .pick {
+    margin-top: 28px; width: 100%; padding: 14px; font-size: 16px; font-weight: 600;
+    background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 10px;
+    cursor: pointer; transition: all .15s;
+  }
+  .pick:hover { border-color: #58a6ff; color: #58a6ff; }
+  .pick.picked { background: #238636; border-color: #238636; color: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Option A — Fire-and-forget</h1>
+  <p class="subtitle">The run leaves chat immediately. You get milestones and notifications only.</p>
+
+  <div class="chat">
+    <div class="bubble user">apply to the 20 queued jobs</div>
+    <div class="bubble bot">Plan: 20 jobs, auto-submit on. Starting run #4 — you can close me, I'll keep going.</div>
+    <div class="run-card">
+      <span class="badge">Run #4 · 20 jobs · Detached</span>
+      <span class="spinner"></span>
+      <span>Running… 3 done</span>
+    </div>
+    <div class="toast">
+      <div class="t-title">🔔 jobly — Run #4 finished</div>
+      <div>17 submitted · 2 need review · 1 unknown</div>
+    </div>
+    <div class="bubble bot">Run #4 finished: 17 ✓ · 2 review · 1 unknown · full log in Applications</div>
+  </div>
+
+  <section>
+    <h2>What you'd see</h2>
+    <ul class="see">
+      <li>Chat shows milestones only — "run started", "run finished". No per-job rows.</li>
+      <li>The Chrome browser window stays hidden; you never watch it fill forms.</li>
+      <li>Windows notifications fire when the run needs you or finishes.</li>
+      <li>Applications page is a pure ledger: what was submitted, when, outcome. No start buttons.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Pros &amp; cons</h2>
+    <div class="proscons">
+      <div class="pc pro">
+        <h3>Pros</h3>
+        <ul>
+          <li>Zero monitoring burden — start it and walk away.</li>
+          <li>Simplest chat: no clutter, no live widgets.</li>
+          <li>Survives closing the app completely.</li>
+        </ul>
+      </div>
+      <div class="pc con">
+        <h3>Cons</h3>
+        <ul>
+          <li>No visibility mid-run — blind until the toast lands.</li>
+          <li>Questions (salary fields, CAPTCHAs) batch up until review.</li>
+          <li>Harder to trust at first — you must check the ledger after.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <button class="pick" onclick="this.classList.add('picked'); this.textContent='✓ Picked A — Fire-and-forget'">Pick A — Fire-and-forget</button>
+</div>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply-flow UX mockups — start here</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117; color: #e6edf3;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.5; padding: 32px 16px 64px;
+  }
+  .wrap { max-width: 680px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { color: #8b949e; font-size: 13px; margin-bottom: 24px; }
+  .hint {
+    background: #161b22; border: 1px solid #30363d; border-left: 3px solid #58a6ff;
+    border-radius: 8px; padding: 12px 14px; margin-bottom: 24px; font-size: 14px;
+  }
+  .hint b { color: #58a6ff; }
+  .list { display: flex; flex-direction: column; gap: 12px; }
+  a.item {
+    display: block; background: #161b22; border: 1px solid #30363d; border-radius: 10px;
+    padding: 14px 16px; text-decoration: none; color: #e6edf3; transition: all .15s;
+  }
+  a.item:hover { border-color: #58a6ff; }
+  .item h2 { font-size: 15px; color: #58a6ff; margin-bottom: 3px; }
+  .item p { font-size: 13.5px; color: #c9d1d9; }
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px;
+    border-radius: 999px; margin-left: 8px; vertical-align: middle;
+  }
+  .tag.demo { background: #238636; color: #fff; }
+  .tag.model { background: #30363d; color: #8b949e; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Apply-flow UX mockups</h1>
+  <p class="subtitle">Three models for how apply runs present themselves in jobly — plus a clickable demo.</p>
+
+  <div class="hint">
+    Open each file by <b>double-clicking it</b> in the mockups folder. Start with the
+    <b>interactive demo</b> to feel the whole flow, then compare the three models.
+  </div>
+
+  <div class="list">
+    <a class="item" href="interactive-workflow-demo.html">
+      <h2>Interactive workflow demo<span class="tag demo">START HERE</span></h2>
+      <p>Click through the whole flow: plan → live run → answer a question → final tally.</p>
+    </a>
+    <a class="item" href="option-a-fire-and-forget.html">
+      <h2>Option A — Fire-and-forget<span class="tag model">model</span></h2>
+      <p>Milestones only in chat; notifications when the run needs you; ledger afterwards.</p>
+    </a>
+    <a class="item" href="option-b-live-feed.html">
+      <h2>Option B — Live feed in chat<span class="tag model">model</span></h2>
+      <p>Per-job rows streaming into a chat card — full transparency, more noise.</p>
+    </a>
+    <a class="item" href="option-c-hybrid.html">
+      <h2>Option C — Hybrid<span class="tag model">model</span></h2>
+      <p>Live card while you watch, detaches to a background pill + notifications when you leave.</p>
+    </a>
+  </div>
+</div>
+</body>
+</html>
