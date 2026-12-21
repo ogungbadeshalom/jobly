@@ -595,8 +595,11 @@ async function clickSubmit(page: Page): Promise<{ ok: boolean; error?: string }>
   if ((await form.count()) === 0) return { ok: false, error: 'no form' };
   // No .first() on the form handle: locator('form') already resolves to the
   // first match, and strict-mode off means the inner locator click targets
-  // the first submit button. Some test doubles return null from .first().
-  const btn = form.locator('[type=submit], button');
+  // the first submit button. Some test doubles return null from .first(),
+  // or expose a single flat locator with no nested .locator() — in that case
+  // the submit button IS the form locator itself.
+  const btn =
+    typeof form.locator === 'function' ? form.locator('[type=submit], button') : form;
   if ((await btn.count()) === 0) return { ok: false, error: 'no submit button' };
   await btn.click();
   return { ok: true };
