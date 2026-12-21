@@ -227,7 +227,7 @@ research shows a strong technical user segment asking for it.
 ## Constraints
 
 - Closed vocabulary + stop epoch + `UNKNOWN_SUBMIT` + all control-plane behaviors are IMMUTABLE (integrate, don't weaken)
-- Chromium attach stays (real Chrome over CDP) until PR-H evaluates browser-use/Patchright behind the driver abstraction — the flow UI is driver-agnostic
+- Driver architecture: browser-use (https://github.com/browser-use/browser-use, Python) becomes the PRIMARY automation driver in Phase 2 — the current CDP/playwright-core attach becomes the FALLBACK behind a driver abstraction interface. Integration shape (Python sidecar process over IPC vs TypeScript reimplementation of its patterns) is an implementation decision the builder check must resolve; the owner accepts bundle-size/sidecar tradeoffs as long as it works well. Phase 1 (flow UI) is driver-agnostic and ships before Phase 2 (driver swap).
 - Applications panel keeps pagination, filters, logs (QA-passed features)
 - Release hold in effect: this design merges to main; implementation follows but NO builds
 
@@ -239,6 +239,10 @@ research shows a strong technical user segment asking for it.
 4. Startup modal removal + panel demotion (remove start buttons, keep ledger)
 5. Per-chat run binding
 6. Guide update + QA round
+
+## Phase 2 — Driver swap
+
+Driver swap: introduce Driver interface; port the fill engine to browser-use as primary driver (Python sidecar or TS equivalent — builder check decides); CDP attach kept as fallback; canary/bot-detection checks before switching per-ATS behavior over.
 
 ## Approaches considered
 
