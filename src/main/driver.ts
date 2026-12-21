@@ -171,10 +171,9 @@ export async function createDriver(
  */
 export async function probeDriver(id: string): Promise<DriverProbeResult> {
   if (id === 'cdp') return { available: true };
-  // browser-use: probe the Python package (browser-use is a Python library —
-  // `browser-use --version` on PATH) AND an LLM key would be needed by its
-  // agent loop, which jobly never uses. No Python sidecar is bundled in this
-  // PR; until it is, this probe reports unavailable with the exact gap.
+  // browser-use: probe the bundled PyInstaller sidecar (dist/browser-use-sidecar/,
+  // owner decision approved 2026-12-21). Until the bundle is present this
+  // reports unavailable with the exact gap.
   try {
     const { execFile } = await import('node:child_process');
     const { promisify } = await import('node:util');
@@ -186,7 +185,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
       const msg = String((err as Error).message ?? err);
       return {
         available: false,
-        reason: `browser-use CLI not found / not runnable (no Python sidecar bundled in this PR): ${msg.slice(0, 200)}`
+        reason: `browser-use sidecar not found / not runnable — expected the PyInstaller bundle (dist/browser-use-sidecar/): ${msg.slice(0, 200)}`
       };
     }
   } catch (err) {

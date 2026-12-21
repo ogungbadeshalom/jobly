@@ -407,6 +407,7 @@ import {
   persistSessionForProfile,
   listLiveTargets
 } from './drivers/cdp-driver';
+import type { CdpDriver } from './drivers/cdp-driver';
 import { createDriver } from './driver';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 import {
@@ -803,9 +804,29 @@ export class ApplyAgent {
    */
   private async makeDriver(): Promise<Driver> {
     if (this.deps.driverFactory) return this.deps.driverFactory();
-    // Phase 2: resolve through the driver registry (JOBBY_APPLY_DRIVER env /
-    // jobly.env). Default and fallback stay on the PRIMARY CDP driver, and
-    // the CDP options below must keep applying to it in every case.
+    // Phase 2: the driver registry (JOBBY_APPLY_DRIVER env / jobly.env) selects
+    // the implementation. DEFAULT PATH (no override / 'cdp'): construct the CDP
+    // driver INLINE — byte-for-byte the pre-refactor wiring AND pre-refactor
+    // await depth. Routing the default through createDriver()'s async boundary
+    // added microtask hops between the row's 'filling' state change and the
+    // launch, flipping the launch/state ordering the stop-epoch suites pin
+    // (tests/control-plane.test.ts, tests/issue-260-queue-stop-sticks.test.ts).
+    const requested = process.env.JOBBY_APPLY_DRIVER?.trim();
+    if (!requested || requested === 'cdp') {
+      const driver = createCdpDriver({
+        chromeProfileSourceDir: this.deps.chromeProfileSourceDir,
+        showBrowserPref: this.deps.showBrowserPref,
+        launchContext: this.deps.launchContext,
+        profileRegistry: this.deps.profileRegistry,
+        joblyProfile: this.deps.joblyProfile
+      });
+      const profileDir = this.deps.profileDir ?? '';
+      if (!profileDir) throw new Error('no chrome-profile directory configured');
+      await driver.connect(profileDir);
+      return driver;
+    }
+    // Non-default selection: resolve through the registry (probe for the
+    // OPTIONAL drivers, cdp fallback on an unavailable probe).
     const { driver: resolved, id } = await createDriver();
     if (id === 'cdp') {
       const cdp = resolved as CdpDriver;
