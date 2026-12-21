@@ -106,6 +106,7 @@ describe('ApplyPanel', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     // The review has an unanswered required question, so Submit also stays
     // disabled after submitting=false (issue #32: required-question guard).
+    rerender(<ApplyPanel queue={QUEUE} review={REVIEW} submitting={false} onSubmit={onSubmit} onLearn={() => {}} />);
     const enabled = screen.getByText('Submit application') as HTMLButtonElement;
     expect(enabled.disabled).toBe(true);
     fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
