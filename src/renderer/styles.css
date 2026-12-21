@@ -1743,3 +1743,13 @@ body {
 .inbox-tag-confirmation { background: var(--surface2); border-color: var(--border); }
 .inbox-tag-rejection { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-line); }
 .inbox-tag-offer { background: var(--warning-soft); color: var(--warning); border-color: var(--warning); }
+
+/* â”€â”€ Phase-1 final batch: detach pill â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+.run-detach-pill {
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 12px; color: var(--muted);
+  font-size: var(--fs-sm); cursor: pointer;
+}
+.run-detach-pill:hover { border-color: var(--accent); color: var(--text); }
+.run-detach-pill-paused { border-color: var(--warning-line); color: var(--warning); }

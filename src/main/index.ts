@@ -34,6 +34,8 @@ import { anyProfileDirLocked, PROFILE_IN_USE_BLOCK, profileInUseMessage } from '
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
+import { runNeedsYouBody } from './notify';
+import { readRunHint } from './run-orphan';
 import { detectJobIntent, parseJobCount, matchesQueueConfirm, type JobIntent } from './intent-router';
 import { runFreshMatchSweep, FRESH_SWEEP_DAYS } from './fresh-sweep-pipeline';
 import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
@@ -117,6 +119,33 @@ let lastRunProfile: string | null = null;
  * Cleared on stop (the epoch transaction) so later events stay global.
  */
 let currentRun: { runId: string; chatId: number | null } | null = null;
+// Final batch (C-Hybrid step 5): the renderer reports run-card visibility;
+// needs-you notifications fire only while the user is NOT watching.
+let runAttached = true;
+function notifyRunNeedsYou(reason: string): void {
+  if (runAttached) return;
+  void (async () => {
+    try {
+      const { Notification } = await import('electron');
+      if (!Notification.isSupported()) return;
+      const n = new Notification({
+        title: 'jobly',
+        body: runNeedsYouBody(currentRun?.runId ?? '', reason)
+      });
+      n.on('click', () => {
+        runAttached = true;
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) {
+            win.show();
+            win.focus();
+            win.webContents.send('apply:reattach');
+          }
+        }
+      });
+      n.show();
+    } catch { /* app quitting */ }
+  })();
+}
 /**
  * Explicit-count plans ("apply to the 3 best-fit jobs"): the job ids the
  * current plan is scoped to. startApplyRun and the agent's auto-advance only
@@ -559,6 +588,7 @@ async function initStore(): Promise<void> {
           });
         }
       }
+      notifyRunNeedsYou(detail || 'questions need your answer');
     },
     onStateChange: (jobId, state, row) => {
       for (const win of BrowserWindow.getAllWindows()) {
@@ -673,6 +703,7 @@ async function initStore(): Promise<void> {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
       }
+      notifyRunNeedsYou(blocker.message);
     },
     // Issue #311: the 2Captcha key is owner-only infrastructure — it arrives
     // ONLY via the env var / shipped resources/jobly.env, never from the user.
@@ -1668,6 +1699,12 @@ function registerIpc(): void {
     blockerRegistry?.outstanding() ?? []
   );
 
+  // Final batch (C-Hybrid step 5): the renderer reports run-card visibility;
+  // needs-you notifications fire only while the card is NOT visible.
+  ipcMain.on('apply:run-attached', (_e, attached: unknown) => {
+    runAttached = attached !== false;
+  });
+
   ipcMain.handle('apply:learn', (_e, question: string, answer: string) => {
     learned!.save(question, answer);
     // Issue #157 hook 2: learned answers also go to memory as a long-term
@@ -2046,6 +2083,20 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   initUpdater();
+  // Final batch (C-Hybrid step 5): pause-on-close — if a run was mid-flight
+  // when the app last closed, the renderer re-attaches the pill showing the
+  // paused state. The rows themselves are paused/recovered by the startup
+  // sweep above; this only restores the run-chat binding for the pill.
+  {
+    const resumedRows = applyStore!.list().filter((r) => r.state !== 'queued' || r.run_id);
+    const hint = readRunHint(path.join(app.getPath('userData'), 'run.json'));
+    if (hint?.run_id && resumedRows.some((r) => r.run_id === hint.run_id || r.state === 'paused')) {
+      currentRun = { runId: hint.run_id, chatId: (hint as { chat_id?: number | null }).chat_id ?? null };
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:run-chat', currentRun);
+      }
+    }
+  }
 
   // Issue #273: launch sweep — surface NEW jobs posted since the last sweep
   // shortly after startup. Silent: nothing is sent unless there ARE fresh

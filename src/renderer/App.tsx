@@ -44,7 +44,7 @@ import {
 import type { ApplicationRow } from '../main/apply-queue';
 import { ApplyErrorBoundary } from './apply-error-boundary';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
-import RunCard, { applyEventBelongsTo } from './RunCard';
+import RunCard, { applyEventBelongsTo, RunDetachPill, runCounts } from './RunCard';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
 import { MemoizedMessageRow } from './message-row';
@@ -192,6 +192,16 @@ export default function App(): React.ReactElement {
   const [runChat, setRunChat] = useState<{ runId: string; chatId: number | null } | null>(null);
   const runChatRef = useRef<{ runId: string; chatId: number | null } | null>(null);
   runChatRef.current = runChat;
+  // Final batch (C-Hybrid step 5): detached = run cards collapsed to a one-
+  // line pill in the chat. The run keeps going in main; re-attach re-expands.
+  // Reported to main (setRunAttached) so notifications only fire while the
+  // user is NOT watching.
+  const [runDetached, setRunDetached] = useState(false);
+  // Tell main whether the run card is visible (notifications are suppressed
+  // while attached). Also re-report when a run ends/starts (runChat changes).
+  useEffect(() => {
+    window.jobly.setRunAttached?.(!runDetached);
+  }, [runDetached, runChat]);
   // Issue #283 D3: key of the turn whose stream is currently live. The delta
   // flush writes into that turn's own assistant row (matched by streamKey);
   // null = no live turn, so late deltas from a finished stream are dropped
@@ -664,6 +674,9 @@ export default function App(): React.ReactElement {
     // opens exclusively from a live onApplyQueue broadcast below (a run live
     // in THIS session), never from rows recovered from a previous session.
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Final batch: notification click → main broadcasts apply:reattach —
+    // focuses the app and re-attaches the pill.
+    const unsubReattach = window.jobly.onReattach?.(() => setRunDetached(false));
     // Actify replication §1.4-2: re-show any unresolved blocker modal from
     // main's persisted registry — a reload must not hide a waiting blocker.
     // The modal shows one at a time; remaining ones queue in this state.
@@ -893,6 +906,7 @@ export default function App(): React.ReactElement {
       unsubLearned?.();
       unsubStatus();
       unsubActivity?.();
+      unsubReattach?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
@@ -1425,7 +1439,31 @@ export default function App(): React.ReactElement {
               card instead of the modal; [Stop run] fires the epoch txn. */}
           {runChat && activeId === runChat.chatId && (
             <div className="run-cards" data-testid="run-cards">
-              {applyQueue.map((r) => (
+              {runDetached ? (
+                (() => {
+                  const c = runCounts(applyQueue);
+                  return (
+                    <RunDetachPill
+                      runId={runChat.runId}
+                      done={c.done}
+                      total={c.total}
+                      paused={c.paused}
+                      onAttach={() => setRunDetached(false)}
+                    />
+                  );
+                })()
+              ) : (
+                <button
+                  type="button"
+                  className="link-btn"
+                  data-testid="run-detach"
+                  onClick={() => setRunDetached(true)}
+                >
+                  Detach
+                </button>
+              )}
+              {!runDetached &&
+                applyQueue.map((r) => (
                 <RunCard
                   key={r.job_id}
                   row={r}
