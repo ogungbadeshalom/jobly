@@ -71,9 +71,7 @@ function fakeContext(page: Page): BrowserContext {
 }
 
 describe('issue #187 — review payload + narration carry unanswered required fields', () => {
-  // The fake page's Tier-2 LLM mapping call + fill retries can exceed vitest's
-  // 5s default on a loaded box (same as other agent suites' long tests).
-  it('payload.unansweredRequired lists the required miss; the mapped email is not counted', { timeout: 20_000 }, async () => {
+  it('payload.unansweredRequired lists the required miss; the mapped email is not counted', async () => {
     const store = await tmpStore();
     store.enqueue(JOB);
     const page = fakePage();
@@ -86,6 +84,8 @@ describe('issue #187 — review payload + narration carry unanswered required fi
       learnedLookup: () => null,
       onReview: (p) => reviews.push(p),
       onStateChange: () => {},
+      // Tier 2 must never hit the real LLM in tests.
+      llmCall: async () => '{"mappings":{}}',
       launchContext: async () => fakeContext(page),
       onActivity: (e) => activities.push({ operation: e.operation, detail: e.detail })
     });
