@@ -1,7 +1,8 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
-import { detectJobIntent, JobIntent } from './intent-router';
+import { detectJobIntent, classifyIntent, JobIntent } from './intent-router';
+import { pickControlTool, rejectJobTool, type ControlToolName, type ControlToolResult } from './control-tools';
 import { scrubPrivacyViolations, IncrementalPrivacyScrubber, isIdentityLeak } from './privacy-guard';
 import type { PlanCard } from './apply-plan';
 import type { QueueManageResult } from './queue-manage';
@@ -58,6 +59,14 @@ export interface ChatStreamHandlers {
     text: string,
     intent: JobIntent
   ) => Promise<QueueManageResult | null> | QueueManageResult | null;
+  /**
+   * PR-K: the MANAGE control toolset (stop/pause/resume/clear/status/tally)
+   * wired to the control plane's DB operations. Called for turns classified
+   * MANAGE. Return null when no control tool exists for the request — the
+   * chat layer then says "I don't have a tool to do X yet" and never
+   * substitutes a job action.
+   */
+  controlTool?: (tool: ControlToolName, text: string) => Promise<ControlToolResult> | ControlToolResult;
   /** Intent predicate override (index.ts adds its legacy isJobIntent patterns). */
   detectIntent?: (text: string) => boolean;
   /** Optional Settings-derived context (career history roles) for the system prompt. */
@@ -316,6 +325,80 @@ export async function handleChatSend(
   // confirmation of an armed destructive action ("yes, do it" matches no
   // intent pattern) and owns all queue-management routing.
   const routedIntent: JobIntent = detectJobIntent(userText);
+  // PR-K STEP 0: classify BEFORE any tool call. MANAGE turns are structurally
+  // forbidden from job tools (rejectJobTool guard below), ambiguous scope asks
+  // ONE question, missing control tools get an honest "no tool yet" — never a
+  // job-action substitute.
+  const cls = classifyIntent(userText);
+  if (cls.intent === 'MANAGE') {
+    const ambiguous = cls.scopeAmbiguous && cls.mixed === false && (routedIntent === null || routedIntent === 'queue-clear' || routedIntent === 'queue-stop');
+    // (e) ambiguous scope → ONE clarifying question, no action, no tool call.
+    if (ambiguous && !handlers.queueManage) {
+      const q = 'Which queue or panel do you want that to apply to — the Applications queue, the Jobs-for-you results, or everything?';
+      const assistant = store.appendMessage(conversationId, 'assistant', q);
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+    // HARD RULE 1 (tool level): a MANAGE turn cannot reach job tools.
+    for (const jobTool of ['job-search', 'queue-add', 'apply']) {
+      try {
+        rejectJobTool(cls, jobTool);
+      } catch (err) {
+        console.error('[control-layer]', err instanceof Error ? err.message : err);
+      }
+    }
+    const tool = pickControlTool(cls);
+    // Priority: the queue manager keeps the intents it already owns
+    // (queue-clear/stop/remove-failed/include via routedIntent); 'control-clear'
+    // (destructive wipe) stays with it too — it owns the arm→confirm window.
+    // The new control toolset covers everything else (stop/pause/resume/
+    // status/tally turns that don't match the queue patterns).
+    const queueManagerOwns =
+      !!handlers.queueManage && (routedIntent !== null || tool === 'control-clear');
+    const useControlTool = tool !== null && !queueManagerOwns;
+    if (useControlTool && handlers.controlTool) {
+      // (d) mixed instruction: MANAGE executes first; the ACT part waits —
+      // the reply confirms the manage result and names the pending ACT step.
+      const outcome = await handlers.controlTool(tool, userText);
+      if (outcome) {
+        let narration = outcome.message;
+        if (cls.mixed) {
+          // Echo the user's ACT phrasing verbatim so the split is auditable.
+          const idx = userText.toLowerCase().indexOf(cls.actVerbs[0]);
+          const actTail = idx >= 0 ? userText.slice(idx).trim() : `${cls.actVerbs[0]} to jobs`;
+          narration += ` After the clear is confirmed, I'll proceed with the ACT part: "${actTail}" — say "confirm" (or "go ahead") and I'll continue.`;
+        }
+        const assistant = store.appendMessage(conversationId, 'assistant', ensureActOrAsk(narration));
+        return { assistant, user, jobSearch: null, plan: null };
+      }
+      // Control tool wired but returned null → no tool exists for this request.
+      const assistant = store.appendMessage(
+        conversationId,
+        'assistant',
+        ensureActOrAsk(`I don't have a tool to do that yet — I can stop, pause, resume, clear the queue, or show a status/count. I won't substitute a job action for it.`)
+      );
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+    if (tool && !handlers.controlTool && !handlers.queueManage) {
+      // MANAGE intent but no control plumbing wired at all.
+      const assistant = store.appendMessage(
+        conversationId,
+        'assistant',
+        ensureActOrAsk(`I don't have a tool to do that yet.`)
+      );
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+    // No matching control tool and the queue manager didn't claim it either →
+    // fall through only for inspect verbs handled by queueManage; otherwise
+    // honest no-tool reply. Never substitute a job action.
+    if (!tool && !handlers.queueManage) {
+      const assistant = store.appendMessage(
+        conversationId,
+        'assistant',
+        ensureActOrAsk(`I don't have a tool to do that yet.`)
+      );
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+  }
   if (handlers.queueManage) {
     const queueOutcome = await handlers.queueManage(userText, routedIntent);
     if (queueOutcome) {
