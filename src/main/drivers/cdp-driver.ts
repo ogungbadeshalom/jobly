@@ -99,6 +99,12 @@ export class CdpDriver implements Driver {
     this.opts = opts;
   }
 
+  /** Phase 2: the registry constructs the driver before the agent applies
+   * its CDP options — merge them in (later calls win per key). */
+  setOptions(opts: CdpDriverOptions): void {
+    this.opts = { ...this.opts, ...opts };
+  }
+
   /** Hand out the connected context (the agent's cached-context path uses
    * this through the launcher seam; newPage is the interface path). */
   async connect(profileDir: string): Promise<BrowserContext> {

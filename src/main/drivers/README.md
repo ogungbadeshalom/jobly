@@ -23,3 +23,19 @@ HERE as an OPTIONAL driver implementing `Driver`. Constraints are hard:
   fingerprint design; use `connect_over_cdp` for attach if ever needed.
 - The CDP-attach TS driver remains PRIMARY; canary/bot-detection checks
   happen before switching per-ATS behavior over.
+
+### Registry + selection (implemented, Phase 2)
+
+- `src/main/driver.ts` holds the **driver registry** (closed ids:
+  `cdp`, `browser-use`) and **selection**: `JOBBY_APPLY_DRIVER` env var or
+  `jobly.env` (default `cdp`; unknown id → warn + cdp).
+- **Capability probe** at selection time: browser-use is probed for the
+  Python sidecar / restricted-mode / `connect_over_cdp` (see
+  `probeDriver` in driver.ts and `BrowserUseProbe` in
+  `browser-use-driver.ts`). Probe failure logs the gap and falls back to
+  the CDP driver — an absent optional driver never kills an apply run.
+- `src/main/drivers/browser-use-driver.ts` is the thin-adapter skeleton +
+  header contract for what browser-use must expose. It throws today; the
+  probe returns unavailable before that factory is ever reached.
+- No Python sidecar in this PR — TS-side seam + probe only (owner decision
+  pending on PyInstaller bundling).
