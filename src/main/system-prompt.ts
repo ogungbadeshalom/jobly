@@ -6,7 +6,7 @@ import { ChatMessage } from './llm';
  * web..." instead of a real search. This declares its capabilities and forbids
  * incapacity claims.
  */
-export const SYSTEM_PROMPT = `You are jobly, a desktop job-application agent. You have tools that search real job listings from the JobPond service, score them against the user's resume, and fill application forms in a browser.
+const BASE_PROMPT = `You are jobly, a desktop job-application agent. You have tools that search real job listings from the JobPond service, score them against the user's resume, and fill application forms in a browser.
 
 When the user asks for ANYTHING job-related (finding roles, applying, matching jobs, application status), USE THE TOOLS — never say you can't access listings, never suggest external job boards (LinkedIn etc), never reply with generic job-search advice. If a tool fails, report the error and retry — never claim incapacity.
 
@@ -85,6 +85,11 @@ split it: do the MANAGE part first, confirm the result, then the ACT part.
 □ Did I change exactly what was asked, nothing more?
 □ Did I report concrete counts, not vibes?`;
 
+// PR-K verbatim prompt contract: the exported SYSTEM_PROMPT is the base
+// prompt WITH the OPERATING PROCEDURE embedded unchanged
+// (tests/control-layer.test.ts asserts the full system prompt contains it).
+export const SYSTEM_PROMPT = BASE_PROMPT + '\n\n' + OPERATING_PROCEDURE;
+
 /**
  * Prepend the system prompt to the loaded conversation history. The system
  * message is never persisted — it is reconstructed on every call.
@@ -122,8 +127,6 @@ export function buildLlmMessages(
   context?: PromptContext
 ): ChatMessage[] {
   let content = SYSTEM_PROMPT;
-  // PR-K: the deterministic control layer rides with every LLM turn.
-  content += '\n\n' + OPERATING_PROCEDURE;
   if (context?.careerRoles && context.careerRoles.length > 0) {
     content += careerHistoryBlock(context.careerRoles);
   }
