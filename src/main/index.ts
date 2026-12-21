@@ -40,6 +40,7 @@ import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
 import { addToSeen } from './fresh-matches';
 import { QueueManager, type QueueRowLike } from './queue-manage';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
+import { selectRunQueue } from './apply-run';
 import { shouldAutoSubmit, waitsForProceed } from './autonomy';
 import { progressNarration } from './search-progress';
 import {
@@ -1310,9 +1311,12 @@ function registerIpc(): void {
     const allQueued = applyStore!.queued();
     // Explicit-count plan scope: the run works only the planned rows (in the
     // same fit-ranked order); queued rows outside the plan stay queued.
-    const queue = plannedJobIds
-      ? allQueued.filter((r) => plannedJobIds!.has(r.job_id))
-      : allQueued;
+    // Issue #312: a STALE scope matching no queued row must never make the
+    // explicit run a silent no-op (row stuck at OPENING forever) — fall back
+    // to the whole queue and reopen the scope.
+    const selected = selectRunQueue(allQueued, plannedJobIds);
+    if (selected.scopeReopened) plannedJobIds = null;
+    const queue = selected.queue;
     const next = queue[0];
     // Issue #157: refresh the per-company memory cache before the run so the
     // agent's sync lookup serves fresh facts (gateway round-trip, non-blocking).

@@ -1546,6 +1546,14 @@ export class ApplyAgent {
       }
 
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_started', operation: 'launchOverCdp' });
+      // Issue #312: the guide promises the job log records the opening — one
+      // entry at leg start so a hang here is never "zero telemetry".
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_call',
+        operation: 'openApplicationPage',
+        detail: 'Opening application page…'
+      });
       // Issue #295: the whole OPENING leg (browser launch + first navigation)
       // is bounded — a hung launch (connectOverCDP never settling) held the
       // singleFlight guard forever and every retry silently no-op'd. On

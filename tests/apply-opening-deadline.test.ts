@@ -45,7 +45,11 @@ const JOB = {
   source: 'workable'
 };
 
-function makeAgent(store: ApplyStore, launchContext: () => Promise<BrowserContext>) {
+function makeAgent(
+  store: ApplyStore,
+  launchContext: () => Promise<BrowserContext>,
+  onActivity?: (event: { operation: string; type: string }) => void
+) {
   return new ApplyAgent({
     applyStore: store,
     profileDir: 'X:\\irrelevant',
@@ -60,6 +64,7 @@ function makeAgent(store: ApplyStore, launchContext: () => Promise<BrowserContex
     learnedLookup: () => null,
     onReview: () => {},
     onStateChange: () => {},
+    onActivity,
     launchContext
   });
 }
@@ -94,6 +99,30 @@ describe('issue #295 — OPENING-leg deadline', () => {
     store.enqueue({ ...JOB, id: 'j2', url: 'https://apply.workable.com/j/2' });
     await expect(agent.processJob('j2')).resolves.toBeUndefined();
     expect(store.getByJobId('j2')!.state).not.toBe('queued');
+    store.close();
+  });
+
+  it('issue #312: a never-resolving launch fires the deadline AND leaves log entries', async () => {
+    vi.useFakeTimers();
+    const store = await tmpStore();
+    store.enqueue(JOB);
+    const events: Array<{ operation: string; type: string }> = [];
+    const agent = makeAgent(
+      store,
+      () => new Promise<BrowserContext>(() => {}), // launch never resolves
+      (e) => events.push({ operation: e.operation, type: e.type })
+    );
+    const failing = agent.processJob(JOB.id);
+    await vi.advanceTimersByTimeAsync(DEFAULT_OPENING_DEADLINE_MS + 1_000);
+    await failing;
+    const row = store.getByJobId(JOB.id)!;
+    expect(row.state).toBe('failed');
+    expect(row.error).toMatch(/took too long to load/i);
+    // The guide promises the job log records the opening — the leg-start
+    // entry and the timeout entry must both exist (issue #312: zero
+    // telemetry for a 3.5-min hang).
+    expect(events.some((e) => e.operation === 'openApplicationPage')).toBe(true);
+    expect(events.some((e) => e.operation === 'openApplicationPage' && e.type === 'failed')).toBe(true);
     store.close();
   });
 
