@@ -12,7 +12,7 @@
 // browser-use slots in BEHIND this interface as an OPTIONAL Phase-2 driver:
 // restricted mode, NO LLM loop — closed vocabulary is immutable. See
 // drivers/README.md and docs/control-plane-safety-design.md.
-import { chromium, type BrowserContext, type Page, type Frame } from 'playwright-core';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,12 +62,6 @@ export function pageFrames(page: DriverPage): DriverPage[] {
   return typeof page.frames === 'function' ? page.frames() : [];
 }
 
-/** True when `page` is the same object as one of its own frames' main page —
- * kept for the frame-aware probe dedupe (main frame is probed first). */
-export function isMainFrame(page: DriverPage, frame: DriverPage): boolean {
-  return frame === page;
-}
-
 export interface CdpDriverOptions {
   /** Chrome profile dir to snapshot into the spawned browser's user-data-dir. */
   chromeProfileSourceDir?: string;
@@ -79,8 +73,6 @@ export interface CdpDriverOptions {
   profileRegistry?: ProfileRegistry;
   /** Profile id for THIS run. Default 'default'. */
   joblyProfile?: () => string;
-  /** Test seam: spawn the raw browser executable (bypasses CDP connect). */
-  rawSpawn?: (exe: string, args: string[]) => { kill: () => void };
 }
 
 /**
@@ -413,4 +405,4 @@ export class ProfileInUseError extends Error {
 }
 
 /** Playwright types re-exported for callers that need them alongside the driver. */
-export type { Frame, Page };
+export type { Page };

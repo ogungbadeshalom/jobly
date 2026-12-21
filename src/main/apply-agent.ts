@@ -1819,10 +1819,10 @@ export class ApplyAgent {
     // submitted contract; anything anomalous in this window lands here.
     try {
       await Promise.resolve(
-        (page as Page).waitForLoadState?.('domcontentloaded', { timeout: 10_000 })
+        page.waitForLoadState?.('domcontentloaded', { timeout: 10_000 })
       ).catch(() => {});
       const marker = await Promise.resolve(
-        (page as Page).evaluate?.(() => window.location.href)
+        page.evaluate(() => window.location.href)
       ).catch(() => null);
       if (page.isClosed?.() || marker === null || marker === undefined) {
         throw new Error('page died after the submit click');
