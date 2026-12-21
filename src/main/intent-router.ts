@@ -46,6 +46,18 @@ const ACT_VERBS = ['find', 'search', 'apply', 'queue', 'choose', 'get'];
 const SCOPE_NOUNS =
   String.raw`\b(queues?|jobs?|roles?|positions?|openings?|applications?|panel|panels?|run|runs?|settings?|data|chats?|history|list|lists?|everything|all)\b`;
 
+/** First intent verb (MANAGE or ACT) by position in the message, or null. */
+function firstIntentVerb(text: string, manageVerbs: string[], actVerbs: string[]): string | null {
+  let first: { verb: string; idx: number } | null = null;
+  for (const v of [...manageVerbs, ...actVerbs]) {
+    const m = text.match(new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i'));
+    if (m && m.index !== undefined && (first === null || m.index < first.idx)) {
+      first = { verb: v, idx: m.index };
+    }
+  }
+  return first?.verb ?? null;
+}
+
 /**
  * PR-K STEP 0. Pure classifier — no side effects. Order: MANAGE beats ACT
  * (a management verb aimed at queue state must never route to job tools),
@@ -73,6 +85,15 @@ export function classifyIntent(message: string): IntentClassification {
   const hasScope = new RegExp(SCOPE_NOUNS, 'i').test(text);
 
   if (manageVerbs.length > 0) {
+    // The first verb in the message decides the turn: an ACT verb leading
+    // ("Apply to the 3 best-fit jobs… list it for me before review") means
+    // the manage word appears only inside the follow-up instruction — the
+    // turn is ACT, not MANAGE. MANAGE still beats ACT when the manage verb
+    // leads ("wipe the queue then apply to 5 jobs" — mixed, MANAGE first).
+    const firstVerb = firstIntentVerb(text, MANAGE_VERBS, ACT_VERBS);
+    if (firstVerb !== null && ACT_VERBS.includes(firstVerb)) {
+      return { intent: 'ACT', manageVerbs: [], actVerbs: freeActVerbs, mixed: false, scopeAmbiguous: false };
+    }
     return {
       intent: 'MANAGE',
       manageVerbs,
