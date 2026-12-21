@@ -90,8 +90,6 @@ Type what you're looking for in the chat, like a normal sentence:
 
 **What you'll see:** live progress lines ("Searching job feeds…") while it works, then a summary message with the number of roles found and the strongest match. Results open in the **"Jobs found for you"** panel.
 
-> **⚠ Known issue (v0.4.1):** search doesn't report "no jobs found" when nothing matches your query (ogungbadeshalom/jobly#243).
-
 ### The "Jobs found for you" panel
 
 - Each job shows its title, company, and a **match %** (how well it fits your resume — the "WHY IT FITS" chips under each row show which keywords matched).
@@ -124,8 +122,6 @@ Type something like:
 
 The plan card is an **offer, not an announcement** — nothing runs until you click **Proceed** (unless you're in Full-auto mode, see §4.3). Click **Cancel** and nothing was started.
 
-> **⚠ Known issue (v0.4.1):** saying a number ("the 3 best-fit jobs") limits the *plan card* to that many jobs, but after you click **Proceed** the run currently processes the **entire queue**, not just the planned jobs (ogungbadeshalom/jobly#239). Until this is fixed, keep your queue small before starting a run, or be ready to use **Stop entire run**.
-
 You can also start from the **Applications** tab's **Start applying** button — it goes through the exact same path.
 
 ### What the agent actually does
@@ -141,6 +137,19 @@ When a run proceeds, for each job, best-fit first:
 
 If a form is an unusual shape, Jobly may click an "Apply" button (up to 2 hops) to reach the real form. It tells you what it's doing as it goes.
 
+### Questions Jobly always asks about (closed vocabulary)
+
+Some form questions are too sensitive or too personal to ever auto-answer from a learned answer. For these, Jobly uses a closed vocabulary: it **always pauses for your review**, even if a remembered answer exists. This covers:
+
+- EEO / self-identification questions (race, gender, veteran status, disability)
+- Salary expectations
+- Work authorization and sponsorship
+- Relocation willingness
+- Criminal history
+- Attestations and signatures ("I certify…" checkboxes)
+
+By contrast, questions that map directly to your profile (name, email, phone, location, resume) fill automatically — nothing to review. In Guided / Ask-first mode you check everything anyway at the review gate; the closed vocabulary matters in Full-auto, where these fields are the exception that always stops the run. If the model's answer for a field comes back malformed or unrecognizable, Jobly treats it as unknown — the field goes to the review gate with the rest.
+
 ### The autonomy dial: Ask-first / Guided / Full-auto
 
 One setting controls how much Jobly does on its own: **Settings → Preferences → Autonomy**.
@@ -148,7 +157,7 @@ One setting controls how much Jobly does on its own: **Settings → Preferences 
 | | **Ask-first** | **Guided** (default) | **Full-auto** |
 |---|---|---|---|
 | Plan card before each run | Yes — waits for Proceed | Yes — waits for Proceed | No — starts right away |
-| Review before each submit | Yes — every job | Yes — every job | Only when a required question is unanswered |
+| Review before each submit | Yes — every job | Yes — every job | Only when a required question or a closed-vocabulary question is unanswered |
 | Safety stops (CAPTCHA, daily limits) | Always apply | Always apply | Always apply |
 
 In every mode: nothing is ever submitted without passing the safety gates, and the agent never guesses answers it doesn't have.
@@ -169,7 +178,13 @@ In every mode: nothing is ever submitted without passing the safety gates, and t
 
 ### Stopping everything
 
-Click **Stop entire run** at the bottom of the Run Progress window. It asks you to confirm ("Cancel the current job and all queued jobs?") — click **Yes, stop everything** or **Keep running**.
+Click **Stop entire run** at the bottom of the Run Progress window. **What you'll see:** a confirmation dialog — click **Yes, stop everything** or **Keep running**.
+
+Stopping means:
+
+- The current job is cancelled immediately.
+- Every queued job is released to **Don't apply** — they stay in the Applications tab and can be put back with **Re-include** at any time.
+- A stop is final for that run. Closing and reopening Jobly does **not** bring the run back — there is no "resurrect the run" path. If you want those jobs applied, start a new run.
 
 ### While another tab is open
 
@@ -191,6 +206,16 @@ Your choices:
 - **Cancel — don't apply** — closes the review; that job is marked "Won't apply" and nothing touches the page.
 
 A new application cannot be submitted while a previous submit is still in progress, and Jobly refuses to submit if the browser window has navigated away from the application page in the meantime — it will ask you to review again rather than click blindly.
+
+### When a submit's outcome is unknown (UNKNOWN SUBMIT)
+
+Rarely, Jobly clicks the form's submit button but the browser dies before it can confirm what happened. **What you'll see:** the row shows **UNKNOWN SUBMIT** with three buttons — **Verify**, **I applied manually**, and **Didn't go through**:
+
+- **Verify** — Jobly re-checks the page (or your inbox for a confirmation email) to work out whether the application actually went through.
+- **I applied manually** — you confirmed it yourself; the row is marked Submitted ✓.
+- **Didn't go through** — the row returns to the queue so you can retry it.
+
+Jobly **never auto-retries** an unknown submit — a duplicate application is worse than a pause, so the decision is always yours.
 
 ### Blockers: when the agent needs *you*
 
@@ -238,9 +263,7 @@ When a run ends, the Run Progress window becomes **"Application run complete"** 
 - **Top failure reasons** — the most frequent failure types, in plain language (e.g. "CAPTCHA ×2", "Login wall ×1") — see §8 for what each means.
 - If the run ended abnormally: **"Browser crashed"** or **"It stopped responding"**.
 
-Failed rows stay in the Applications tab with **Retry** and **Remove** buttons — retry what you want, clear the rest.
-
-> **⚠ Known issue (v0.4.1):** after closing and reopening Jobly, failed rows currently **disappear** from the Applications tab (the "Last run:" ledger line still counts them, but no row shows Failed status and no Retry/Remove buttons are available) — ogungbadeshalom/jobly#240. Retry failed rows *before* restarting the app.
+Failed rows stay in the Applications tab with **Retry** and **Remove** buttons — retry what you want, clear the rest. They survive closing and reopening Jobly.
 
 ---
 
@@ -294,10 +317,12 @@ When a job fails, the row shows a friendly reason. Here's what each one means an
 | **"AI is busy right now"** | The AI gateway is rate-limiting; your message was saved. | Try again in a moment. |
 | **"The AI returned an empty reply this time"** | The model spent its turn reasoning without producing an answer. | Retry — it usually succeeds on the second try. |
 
-**Two things that look like bugs but aren't — and one that is:**
+**Two things that look like bugs but aren't:**
 
-- **"Jobs in my queue but Start says 'N in queue'"** — the button is disabled when nothing is *startable*. This includes jobs you excluded (the "Excluded" chip): they still count in the queue total but can't be applied to. **Re-include** jobs to make the button clickable. (The app doesn't currently explain this on screen — ogungbadeshalom/jobly#244.)
+- **"Jobs in my queue but Start says 'N startable'"** — the button counts only what can actually be applied to. Jobs you excluded (the "Excluded" / "Don't apply" chip) still count in the queue total but can't be applied to. **Re-include** jobs to make the button clickable. When nothing is startable at all, the button reads **"0 startable"** and shows an inline explainer pointing you at the excluded rows and the **Re-include** buttons — so the queue is never a dead end with no explanation (ogungbadeshalom/jobly#244).
 - **A blocker modal reappears after restarting Jobly** — that's the safety net working: a blocker was still unresolved when the app closed, so it's shown again instead of a job waiting forever with no visible dialog.
+
+After you stop a run, the queued jobs land in **Don't apply** — they stay re-includable from the Applications tab, so stopping never throws your queue away.
 
 **The golden rule:** after any failure, the Applications tab row tells you *why* in one line, **View log** shows *exactly what happened*, and **Retry** is always one click.
 
@@ -316,8 +341,12 @@ When a job fails, the row shows a friendly reason. Here's what each one means an
 7. **The agent never invents answers.** Questions it can't answer from your profile, libraries, or learned history are left for you at the review gate.
 8. **One submit at a time, and only on the right page.** Jobly refuses to submit if the browser has moved off the application page, or if another submit is already in flight.
 9. **Everything stays on your machine.** Resume, learned answers, application history, and your email password are stored locally — no cloud account required.
+10. **Your resume upload is sandboxed.** Uploaded resumes are confined to a dedicated Jobly folder and are never written elsewhere on your machine.
+11. **Browsing stays on the web.** The apply browser can only navigate to `http://` and `https://` URLs — it can't open files, local pages, or other schemes.
 
 **What this means in practice:** Jobly is built to *earn* autonomy — the default (Guided) asks you at every submission. As you trust it, you move the dial; the safety stops underneath never move.
+
+**A note on the JobPond job feed:** job searches currently go through a fixed JobPond backend endpoint that ships with the app. This is an open decision under review — if you prefer, searches can be run entirely without it. Nothing you type in chat is stored on that backend.
 
 ---
 
