@@ -44,6 +44,7 @@ import { runFreshMatchSweep, FRESH_SWEEP_DAYS } from './fresh-sweep-pipeline';
 import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
 import { addToSeen } from './fresh-matches';
 import { QueueManager, type QueueRowLike } from './queue-manage';
+import type { ControlToolName } from './control-tools';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { selectRunQueue } from './apply-run';
 import { shouldAutoSubmit, waitsForProceed, autoSubmitGateVerdict } from './autonomy';
@@ -1196,6 +1197,66 @@ function registerIpc(): void {
         }
       },
       detectIntent: (t) => detectJobIntent(t) !== null || isJobIntent(t),
+      // PR-K: the MANAGE control toolset wired to the control plane's DB
+      // operations. control-pause/resume use the #248 pauseQueued/resumePaused
+      // mechanics; control-stop runs the same stopAll path as the Stop button.
+      controlTool: (tool: ControlToolName) => {
+        try {
+          switch (tool) {
+            case 'control-stop': {
+              const r = stopAllApplyRows();
+              if (!r.ok) return { ok: false, message: `I couldn't stop the run: ${r.error ?? 'unknown error'}.` };
+              const c = r.cancelled ?? 0;
+              const s = r.skipped ?? 0;
+              if (c === 0 && s === 0)
+                return { ok: true, message: 'Nothing was running — the queue is already idle. Stop remains in effect: nothing will restart on its own.' };
+              return { ok: true, message: `Stopped. ${c} cancelled, ${s} skipped. Stop remains in effect: nothing will restart on its own. 0 jobs applied by me.` };
+            }
+            case 'control-pause': {
+              const paused = applyStore?.pauseQueued('paused from chat') ?? [];
+              return {
+                ok: true,
+                message:
+                  paused.length === 0
+                    ? 'No queued jobs to pause.'
+                    : `Paused ${paused.length} queued job${paused.length === 1 ? '' : 's'} — they stay in place until you say resume.`
+              };
+            }
+            case 'control-resume': {
+              const resumed = applyStore?.resumePaused() ?? [];
+              return {
+                ok: true,
+                message:
+                  resumed.length === 0
+                    ? 'No paused jobs to resume — nothing was paused from a stop. Say "find jobs" or "apply" to start new work.'
+                    : `Resumed ${resumed.length} paused job${resumed.length === 1 ? '' : 's'} back into the queue.`
+              };
+            }
+            case 'control-status': {
+              const rows = applyStore?.list() ?? [];
+              const byState = new Map<string, number>();
+              for (const r of rows) byState.set(r.state, (byState.get(r.state) ?? 0) + 1);
+              const parts = [...byState.entries()].map(([s, n]) => `${n} ${s}`);
+              return {
+                ok: true,
+                message: parts.length === 0 ? 'The queue is empty.' : `Current queue state: ${parts.join(', ')}.`
+              };
+            }
+            case 'control-tally': {
+              const rows = applyStore?.list() ?? [];
+              const applied = rows.filter((r) => r.state === 'submitted').length;
+              return {
+                ok: true,
+                message: `${rows.length} item${rows.length === 1 ? '' : 's'} in the queue, ${applied} submitted application${applied === 1 ? '' : 's'} total.`
+              };
+            }
+            default:
+              return null;
+          }
+        } catch (err) {
+          return { ok: false, message: `The control action failed: ${String((err as Error).message ?? err)}.` };
+        }
+      },
       // Fix 1: every chat turn (even "hi") emits activity through the tracker.
       onActivity: (event) =>
         activityTracker.emit({

@@ -14,6 +14,78 @@ export type QueueIntent =
 
 export type JobIntent = 'search' | 'apply' | 'match' | 'fresh' | QueueIntent | null;
 
+// ── PR-K: STEP 0 intent classification (docs/control-plane-safety-design.md
+// §PR-K). Classifies BEFORE any tool call on every user message: MANAGE
+// (change/inspect state), ACT (search/queue/apply jobs), ASK (question). ──
+
+export type ControlIntent = 'MANAGE' | 'ACT' | 'ASK';
+
+export interface IntentClassification {
+  intent: ControlIntent;
+  /** MANAGE verbs found in the message (drives control-tool selection). */
+  manageVerbs: string[];
+  /** ACT verbs found in the message (drives mixed-instruction splitting). */
+  actVerbs: string[];
+  /** True when the message mixes a MANAGE instruction with an ACT instruction —
+   * the MANAGE part runs first, the ACT part waits for confirmation. */
+  mixed: boolean;
+  /** True when a MANAGE verb has no target (scope ambiguous → ASK ONE question). */
+  scopeAmbiguous: boolean;
+}
+
+const MANAGE_VERBS = [
+  'wipe', 'clear', 'empty', 'purge', 'delete', 'remove', 'stop', 'pause',
+  'halt', 'cancel', 'resume', 'restart', 'reset', 'show', 'list', 'count'
+];
+
+const ACT_VERBS = ['find', 'search', 'apply', 'queue', 'choose', 'get'];
+
+// A MANAGE verb with no queue/panel/run/settings target in the same message is
+// scope-ambiguous ("wipe" — wipe WHAT?). The noun list mirrors the
+// queue-management context nouns plus settings/data/chats.
+const SCOPE_NOUNS =
+  String.raw`\b(queues?|jobs?|roles?|positions?|openings?|applications?|panel|panels?|run|runs?|settings?|data|chats?|history|list|lists?|everything|all)\b`;
+
+/**
+ * PR-K STEP 0. Pure classifier — no side effects. Order: MANAGE beats ACT
+ * (a management verb aimed at queue state must never route to job tools),
+ * and MANAGE beats ASK (a question ABOUT wiping is still a wipe request).
+ */
+export function classifyIntent(message: string): IntentClassification {
+  const text = typeof message === 'string' ? message : '';
+  const manageVerbs = MANAGE_VERBS.filter((v) =>
+    new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text)
+  );
+  const actVerbs = ACT_VERBS.filter((v) => new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text));
+  // Halt-verb governance: "stop applying", "cancel the apply", "pause the
+  // search" — the ACT verb is the OBJECT of the manage verb (same clause,
+  // adjacent), so the turn is pure MANAGE, not a mixed instruction. A clause
+  // separator ("wipe the queue, then apply to 5 jobs") keeps it mixed.
+  const governed = new RegExp(
+    String.raw`\b(stop|halt|cancel|pause|resume|restart)(d|s|ed|ing)?\b[^.?!]{0,15}?\b(apply|fill|search|queue|find|choose|get)(d|s|ed|ing)?\b`,
+    'i'
+  ).test(text);
+  const freeActVerbs = governed ? [] : actVerbs;
+  // Only destructive verbs have ambiguous scope ("wipe" — wipe WHAT?).
+  // Stop/pause/show/count have well-defined control tools regardless.
+  const DESTRUCTIVE = ['wipe', 'clear', 'empty', 'purge', 'delete', 'remove', 'reset'];
+  const destructive = manageVerbs.some((v) => DESTRUCTIVE.includes(v));
+  const hasScope = new RegExp(SCOPE_NOUNS, 'i').test(text);
+
+  if (manageVerbs.length > 0) {
+    return {
+      intent: 'MANAGE',
+      manageVerbs,
+      actVerbs: freeActVerbs,
+      mixed: freeActVerbs.length > 0,
+      scopeAmbiguous: destructive && !hasScope
+    };
+  }
+  if (actVerbs.length > 0)
+    return { intent: 'ACT', manageVerbs: [], actVerbs, mixed: false, scopeAmbiguous: false };
+  return { intent: 'ASK', manageVerbs: [], actVerbs: [], mixed: false, scopeAmbiguous: false };
+}
+
 const NUMBER_WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5,
   six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
