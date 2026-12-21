@@ -104,6 +104,14 @@ const api = {
   },
   continueAfterBlocker: (jobId: string) =>
     ipcRenderer.invoke('apply:blocker-continue', jobId),
+  // Final batch: run-card visibility gate for needs-you notifications, and
+  // the notification-click → focus + re-attach broadcast.
+  setRunAttached: (attached: boolean) => ipcRenderer.send('apply:run-attached', attached),
+  onReattach: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('apply:reattach', listener);
+    return () => ipcRenderer.removeListener('apply:reattach', listener);
+  },
   // Actify replication §1.4-2: re-show unresolved blocker modals after a
   // reload — the registry lives in main and persists to userData.
   getOutstandingBlockers: () => ipcRenderer.invoke('apply:get-outstanding-blockers'),

@@ -83,6 +83,54 @@ export function applyEventBelongsTo(
   return run.chatId === null || activeChatId === null ? false : run.chatId === activeChatId;
 }
 
+/**
+ * Phase 1 final batch (step 5): live X/Y counts + paused flag derived from
+ * the apply:queue broadcast. "Done" = any terminal state; paused rows
+ * (pause-on-close / system sleep) flip the pill to its paused variant.
+ */
+export function runCounts(
+  rows: Array<Pick<ApplicationRowView, 'state'>>
+): { done: number; total: number; paused: boolean } {
+  const terminal = ['submitted', 'interview', 'failed', 'cancelled', 'unknown-submit'];
+  return {
+    done: rows.filter((r) => terminal.includes(r.state)).length,
+    total: rows.length,
+    paused: rows.some((r) => r.state === 'paused')
+  };
+}
+
+/** One-line collapsed run: "▶ Run #N running in background — X/Y · tap to re-attach". */
+export function RunDetachPill({
+  runId,
+  done,
+  total,
+  paused,
+  onAttach
+}: {
+  runId: string;
+  done: number;
+  total: number;
+  paused: boolean;
+  onAttach: () => void;
+}): React.ReactElement {
+  const n = runId.replace(/^run-/, '');
+  return (
+    <button
+      type="button"
+      className={`run-detach-pill${paused ? ' run-detach-pill-paused' : ''}`}
+      data-testid="run-detach-pill"
+      aria-label={`Re-attach to run ${runId}`}
+      onClick={onAttach}
+    >
+      {paused ? (
+        <>⏸ Run #{n} paused — {done}/{total} · tap to re-attach</>
+      ) : (
+        <>▶ Run #{n} running in background — {done}/{total} · tap to re-attach</>
+      )}
+    </button>
+  );
+}
+
 export interface RunCardProps {
   row: ApplicationRowView;
   /** ONLY the active job's card is expanded (collapsed by default). */
