@@ -651,7 +651,7 @@ export class ApplyStore {
     }
     this.db.run(
       "UPDATE applications SET state = ?, error = ?, updated_at = datetime('now') WHERE job_id = ?",
-      [to, error, jobId]
+      [to, error ?? '', jobId ?? null]
     );
     this.flush();
     return this.getByJobId(jobId)!;
@@ -680,7 +680,7 @@ export class ApplyStore {
     this.db.run(
       `INSERT OR IGNORE INTO applied_keys (user, ats, canonical_req_id, job_id)
        VALUES ('default', ?, ?, ?)`,
-      [fingerprintAts(row.url), canonicalReqId(row.url), jobId]
+      [fingerprintAts(row.url), canonicalReqId(row.url), jobId ?? null]
     );
     this.flush();
   }
@@ -728,10 +728,11 @@ export class ApplyStore {
     const midSubmit = this.all<RawRow>(
       'SELECT * FROM applications WHERE submitting = 1 AND state = \'awaiting-review\''
     );
-    for (const r of midSubmit) {
-      this.markUnknownSubmit(r.job_id, 'process died after submit click — outcome unknown');
-    }
     const swept: ApplicationRow[] = [];
+    for (const r of midSubmit) {
+      // PR-C: swept rows count as recovered too — the caller reports what moved.
+      swept.push(this.markUnknownSubmit(r.job_id, 'process died after submit click — outcome unknown'));
+    }
     for (const row of stuck) {
       // PR-C: already swept to unknown-submit above — skip.
       if (row.state === 'unknown-submit') continue;
@@ -924,7 +925,7 @@ export class ApplyStore {
          AND state = 'queued'
          AND excluded = 0
          AND (SELECT autopilot_enabled FROM control WHERE id = 1) = 1`,
-      [runId, epoch, Date.now(), jobId]
+      [runId ?? '', epoch ?? 0, Date.now(), jobId ?? null]
     );
     const claimed = this.db.getRowsModified() === 1;
     if (claimed) this.flush();
@@ -944,7 +945,7 @@ export class ApplyStore {
       `UPDATE applications
          SET submitting = 1, updated_at = datetime('now')
        WHERE job_id = ? AND state = 'awaiting-review' AND epoch = ?`,
-      [jobId, epoch]
+      [jobId ?? null, epoch ?? 0]
     );
     const ok = this.db.getRowsModified() === 1;
     if (ok) this.flush();
