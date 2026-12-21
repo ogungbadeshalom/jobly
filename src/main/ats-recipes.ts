@@ -16,7 +16,8 @@ export type AtsName =
   | 'ashby'
   | 'lever'
   | 'workable'
-  | 'smartrecruiters';
+  | 'smartrecruiters'
+  | 'workday';
 
 /** Minimal field shape recipes consume (subset of FormField). */
 export interface RecipeField {
@@ -48,6 +49,9 @@ const URL_PATTERNS: Array<{ ats: AtsName; test: RegExp }> = [
   { ats: 'lever', test: /jobs\.lever\.co|lever\.co/i },
   { ats: 'workable', test: /apply\.workable\.com|workable\.com/i },
   { ats: 'smartrecruiters', test: /jobs\.smartrecruiters\.com|smartrecruiters\.com/i },
+  // PR-G: Workday hosts (myworkdayjobs.com / wdN.myworkdayjobs.com) get the
+  // page-level dwell + combobox recipe.
+  { ats: 'workday', test: /myworkdayjobs\.com|myworkdaysite\.com|workday\.com/i },
 ];
 
 /** Fingerprint the ATS from the application URL. 'unknown' when no match. */
@@ -92,6 +96,10 @@ export const RECIPES: Record<AtsName, AtsRecipe | null> = {
   lever: null,
   workable: null,
   smartrecruiters: null,
+  // PR-G: Workday's field naming is covered by ats-resolver's
+  // data-automation-id map; the recipe stays a stub (the input-realism
+  // behaviors for Workday — dwell, combobox — live in input-realism.ts).
+  workday: null,
 };
 
 /**

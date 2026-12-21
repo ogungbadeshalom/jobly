@@ -64,6 +64,15 @@ describe('B1 — apply agent attaches to a real browser over CDP', () => {
     expect(args.some((a) => a.includes('window-size') || a.includes('viewport'))).toBe(false);
   });
 
+  it('PR-G: the single approved automation-flag mitigation is present, no --enable-automation, no headless', () => {
+    for (const showBrowser of [true, false]) {
+      const args = buildCdpLaunchArgs(9223, 'C:\\ud', { showBrowser });
+      expect(args).toContain('--disable-blink-features=AutomationControlled');
+      expect(args.some((a) => a === '--enable-automation' || a.includes('enable-automation'))).toBe(false);
+      expect(args.some((a) => a.includes('headless'))).toBe(false);
+    }
+  });
+
   it('issue (user directive v0.3.8): spawned Chrome opens DIRECTLY to the apply-profile window', () => {
     // --profile-directory pins the snapshot's own Default profile inside the
     // dedicated --user-data-dir, so the spawned process never activates or

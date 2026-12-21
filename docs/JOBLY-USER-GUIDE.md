@@ -335,7 +335,7 @@ After you stop a run, the queued jobs land in **Don't apply** — they stay re-i
 1. **Nothing submits without review, unless you chose Full-auto** — and even Full-auto only auto-submits when *zero* required questions were left unanswered. Technically, "submitted" is reachable only from the "awaiting review" state; there is no code path that bypasses this.
 2. **CAPTCHA is handled transparently.** CAPTCHAs are solved automatically when the app ships with a configured solver; otherwise the run stops and asks you to solve it in the browser window. Jobly never disguises itself to dodge a CAPTCHA.
 3. **Daily safety limits apply** in every mode — the agent works at a human pace, not machine speed.
-4. **No stealth, ever.** Jobly uses real Chrome with a real browser fingerprint and makes **no attempt to evade anti-bot detection**. If a site blocks automation, Jobly tells you instead of disguising itself.
+4. **No stealth, ever.** Jobly uses real Chrome with a real browser fingerprint, human-paced input (typing jitter, reading pauses between form pages) and one approved mitigation (`--disable-blink-features=AutomationControlled`). Beyond that it makes **no attempt to actively evade anti-bot detection**. If a site blocks automation, Jobly tells you instead of disguising itself.
 5. **LinkedIn is never automated** — jobs pointing at LinkedIn are excluded from apply runs, with the reason stated. Apply there yourself.
 6. **The agent never types your passwords or credentials.** Site logins ride along from your own Chrome profile; anything needing fresh authentication is handed to you as a blocker.
 7. **The agent never invents answers.** Questions it can't answer from your profile, libraries, or learned history are left for you at the review gate.
