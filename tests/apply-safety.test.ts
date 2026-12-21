@@ -39,6 +39,8 @@ interface FakePageState {
   url: string;
   filled: { id: string; value: string }[];
   failFill: boolean;
+  /** PR-F readback: last value locator.fill wrote per selector. */
+  lastFill: Record<string, string>;
 }
 
 /** Fake Playwright page: counts submit clicks, reports a settable URL. */
@@ -47,7 +49,8 @@ function fakePage(opts: { url?: string; gotoDelay?: number } = {}) {
     clicks: 0,
     url: opts.url ?? JOB.url,
     filled: [],
-    failFill: false
+    failFill: false,
+    lastFill: {}
   };
   const page: Partial<Page> = {
     goto: (async (url: string) => {
@@ -69,13 +72,30 @@ function fakePage(opts: { url?: string; gotoDelay?: number } = {}) {
       };
       return el as never;
     }) as unknown as Page['locator'],
-    evaluate: async () => ({
-      ok: true,
-      fields: [
-        { id: 'email', label: 'Email Address', nameAttr: 'email', type: 'email', required: false }
-      ],
-      submitText: 'Submit'
-    }),
+    evaluate: (async (_fn: unknown, arg?: { kind?: string; sel?: string }) => {
+      // PR-F readback contract: fillWithReadback probes field state and runs
+      // the native-setter rung through page.evaluate. The fake reports the
+      // last locator.fill value for that selector as landed and clean.
+      if (arg && arg.kind === 'readback') {
+        return {
+          found: true,
+          value: state.lastFill[arg.sel ?? ''] ?? '',
+          selectedLabel: null,
+          ariaInvalid: false,
+          valid: true,
+          alertText: null,
+          identity: 'input',
+          occludedBy: null
+        };
+      }
+      return {
+        ok: true,
+        fields: [
+          { id: 'email', label: 'Email Address', nameAttr: 'email', type: 'email', required: false }
+        ],
+        submitText: 'Submit'
+      };
+    }) as unknown as Page['evaluate'],
     screenshot: async () => Buffer.from('png')
   };
   // clickSubmit uses page.locator('form') — route to a clickable form stub
@@ -101,6 +121,7 @@ function fakePage(opts: { url?: string; gotoDelay?: number } = {}) {
       fill: async (v: string) => {
         if (state.failFill) throw new Error('fill failed');
         state.filled.push({ id: selector, value: v });
+        state.lastFill[selector] = v;
       },
       click: async () => {
         state.clicks += 1;
