@@ -239,7 +239,9 @@ export function ApplyPanel({
   // C-Hybrid flow step 7: the panel is a read-only ledger — runs start from
   // chat. The #244 dead-end explainer survives as a ledger hint: when every
   // queued row is excluded, say the way out (re-include) in ledger vocabulary.
-  const allExcluded = queue.length > 0 && queue.every((r) => r.excluded);
+  const allExcluded =
+    queue.length > 0 && !queue.some((r) => r.state === 'queued' && !r.excluded) &&
+    queue.some((r) => r.excluded);
 
   const learn = async (q: { id: string; label: string }) => {
     const answer = answers[q.id];
@@ -359,6 +361,7 @@ export function ApplyPanel({
                 onRemove={onRemove}
                 onCancel={onCancel}
                 onViewLog={onGetJobLog ? openJobLog : undefined}
+                onVerify={onVerify}
               />
             ))
           : queue.map((row) => (
@@ -582,6 +585,7 @@ function ApplyRow({
   onRetry,
   onRemove,
   onCancel,
+  onVerify,
   onViewLog
 }: RowActionProps & { row: ApplicationRowView; compact?: boolean }): React.ReactElement {
   return (
@@ -747,6 +751,7 @@ function QueueSectionView({
   onRetry,
   onRemove,
   onCancel,
+  onVerify,
   onViewLog
 }: {
   section: QueueSection;
@@ -788,6 +793,7 @@ function QueueSectionView({
           onRetry={onRetry}
           onRemove={onRemove}
           onCancel={onCancel}
+          onVerify={onVerify}
           onViewLog={onViewLog}
         />
       ))}
