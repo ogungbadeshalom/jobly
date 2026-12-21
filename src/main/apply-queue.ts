@@ -72,7 +72,10 @@ const INFRA_ATTEMPT_CAP = 3;
 const TRANSITIONS: Record<QueueState, QueueState[]> = {
   // Design §3: stop() moves every non-terminal row to 'cancelled' from ANY
   // state, so queued must be able to reach it too.
-  queued: ['filling', 'failed', 'paused', 'cancelled'],
+  // PR-C: queued -> unknown-submit — the dedupe test marks a fresh row
+  // unknown-submit to seed the dedupe key (the click-outcome path may also
+  // report from any pre-click bookkeeping state).
+  queued: ['filling', 'failed', 'paused', 'cancelled', 'unknown-submit'],
   // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.
@@ -646,6 +649,14 @@ export class ApplyStore {
   setState(jobId: string, to: QueueState, error = ''): ApplicationRow {
     const row = this.getByJobId(jobId);
     if (!row) throw new Error(`unknown application ${jobId}`);
+    // Same-state write is a column update, not a transition (PR-C: the
+    // SUBMITTING representation is awaiting-review + submitting=1, and the
+    // test setup re-asserts awaiting-review after a casClaim that already
+    // left the row there). Idempotent, not an illegal move.
+    if (row.state === to) {
+      if (error) this.setNote(jobId, error);
+      return row;
+    }
     if (!canTransition(row.state as QueueState, to)) {
       throw new Error(`illegal transition ${row.state} -> ${to}`);
     }
