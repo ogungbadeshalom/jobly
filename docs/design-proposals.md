@@ -188,3 +188,60 @@ research shows a strong technical user segment asking for it.
   if the A-derived numeric treatment is adopted).
 - Radius and spacing map to existing Tailwind scales; the 22px "lg" replaces `rounded-2xl`
   usages in the fork's components.
+
+---
+
+# Apply-Flow Redesign — C-Hybrid (2026-12-21, owner-approved)
+
+- **Intent:** chat becomes the only cockpit. The Applications panel is demoted to a read-only ledger. A run starts from a chat command, streams as per-job cards inline in chat, detaches when the user walks away, and notifies when it needs them. Auto-submit is the default; review-before-submit is opt-in. The startup modal is removed.
+- **Approval:** approved by the owner 2026-12-21. Docs merge to main now; implementation follows (no builds while the release hold is in effect).
+- **Integration constraint:** closed vocabulary, stop epoch, `UNKNOWN_SUBMIT`, and all control-plane behaviors are **immutable** — this flow is a new surface over them, never a weakening of them (see `docs/control-plane-safety-design.md`).
+
+## The flow, start to finish
+
+1. **Launch:** app opens straight to chat. NO modal. NO startup popup (removes the "applying to jobs" popup — it was panel machinery leaking).
+2. **Command:** user types "apply to 20 jobs" (or any variant). The intent router (PR-K classification: ACT intent) starts a run DIRECTLY — a plan card appears in chat (kept: it's useful), then the run begins. No profile picker, no panel visit. Browser profile = default (settings can change it; not a run-blocking step).
+3. **Live run cards in chat:** one card per job, collapsed by default; the ACTIVE job's card is expanded streaming steps (`Opening ✓ / Filling 9/14 / CAPTCHA solved ✓ / Submitted ✓`). Card states map 1:1 onto the control-plane queue states:
+   - `Submitted ✓` ← `SUBMITTED`
+   - `Filling ●` ← `CLAIMED` / `FILLING` / `READY` / `SUBMITTING`
+   - `Needs you ⏸` ← `NEEDS_USER`
+   - `Failed ✗` ← any `FAILED_*` / `CANCELLED` (taxonomy label shown in the card)
+   - `Unknown SUBMIT ?` ← `UNKNOWN_SUBMIT` (never rendered as success, never auto-retried — PR-C rules hold on this surface too)
+4. **Needs-you moments:** forbidden-field question (PR-D closed vocabulary — `ASK_USER`), CAPTCHA fallback (no shipped key), OTP timeout → the card shows the question inline + a Windows notification fires. User answers in the card (input + "Answer & continue"). Answers flow through the existing `NEEDS_USER` → back-to-`QUEUED` resolution path; the LLM still never supplies values, only the user does.
+5. **Detach:** a `[Detach]` button collapses the whole run to a pill: "▶ Run #4 running in background — 3/20 · tap to re-attach". The run continues in the main process (already true — control plane). Closing the app does NOT kill the run (queue is persistent; on relaunch the pill re-attaches with live state — lease heartbeat + `run.json` sweep from PR-B are what make this honest). Notifications keep flowing for needs-you moments. STOP from the pill or from chat still fires the epoch transaction — stopping detached works identically to stopping attached.
+6. **Finish:** final tally card: "17 ✓ submitted · 2 need review · 1 unknown-submit" + `[Open Applications ledger]`. Unknown-submit items in the tally link to the PR-C resolution pair ("I applied manually / it's confirmed" · "it did not go through").
+7. **Applications panel = ledger only:** read-only history (per-job outcome, logs, filters). ALL start/queue/configure actions removed from it. Re-include stays (it's a ledger action).
+8. **Auto-submit default:** submissions happen automatically. Settings → "Review before submitting" toggle (default OFF). When ON, each job pauses at the review gate as today. When OFF, only forbidden-field questions pause — the PR-D never-auto-answer list (EEO, salary, work authorization, relocation, criminal history, attestations) is **hard**: auto-submit never bypasses it, default is ask.
+9. **Per-chat run history:** each chat conversation shows its own run cards in its timeline (chat-scoped, not global). The ledger remains global.
+
+## Requirements mapped from the owner's complaints (verbatim intent)
+
+- "finds the jobs and doesn't apply" → chat starts runs directly (2)
+- "application panel annoys tf out of me" → ledger-only (7)
+- "didn't i tell you to adopt how actify does it" → live cards in chat (3)
+- "startup modal for what??" → removed (1)
+- "auto-submit by default, changeable in settings" → (8)
+- "review before submit... meant to be autonomous" → same as above (8)
+- "applying to jobs modal pop up" → same as (1)
+
+## Constraints
+
+- Closed vocabulary + stop epoch + `UNKNOWN_SUBMIT` + all control-plane behaviors are IMMUTABLE (integrate, don't weaken)
+- Chromium attach stays (real Chrome over CDP) until PR-H evaluates browser-use/Patchright behind the driver abstraction — the flow UI is driver-agnostic
+- Applications panel keeps pagination, filters, logs (QA-passed features)
+- Release hold in effect: this design merges to main; implementation follows but NO builds
+
+## Implementation outline (for the plan, not this session)
+
+1. Run-card chat components + activity-stream → chat-timeline plumbing
+2. Run detachment (pill state, re-attach, notifications)
+3. Auto-submit default + review toggle in settings
+4. Startup modal removal + panel demotion (remove start buttons, keep ledger)
+5. Per-chat run binding
+6. Guide update + QA round
+
+## Approaches considered
+
+- **A fire-and-forget:** rejected — needs-you moments arrive too late, debugging is opaque
+- **B live-always:** rejected — floods chat by job 9, breaks if streaming breaks
+- **C hybrid:** CHOSEN — live when interesting, detach when not, notification for needs-you; degrades to A gracefully
