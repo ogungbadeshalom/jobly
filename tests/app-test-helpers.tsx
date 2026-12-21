@@ -25,6 +25,8 @@ const baseApi: Api = {
   uploadResume: () => Promise.resolve({ ok: true }),
   clearResume: () => Promise.resolve({ ok: true }),
   onJobResults: () => () => {},
+  // Phase-1 batch 2: run-card timeline subscription
+  onRunChat: () => () => {},
   onApplyQueue: () => () => {},
   onApplyReview: () => () => {},
   onDelta: () => () => {},
