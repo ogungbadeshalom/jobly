@@ -114,13 +114,14 @@ export type ClosedVocabAction =
  */
 const FORBIDDEN_RE = new RegExp(
   [
-    'eeo', 'self[-\\s]?iden', 'race', 'ethnicit', 'gender', 'veteran',
+    'eeo', 'self[-\\s]?iden', 'race', 'ethnicit', 'hispanic', 'latino', 'gender', 'veteran',
     'disability', 'sexual[-\\s]?orientation', 'he[-\\s]?she[-\\s]?they\\s+identify',
     'salary', 'compensation', 'pay\\s+(range|expect|rate)', 'wage',
-    'work\\s+authoriz', 'legally\\s+authoriz', 'sponsorship', 'sponsor\\s',
+    'work\\s+authoriz', 'authoriz\\w*\\s+to\\s+work', 'legally\\s+authoriz', 'sponsorship', 'sponsor\\s',
     'visa\\s+(sponsor|status)', 'right\\s+to\\s+work',
-    'relocat', 'criminal', 'felony', 'convict', 'arrest', 'background\\s+check',
+    'relocat', 'willing\\s+to\\s+move', 'criminal', 'felony', 'convict', 'arrest', 'background\\s+check',
     'attest', '\\bsign(ature|ing|ed)?\\b', 'e-?sign', 'agree\\s+to\\s+the', 'terms\\s+and\\s+conditions',
+    'non[-\\s]?disclosure',
     'legal\\s+agreement', 'non[-\\s]?compete',
   ].join('|'),
   'i',
@@ -178,7 +179,7 @@ export function parseClosedVocab(
     }
     // b: never-auto-answer wins over any model output — including FILL.
     const label = opts.fieldLabels?.[id];
-    if (a.kind === 'FILL' && (label === undefined || isForbiddenField(label))) {
+    if (a.kind === 'FILL' && label !== undefined && isForbiddenField(label)) {
       a = { kind: 'ASK_USER' };
     }
     if (
