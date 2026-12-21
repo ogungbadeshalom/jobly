@@ -150,10 +150,10 @@ describe('PR-F readback ladder', () => {
 
   it('(d) screenshot cap respected across a run (max 3)', async () => {
     const page = fakePage({});
-    page.screenshot = async () => {
+    page.screenshot = (async () => {
       page.screenshots.push(1);
       return Buffer.from('png');
-    } as never;
+    }) as never;
     // field never found → ladder exhausts each time; one screenshot per failed field
     const state: LadderState = { screenshots: [] };
     for (let i = 0; i < 6; i++) {
