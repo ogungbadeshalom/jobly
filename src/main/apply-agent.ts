@@ -407,6 +407,7 @@ import {
   persistSessionForProfile,
   listLiveTargets
 } from './drivers/cdp-driver';
+import { createDriver } from './driver';
 import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
 import {
   CAPTCHA_PAUSE_MESSAGE,
@@ -802,17 +803,24 @@ export class ApplyAgent {
    */
   private async makeDriver(): Promise<Driver> {
     if (this.deps.driverFactory) return this.deps.driverFactory();
-    const driver = createCdpDriver({
-      chromeProfileSourceDir: this.deps.chromeProfileSourceDir,
-      showBrowserPref: this.deps.showBrowserPref,
-      launchContext: this.deps.launchContext,
-      profileRegistry: this.deps.profileRegistry,
-      joblyProfile: this.deps.joblyProfile
-    });
+    // Phase 2: resolve through the driver registry (JOBBY_APPLY_DRIVER env /
+    // jobly.env). Default and fallback stay on the PRIMARY CDP driver, and
+    // the CDP options below must keep applying to it in every case.
+    const { driver: resolved, id } = await createDriver();
+    if (id === 'cdp') {
+      const cdp = resolved as CdpDriver;
+      cdp.setOptions({
+        chromeProfileSourceDir: this.deps.chromeProfileSourceDir,
+        showBrowserPref: this.deps.showBrowserPref,
+        launchContext: this.deps.launchContext,
+        profileRegistry: this.deps.profileRegistry,
+        joblyProfile: this.deps.joblyProfile
+      });
+    }
     const profileDir = this.deps.profileDir ?? '';
     if (!profileDir) throw new Error('no chrome-profile directory configured');
-    await driver.connect(profileDir);
-    return driver;
+    if (id === 'cdp') await (resolved as CdpDriver).connect(profileDir);
+    return resolved;
   }
 
   private async pageForJob(): Promise<DriverPage> {

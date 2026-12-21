@@ -71,6 +71,123 @@ export interface Driver {
   close(): Promise<void>;
 }
 
+// ─── Driver registry (Phase 2) ──────────────────────────────────────────────
+//
+// A closed set of driver ids behind the Driver interface. `cdp` (the CDP-attach
+// TS driver) is PRIMARY; `browser-use` is OPTIONAL and RESTRICTED-mode only —
+// see src/main/drivers/browser-use-driver.ts. Selection: JOBBY_APPLY_DRIVER
+// env var (jobly.env works the same way), default `cdp`. An unknown id logs a
+// warning and falls back to `cdp`; a browser-use selection whose capability
+// probe fails also falls back to `cdp` cleanly.
+
+import { createCdpDriver } from './drivers/cdp-driver';
+import { createBrowserUseDriver } from './drivers/browser-use-driver';
+
+/** The closed vocabulary of drivers. Adding an entry is a design decision. */
+export const DRIVER_IDS = ['cdp', 'browser-use'] as const;
+export type DriverId = (typeof DRIVER_IDS)[number];
+
+type DriverFactory = () => Promise<Driver> | Driver;
+
+const registry = new Map<string, DriverFactory>([
+  ['cdp', () => createCdpDriver()],
+  ['browser-use', () => createBrowserUseDriver()]
+]);
+
+/** Register or replace a driver factory (tests / future drivers). */
+export function registerDriver(id: string, factory: DriverFactory): void {
+  registry.set(id, factory);
+}
+
+/** Resolve the requested driver id: env var, default `cdp`, unknown → cdp. */
+export function resolveDriverId(env: NodeJS.ProcessEnv = process.env): DriverId {
+  const requested = env.JOBBY_APPLY_DRIVER?.trim();
+  if (!requested) return 'cdp';
+  if ((DRIVER_IDS as readonly string[]).includes(requested)) return requested as DriverId;
+  console.warn(
+    `[driver] unknown JOBBY_APPLY_DRIVER '${requested}' — falling back to 'cdp' (valid: ${DRIVER_IDS.join(', ')})`
+  );
+  return 'cdp';
+}
+
+export interface DriverProbeResult {
+  available: boolean;
+  reason?: string;
+}
+
+export interface CreateDriverOptions {
+  env?: NodeJS.ProcessEnv;
+  /** Test seam: replace the capability probe. */
+  probe?: (id: DriverId) => Promise<DriverProbeResult>;
+  /** Test seam: inject the registry (defaults to the module registry). */
+  registry?: Record<string, DriverFactory>;
+}
+
+/**
+ * Resolve + probe + construct the driver for this run. Only the OPTIONAL
+ * driver (browser-use) is probed — the PRIMARY cdp driver is always
+ * considered available. A failed/unavailable probe falls back to cdp with a
+ * logged warning (never throws for availability — a missing optional driver
+ * must not kill the apply run).
+ */
+export async function createDriver(
+  opts: CreateDriverOptions = {}
+): Promise<{ driver: Driver; id: DriverId; fallbackFrom?: DriverId }> {
+  const env = opts.env ?? process.env;
+  const reg = opts.registry ?? (registry as unknown as Record<string, DriverFactory>);
+  let id = resolveDriverId(env);
+  let fallbackFrom: DriverId | undefined;
+  if (id !== 'cdp') {
+    const probe = opts.probe ?? probeDriver;
+    const result = await probe(id).catch((err: unknown) => ({
+      available: false,
+      reason: String((err as Error).message ?? err)
+    }));
+    console.log(`[driver] capability probe for '${id}': ${result.available ? 'available' : `unavailable (${result.reason ?? 'no reason given'})`}`);
+    if (!result.available) {
+      console.warn(`[driver] '${id}' unavailable — falling back to primary 'cdp'`);
+      fallbackFrom = id;
+      id = 'cdp';
+    }
+  }
+  const factory = reg[id];
+  if (!factory) throw new Error(`[driver] no factory registered for '${id}'`);
+  return { driver: await factory(), id, fallbackFrom };
+}
+
+/**
+ * Capability probe for an optional driver: is browser-use usable AT ALL —
+ * installed, restricted (no-LLM) mode possible, connect_over_cdp attach
+ * possible? Phase 2 ships the TS-side seam only (no Python sidecar yet), so
+ * this detects the browser-use package/CLI and reports exactly what is
+ * missing. When the probe starts passing, the driver flips usable without
+ * further seam changes.
+ */
+export async function probeDriver(id: DriverId): Promise<DriverProbeResult> {
+  if (id === 'cdp') return { available: true };
+  // browser-use: probe the Python package (browser-use is a Python library —
+  // `browser-use --version` on PATH) AND an LLM key would be needed by its
+  // agent loop, which jobly never uses. No Python sidecar is bundled in this
+  // PR; until it is, this probe reports unavailable with the exact gap.
+  try {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const run = promisify(execFile);
+    try {
+      await run('browser-use', ['--version'], { timeout: 5_000 });
+      return { available: true };
+    } catch (err) {
+      const msg = String((err as Error).message ?? err);
+      return {
+        available: false,
+        reason: `browser-use CLI not found / not runnable (no Python sidecar bundled in this PR): ${msg.slice(0, 200)}`
+      };
+    }
+  } catch (err) {
+    return { available: false, reason: String((err as Error).message ?? err) };
+  }
+}
+
 // ─── Page operations (driver-agnostic, moved verbatim from apply-agent) ─────
 
 import { FormField } from './field-mapping';
