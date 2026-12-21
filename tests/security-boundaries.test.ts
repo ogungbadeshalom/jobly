@@ -226,7 +226,9 @@ describe('security-4: resume upload cannot overwrite app data', () => {
     expect(handler).not.toMatch(/copyFile\([^)]*path\.join\(app\.getPath\('userData'\),\s*base\)/);
   });
 
-  it('storedResumePath confines names to resumesDir and refuses legacy app data', async () => {
+  // Importing src/main/resume-file pulls in pdfjs + mammoth; on a cold CI
+  // worker that alone can exceed the default 5s timeout.
+  it('storedResumePath confines names to resumesDir and refuses legacy app data', { timeout: 30_000 }, async () => {
     const { resumesDir, storedResumePath } = await import('../src/main/resume-file');
     const dir = mkdtempSync(join(process.cwd(), 'scratch', 'sec4-'));
     try {
