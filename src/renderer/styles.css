@@ -763,18 +763,13 @@ body {
 }
 .apply-expand:hover { border-color: var(--accent); }
 .apply-head h3 { font-size: var(--fs-md); font-weight: 600; color: var(--text); margin: 0; }
-.apply-start {
-  background: var(--accent); color: #fff; border: none; border-radius: var(--radius-sm);
-  padding: 6px 14px; font-weight: 600; font-size: var(--fs-xs); cursor: pointer; font-family: inherit;
-}
-.apply-start:hover { background: var(--accent-hover); }
-.apply-start:disabled { opacity: 0.45; cursor: default; }
-/* Issue #244: dead-end hint under the disabled Start button when every
-   queued job is excluded — tells the user the way out. */
+/* Issue #244: dead-end hint when every queued job is excluded — tells the
+   user the way out (re-include). Lives under the ledger header now that the
+   start button is gone (C-Hybrid flow step 7). */
 .apply-start-hint {
   margin: 2px 0 0; font-size: var(--fs-2xs); color: var(--muted); line-height: 1.35;
+  padding-left: 14px;
 }
-.apply-head-actions .apply-start-hint { flex-basis: 100%; }
 /* Issue #153: named Chrome profile picker (applications panel head). */
 .profile-picker { display: flex; flex-direction: column; gap: 6px; margin-right: 10px; }
 .profile-picker-label { font-size: var(--fs-2xs); color: var(--muted); font-weight: 600; }

@@ -75,7 +75,9 @@ describe('Applications tab in the sidebar tab strip', () => {
     pushQueue([row('j1', 'queued')]);
     fireEvent.click(screen.getByRole('button', { name: /^applications$/i }));
     expect(screen.getByTestId('applications-view').hidden).toBe(false);
-    expect(screen.getByRole('button', { name: /start applying/i })).toBeTruthy();
+    // C-Hybrid flow step 7: the Applications tab is a read-only ledger — no
+    // start control (runs start from chat).
+    expect(screen.queryByRole('button', { name: /start applying/i })).toBeNull();
     expect(screen.getAllByText('Job j1').length).toBeGreaterThan(0);
     expect(screen.getByTestId('chat-view').hidden).toBe(true);
   });

@@ -5,9 +5,10 @@ import { ProfilePicker } from '../src/renderer/ProfilePicker';
 import { ApplyPanel } from '../src/renderer/ApplyPanel';
 
 /**
- * Issue #153 Phase 4 — the profile picker (one dropdown + create + delete)
- * and its minimal ApplyPanel wiring. The panel keeps rendering without the
- * picker when the new props are absent (backward compat).
+ * Issue #153 Phase 4 — the profile picker (one dropdown + create + delete).
+ * C-Hybrid flow step 7: ApplyPanel is a read-only ledger — the picker is no
+ * longer wired into it (profile config moves to Settings); the standalone
+ * picker component and its own tests stay.
  */
 
 const profile = (id: string, name: string, source = 'prior-run') => ({
@@ -88,7 +89,7 @@ describe('ProfilePicker', () => {
   });
 });
 
-describe('ApplyPanel — profile picker wiring', () => {
+describe('ApplyPanel — no profile picker (ledger contract, flow step 7)', () => {
   const QUEUE_ROW = {
     job_id: 'j1',
     title: 'Senior Software Engineer',
@@ -101,19 +102,13 @@ describe('ApplyPanel — profile picker wiring', () => {
   const baseProps = {
     queue: [QUEUE_ROW],
     review: null,
-    onStart: () => {},
     onSubmit: () => {},
     onRetry: () => {},
     onLearn: () => {}
   } as unknown as Parameters<typeof ApplyPanel>[0];
 
-  it('does not render the picker when onProfileChange is absent (backward compat)', () => {
+  it('the panel never renders the picker — profile config moved out of the ledger', () => {
     const { container } = render(<ApplyPanel {...baseProps} />);
     expect(container.querySelector('[data-testid="profile-picker"]')).toBeNull();
-  });
-
-  it('renders the picker when wired', async () => {
-    render(<ApplyPanel {...baseProps} profileId="default" onProfileChange={() => {}} />);
-    await screen.findByTestId('profile-picker');
   });
 });

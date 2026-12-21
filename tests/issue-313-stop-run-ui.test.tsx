@@ -65,25 +65,22 @@ describe('issue #313 — stop entire run leaves queued jobs skipped/re-includabl
     store.close();
   });
 
-  it('Applications tab shows the #244 explainer + Re-include instead of a bare disabled "5 in queue"', async () => {
+  it('Applications tab shows the #244 explainer + Re-include in the ledger (no start button)', async () => {
     const { store } = await seedStoppedRun();
     render(
       <ApplyPanel
         variant="tab"
         queue={store.list()}
         review={null}
-        onStart={() => {}}
         onRetry={() => {}}
         onToggleExcluded={() => {}}
       />
     );
-    const start = screen.getByRole('button', {
-      name: /start applying|in queue|startable/i
-    }) as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    expect(start.textContent).toBe('0 startable');
+    // C-Hybrid flow step 7: the panel is a read-only ledger — no start
+    // button; the dead-end explainer points at re-including (ledger wording).
+    expect(screen.queryByRole('button', { name: /start applying|in queue|startable/i })).toBeNull();
     expect(screen.queryByTestId('apply-start-hint')?.textContent ?? '').toMatch(
-      /re-include some jobs to start applying/i
+      /re-include/i
     );
     // Expand Failed & skipped (collapsed by default) and check the 4 skips.
     fireEvent.click(screen.getByTestId('section-failed'));

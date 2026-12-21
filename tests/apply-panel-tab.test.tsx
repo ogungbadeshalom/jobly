@@ -38,7 +38,6 @@ function renderTab(queue: ApplicationRowView[], props: Record<string, unknown> =
       variant="tab"
       queue={queue}
       review={null}
-      onStart={() => {}}
       onSubmit={() => {}}
       onLearn={() => {}}
       onRetry={() => {}}
@@ -124,7 +123,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={[row('j1', 'failed')]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -138,7 +136,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={[row('j1', 'failed'), row('j2', 'failed')]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -214,7 +211,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={many}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -234,7 +230,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={[...many, row('q999', 'queued')]}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -251,7 +246,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={many}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -266,7 +260,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={many.slice(0, 25)}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -298,7 +291,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={many}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -316,7 +308,6 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
         variant="tab"
         queue={many}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onRetry={() => {}}
@@ -359,10 +350,8 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
     expect(sub.className).toContain('apply-row-subtext');
   });
 
-  it('Start applying button stays wired in the tab variant', () => {
-    const onStart = vi.fn();
-    renderTab([row('j1', 'queued')], { onStart });
-    fireEvent.click(screen.getByRole('button', { name: /start applying/i }));
-    expect(onStart).toHaveBeenCalled();
+  it('no start button in the tab variant — runs start from chat (flow step 7)', () => {
+    renderTab([row('j1', 'queued')]);
+    expect(screen.queryByRole('button', { name: /start applying/i })).toBeNull();
   });
 });

@@ -27,7 +27,7 @@ const REVIEW: ReviewPayloadView = {
 describe('repro features-6: remembered answers never reach the current application', () => {
   it('Submit passes the typed unmapped answers into the submit payload', () => {
     const onSubmit = vi.fn();
-    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={onSubmit} onLearn={() => {}} />);
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={onSubmit} onLearn={() => {}} />);
     fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
       target: { value: 'Great team and stack.' }
     });
@@ -38,7 +38,7 @@ describe('repro features-6: remembered answers never reach the current applicati
   });
 
   it('Submit is disabled while a required unmapped question has no answer', () => {
-    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} />);
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={() => {}} />);
     const submit = screen.getByText('Submit application') as HTMLButtonElement;
     // Expected: cannot submit while the required question is blank.
     // Actual (bug): enabled — the app would submit with the question empty.
@@ -50,7 +50,7 @@ describe('repro features-6: remembered answers never reach the current applicati
 describe('repro ux-4: no confirmation after Remember', () => {
   it('shows Saved confirmation and clears the input after a successful learn', async () => {
     const onLearn = vi.fn().mockResolvedValue({ ok: true });
-    render(<ApplyPanel queue={QUEUE} review={REVIEW} onStart={() => {}} onSubmit={() => {}} onLearn={onLearn} />);
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={onLearn} />);
     const input = screen.getByPlaceholderText('Your answer…') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'Great team and stack.' } });
     fireEvent.click(screen.getByText('Remember'));
@@ -77,7 +77,6 @@ describe('repro ux-1: no way to cancel instead of submitting', () => {
       <ApplyPanel
         queue={QUEUE}
         review={REVIEW}
-        onStart={() => {}}
         onSubmit={() => {}}
         onCancel={onCancel}
         onLearn={() => {}}
@@ -98,7 +97,6 @@ describe('repro ux-3: silent submit failure', () => {
         review={REVIEW}
         submitting={true}
         onSubmit={onSubmit}
-        onStart={() => {}}
         onLearn={() => {}}
         submitError="submit failed"
       />

@@ -117,7 +117,6 @@ describe('fit% chip on queue rows (#155 UI)', () => {
       React.createElement(ApplyPanel, {
         queue: [{ ...baseRow, fitScore: 87 }],
         review: null,
-        onStart: () => {},
         onSubmit: () => {},
         onRetry: () => {},
         onLearn: () => {}
@@ -129,7 +128,6 @@ describe('fit% chip on queue rows (#155 UI)', () => {
       React.createElement(ApplyPanel, {
         queue: [{ ...baseRow, fitScore: null }],
         review: null,
-        onStart: () => {},
         onSubmit: () => {},
         onRetry: () => {},
         onLearn: () => {}

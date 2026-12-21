@@ -28,7 +28,6 @@ function renderPanel(over: Partial<Parameters<typeof ApplyPanel>[0]> = {}) {
     React.createElement(ApplyPanel, {
       queue: [baseRow],
       review: null,
-      onStart: () => {},
       onSubmit: () => {},
       onRetry: () => {},
       onRemove: () => {},

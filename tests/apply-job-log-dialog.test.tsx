@@ -34,7 +34,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onGetJobLog={() => Promise.resolve(entries)}
@@ -55,7 +54,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onGetJobLog={() => Promise.resolve([])}
@@ -81,7 +79,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onGetJobLog={() => Promise.resolve([])}
@@ -104,7 +101,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onGetJobLog={() => Promise.resolve([])}
@@ -126,7 +122,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onGetJobLog={() => Promise.resolve(entries)}
@@ -161,7 +156,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
         onGetJobLog={() => Promise.resolve([])}
@@ -208,7 +202,6 @@ describe('per-job log dialog', () => {
         <ApplyPanel
           queue={QUEUE}
           review={null}
-          onStart={() => {}}
           onSubmit={() => {}}
           onLearn={() => {}}
           onGetJobLog={() => Promise.resolve(entries)}
@@ -234,7 +227,6 @@ describe('per-job log dialog', () => {
       <ApplyPanel
         queue={QUEUE}
         review={null}
-        onStart={() => {}}
         onSubmit={() => {}}
         onLearn={() => {}}
       />

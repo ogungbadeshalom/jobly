@@ -32,13 +32,13 @@ const css = readFileSync(join(__dirname, '..', 'src', 'renderer', 'styles.css'),
 
 describe('interview badge (issue #154)', () => {
   it('renders the interview badge distinct from submitted', () => {
-    render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} onRetry={() => {}} />);
+    render(<ApplyPanel queue={QUEUE} review={null} onSubmit={() => {}} onLearn={() => {}} onRetry={() => {}} />);
     expect(screen.getByText('Interview 🎯')).toBeTruthy();
     expect(screen.getByText('Submitted ✓')).toBeTruthy();
   });
 
   it('shows the matched email preview under the interview row', () => {
-    render(<ApplyPanel queue={QUEUE} review={null} onStart={() => {}} onSubmit={() => {}} onLearn={() => {}} onRetry={() => {}} />);
+    render(<ApplyPanel queue={QUEUE} review={null} onSubmit={() => {}} onLearn={() => {}} onRetry={() => {}} />);
     const preview = screen.getByText(/Interview invitation — Senior Software Engineer/);
     expect(preview.className).toBe('apply-interview-preview');
   });
