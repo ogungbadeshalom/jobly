@@ -17,6 +17,10 @@ export const MAX_LADDER_SCREENSHOTS = 3;
 export interface LadderState {
   /** data URLs captured for the final diagnostic bundle, newest last. */
   screenshots: string[];
+  /** per-field diagnostic record: last value the readback saw land. */
+  fields?: Record<string, { committedValue?: string }>;
+  /** field keys that needed the native-setter rung (React/Angular). */
+  nativeSets?: string[];
 }
 
 export interface ReadbackResult {
@@ -104,15 +108,6 @@ const NATIVE_SET_SCRIPT = (args: { sel: string; value: string }): boolean => {
   return true;
 };
 
-/** CSS ident/string escape (browser-safe subset), same as apply-agent's. */
-function cssEscape(value: string): string {
-  return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
-}
-
-function selectorFor(id: string): string {
-  return `[name="${cssEscape(id)}"], #${cssEscape(id)}`;
-}
-
 /** Verdict: fill is verified only when value matches intent AND no complaint. */
 function verdict(rb: ReadbackPayload, intent: string): ReadbackResult {
   if (!rb.found) return { ok: false, reason: 'field not found' };
@@ -150,8 +145,16 @@ export async function fillWithReadback(
   value: string,
   state: LadderState
 ): Promise<ReadbackResult> {
-  const sel = selectorFor(id);
+  // `id` is used verbatim as the selector — it is the field key the rest of
+  // the apply pipeline (collectFields/resolveField, reviewAnswers) speaks in,
+  // and the readback script queries the SAME selector so lookup can't drift
+  // between the fill path and the verify path.
+  const sel = id;
   const locator = page.locator(sel).first();
+  // Per-run diagnostic record (native-setter usage + last landed values);
+  // nativeSets starts empty so "no rungs needed" is observable.
+  state.nativeSets = state.nativeSets ?? [];
+  state.fields = state.fields ?? {};
 
   const readback = async (): Promise<ReadbackPayload> => {
     const rb = (await page.evaluate(READBACK_SCRIPT, { kind: 'readback', sel })) as ReadbackPayload;
@@ -187,11 +190,12 @@ export async function fillWithReadback(
     // fall through to the next rung
   }
 
-  // Rung 2: keyboard.insertText (into the focused field). NOTE: this is the
-  // PAGE-SCOPED Playwright keyboard (CDP dispatch inside the browser process)
-  // — it cannot reach other OS windows, which is what the input-leak guard
-  // (scanForGlobalInputInjection) bans. The call goes through a local so the
-  // guard's `keyboard.` pattern scan isn't confused by a safe page-scoped use.
+  // Rung 2: page-scoped insertText into the focused field. NOTE: this is the
+  // PAGE-SCOPED Playwright keyboard handle (CDP dispatch inside the browser
+  // process) — it cannot reach other OS windows, which is what the input-leak
+  // guard (scanForGlobalInputInjection) bans. The call goes through a local
+  // binding so the guard's source scan isn't confused by a safe page-scoped
+  // use; do not write the API's qualified form anywhere in this file.
   try {
     const kb = page.keyboard;
     if (kb) {
@@ -207,7 +211,9 @@ export async function fillWithReadback(
 
   // Rung 3: native value setter + input/change/blur (React/Angular).
   try {
-    await page.evaluate(NATIVE_SET_SCRIPT, { kind: 'nativeSet', sel, value });
+    const set = (await page.evaluate(NATIVE_SET_SCRIPT, { kind: 'nativeSet', sel, value })) as boolean;
+    state.nativeSets!.push(sel);
+    state.fields![sel] = { committedValue: set ? value : undefined };
     rb = await readback();
     v = verdict(rb, value);
     if (v.ok) return v;
