@@ -20,8 +20,20 @@ export interface FreshParams {
   /** Exact source filter, e.g. "stapply:workday", "greenhouse:anthropic". */
   source?: string;
 }
-export function searchJobs(baseUrl: string, params?: SearchParams, fetchImpl?: typeof fetch): Promise<Job[]>;
-export function fetchFreshJobs(baseUrl: string, params?: FreshParams, fetchImpl?: typeof fetch): Promise<Job[]>;
+export interface QuarantinedJob {
+  /** e.g. "contract_violation: job missing string field \"title\"" */
+  reason: string;
+  /** Raw row snippet (≤200 chars) for diagnostics. */
+  raw: string;
+}
+export interface JobPage {
+  jobs: Job[];
+  quarantined: QuarantinedJob[];
+  /** Recorded when the response carries one; never required (PR-E). */
+  contract_version: string | null;
+}
+export function searchJobs(baseUrl: string, params?: SearchParams, fetchImpl?: typeof fetch): Promise<JobPage>;
+export function fetchFreshJobs(baseUrl: string, params?: FreshParams, fetchImpl?: typeof fetch): Promise<JobPage>;
 /** Issue #112 defect 1: per-source fetch with staged progress callbacks. */
 export function fetchFreshJobsBySource(
   baseUrl: string,
