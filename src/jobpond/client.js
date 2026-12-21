@@ -75,13 +75,13 @@ export async function fetchFreshJobsBySource(baseUrl, sources, params = {}, onPr
   const jobs = [];
   if (list.length === 0) {
     const fetched = await fetchFreshJobs(baseUrl, params, fetchImpl);
-    onProgress?.(null, fetched.jobs.length);
-    return fetched.jobs;
+    onProgress?.(null, fetched.length);
+    return fetched;
   }
   for (const source of list) {
     try {
       const fetched = await fetchFreshJobs(baseUrl, { ...params, source }, fetchImpl);
-      jobs.push(...fetched.jobs);
+      jobs.push(...fetched);
     } catch {
       // one dead source must not kill the whole search — keep going
     }
@@ -236,7 +236,11 @@ export async function markPool(baseUrl, payload, fetchImpl = globalThis.fetch, t
  */
 export function assertHttpUrl(url) {
   if (typeof url !== 'string' || url.length === 0 || !/^https?:\/\//i.test(url)) {
-    throw new Error(`job url must be an http(s) URL, got: ${String(url).slice(0, 80)}`);
+    const err = new Error(`job url must be an http(s) URL, got: ${String(url).slice(0, 80)}`);
+    // Security boundary flag: a dangerous SCHEME (file:/data:/javascript:/…
+    // — issue #25 security-1) must REJECT the whole page, not be quarantined.
+    err.urlSchemeViolation = true;
+    throw err;
   }
 }
 
@@ -246,13 +250,20 @@ export function assertHttpUrl(url) {
  * `contract_violation` reason (field + raw value snippet) instead of throwing
  * away the whole page — one malformed row must never kill the results.
  *
- * Returns `{ jobs, quarantined, contract_version }` — `quarantined` rows carry
- * a `contract_violation` reason; `contract_version` is null when the response
- * does not carry one (optional, forward-compatible).
+ * CONTRACT (unchanged from before PR-E): the return value IS the jobs array.
+ * Callers and tests do `jobs.map(...)` directly — quarantine info rides along
+ * as extra non-index properties on that array (`quarantined`, `contract_version`),
+ * so the pre-PR shape is preserved exactly. `contract_version` is null when the
+ * response does not carry one (optional, forward-compatible).
+ *
+ * SECURITY PRECEDENCE (issue #25 security-1): a non-http(s) job URL scheme is
+ * a security boundary, not a tolerance case — a page containing one REJECTS
+ * (throws) rather than being silently quarantined. Only genuinely malformed
+ * rows (missing required string fields, non-object entries) are quarantined.
  *
  * @param {object[]} rows raw page entries
  * @param {unknown} [contractVersion] response-level contract_version if present
- * @returns {{jobs: object[], quarantined: {reason: string, raw: string}[], contract_version: string|null}}
+ * @returns {object[] & {quarantined: {reason: string, raw: string}[], contract_version: string|null}}
  */
 function validatePage(rows, contractVersion) {
   const jobs = [];
@@ -261,6 +272,8 @@ function validatePage(rows, contractVersion) {
     try {
       jobs.push(validateJob(normalizeJob(row)));
     } catch (err) {
+      // Security boundary wins: dangerous URL schemes reject the whole page.
+      if (err && err.urlSchemeViolation) throw err;
       const snippet = typeof row === 'object' && row !== null ? JSON.stringify(row) : String(row);
       quarantined.push({
         reason: `contract_violation: ${err && err.message ? err.message : String(err)}`,
@@ -274,11 +287,11 @@ function validatePage(rows, contractVersion) {
       quarantined.map((q) => q.reason).join('; '),
     );
   }
-  return {
-    jobs,
-    quarantined,
-    contract_version: typeof contractVersion === 'string' ? contractVersion : null,
-  };
+  // Shape contract: return the bare jobs array with quarantine data attached
+  // as extra properties (invisible to array consumers, `jobs.map(...)` works).
+  jobs.quarantined = quarantined;
+  jobs.contract_version = typeof contractVersion === 'string' ? contractVersion : null;
+  return jobs;
 }
 
 /**

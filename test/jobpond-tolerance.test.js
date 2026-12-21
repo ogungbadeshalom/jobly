@@ -23,7 +23,7 @@ test('a page with 1 malformed row + 9 valid rows returns 9 jobs + 1 quarantined 
   const mock = await startMockJobPond({ jobs: rows });
   try {
     const result = await searchJobs(mock.url, {});
-    assert.equal(result.jobs.length, 9, 'valid rows must survive one bad row');
+    assert.equal(result.length, 9, 'valid rows must survive one bad row');
     assert.equal(result.quarantined.length, 1);
     assert.match(result.quarantined[0].reason, /contract_violation/);
     assert.match(result.quarantined[0].reason, /title/);
@@ -42,7 +42,7 @@ test('an all-malformed page returns 0 jobs + N quarantined (not an error)', asyn
   const mock = await startMockJobPond({ jobs: rows });
   try {
     const result = await searchJobs(mock.url, {});
-    assert.deepEqual(result.jobs, []);
+    assert.equal(result.length, 0);
     assert.equal(result.quarantined.length, 3);
     for (const q of result.quarantined) {
       assert.match(q.reason, /contract_violation/);
@@ -62,22 +62,21 @@ test('missing / null / empty source still maps to "unknown" (row kept, not quara
   const mock = await startMockJobPond({ jobs: rows });
   try {
     const result = await fetchFreshJobs(mock.url, {});
-    assert.equal(result.jobs.length, 4, 'source-tolerant rows must not be quarantined');
+    assert.equal(result.length, 4, 'source-tolerant rows must not be quarantined');
     assert.ok(result.quarantined.length === 0);
-    for (const job of result.jobs) assert.equal(job.source, 'unknown');
+    for (const job of result) assert.equal(job.source, 'unknown');
   } finally {
     await mock.close();
   }
 });
 
-test('security-relevant fields stay strict: non-http(s) url is quarantined, not returned', async () => {
+test('security-relevant fields stay strict: non-http(s) url REJECTS the page (security boundary wins)', async () => {
   const rows = [VALID('https://ats.example/ok'), VALID('javascript:alert(1)')];
   const mock = await startMockJobPond({ jobs: rows });
   try {
-    const result = await searchJobs(mock.url, {});
-    assert.equal(result.jobs.length, 1);
-    assert.match(result.quarantined[0].reason, /contract_violation/);
-    assert.match(result.quarantined[0].reason, /url/);
+    // Issue #25 security-1: a dangerous URL scheme is a security boundary, not
+    // a tolerance case — the whole page rejects instead of quarantining.
+    await assert.rejects(() => searchJobs(mock.url, {}), /http\(s\)|url/i);
   } finally {
     await mock.close();
   }

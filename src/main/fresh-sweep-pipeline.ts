@@ -55,8 +55,9 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
   } catch (err) {
     return { jobs: [], seenSkipped: 0, allIds: [], error: err instanceof Error ? err.message : String(err) };
   }
-  // PR-E: fetchFreshJobs returns { jobs, quarantined, contract_version }; the
-  // sweep consumes the valid jobs (quarantined rows are warn-logged upstream).
+  // PR-E: fetchFreshJobs returns the jobs array with quarantined/contract_version
+  // attached as extra properties; the sweep consumes the valid jobs (quarantined
+  // rows are warn-logged upstream).
   const page = fetched;
 
   const { fresh, seen } = splitNewAndSeen(page.jobs, seenIds);
