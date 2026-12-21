@@ -111,6 +111,13 @@ let captchaCreds: CaptchaCredentialStore | null = null;
 let profileRegistry: ProfileRegistry | null = null;
 let lastRunProfile: string | null = null;
 /**
+ * C-Hybrid step 9 (batch 2): binding of the CURRENT run to the chat that
+ * started it. Activity executionIds re-key off the runId; the run-blocker
+ * broadcast carries chatId so run cards render in the owning conversation.
+ * Cleared on stop (the epoch transaction) so later events stay global.
+ */
+let currentRun: { runId: string; chatId: number | null } | null = null;
+/**
  * Explicit-count plans ("apply to the 3 best-fit jobs"): the job ids the
  * current plan is scoped to. startApplyRun and the agent's auto-advance only
  * pick up these rows while set; null = whole queue (no explicit count).
@@ -602,8 +609,17 @@ async function initStore(): Promise<void> {
       }
     },
     onActivity: (event) => {
+      // Batch 2 (C-Hybrid step 9): apply executions re-key as
+      // `apply-${runId}-${jobId}` so the chat prefix filter routes apply
+      // events into the owning conversation's timeline. Bare jobId when no
+      // run binding (panel runs stay global, unchanged).
+      const execId =
+        currentRun?.runId && event.executionId && !/^(chat|search)-/.test(event.executionId)
+          ? `apply-${currentRun.runId}-${event.executionId}`
+          : event.executionId;
       const stamped = {
         ...event,
+        executionId: execId,
         timestamp: Date.now(),
         humanReadable: humanizeOperation(event.operation),
         status: 'running' as const
@@ -1074,7 +1090,7 @@ function registerIpc(): void {
             plan
           };
         }
-        const outcome = await startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID });
+        const outcome = await startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID, chatId: conversationId });
         if (outcome.ok && outcome.started) plan.status = 'started';
         plans.set(plan.id, plan);
         return { ...outcome, plan };
@@ -1151,7 +1167,8 @@ function registerIpc(): void {
           };
         }
         const outcome = await startApplyRun({
-          profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID
+          profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID,
+          chatId: req?.conversationId ?? null
         });
         const message = outcome.ok
           ? outcome.started
@@ -1163,7 +1180,8 @@ function registerIpc(): void {
       const res = await applyPlanAction(action, existing, {
         start: () =>
           startApplyRun({
-            profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID
+            profileId: req?.profileId ?? lastRunProfile ?? DEFAULT_PROFILE_ID,
+            chatId: req?.conversationId ?? null
           })
       });
       plans.set(res.plan.id, res.plan);
@@ -1268,8 +1286,9 @@ function registerIpc(): void {
    * memory refresh. Returns the run's outcome so the chat can narrate what
    * actually happened (never a silent announce-then-drop).
    */
-  const startApplyRun = async (opts?: { profileId?: string }): Promise<{
+  const startApplyRun = async (opts?: { profileId?: string; chatId?: number | null }): Promise<{
     ok: boolean; started?: boolean; queued?: number; blocked?: string[]; error?: string;
+    runId?: string;
   }> => {
     // v2 user decision: applications are BLOCKED until required profile info
     // (name+email) and email access exist. Skipped-onboarding users can chat
@@ -1328,9 +1347,17 @@ function registerIpc(): void {
     // authority for state; this file exists only for startup cleanup.
     {
       const control = applyStore!.getControl();
+      const runId = `run-${control.stop_epoch}`;
+      // Batch 2: bind this run to the chat that started it (C-Hybrid step 9).
+      // Cards + apply activity route into that conversation's timeline.
+      currentRun = { runId, chatId: opts?.chatId ?? null };
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:run-chat', currentRun);
+      }
       fs.writeFileSync(path.join(app.getPath('userData'), 'run.json'), JSON.stringify({
-        run_id: `run-${control.stop_epoch}`,
+        run_id: runId,
         epoch: control.stop_epoch,
+        chat_id: currentRun.chatId,
         pid: process.pid,
         chromePid: 0,
         chromeCreateTime: 0
@@ -1372,7 +1399,7 @@ function registerIpc(): void {
         // catch; nothing else to surface here.
       });
     }
-    return { ok: true, started: !!next, queued: queue.length, profileId: lastRunProfile };
+    return { ok: true, started: !!next, queued: queue.length, profileId: lastRunProfile, runId: currentRun?.runId };
   };
 
   ipcMain.handle('apply:start', async (_e, opts?: { profileId?: string }) =>
@@ -1558,6 +1585,12 @@ function registerIpc(): void {
       // before any browser teardown. The epoch IS the gate: the #260 latch
       // below and every CAS re-proof compose with it.
       const stopped = applyStore!.stop();
+      // Batch 2: the epoch transaction ends the run — release the chat
+      // binding so later apply events go global (cards leave the timeline).
+      currentRun = null;
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:run-chat', null);
+      }
       // Issue #260 (BUG-2): arm the hard stop BEFORE the sweep. agent.cancel()
       // below fires onStateChange, whose auto-advance (processNextQueued)
       // would otherwise pick the first not-yet-excluded queued row and start

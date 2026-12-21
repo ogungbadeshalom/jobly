@@ -85,6 +85,12 @@ const api = {
     ipcRenderer.on('apply:queue', listener);
     return () => ipcRenderer.removeListener('apply:queue', listener);
   },
+  // Batch 2: {runId, chatId} of the chat-bound run (null when no run live).
+  onRunChat: (cb: (run: unknown) => void) => {
+    const listener = (_e: unknown, run: unknown) => cb(run);
+    ipcRenderer.on('apply:run-chat', listener);
+    return () => ipcRenderer.removeListener('apply:run-chat', listener);
+  },
   onApplyReview: (cb: (payload: unknown) => void) => {
     const listener = (_e: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on('apply:review', listener);
