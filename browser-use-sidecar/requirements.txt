@@ -1,0 +1,10 @@
+# Pinned — browser-use-sidecar build deps (Windows-first).
+# NOTE: browser-use itself is NOT a runtime dependency. browser-use 1.0
+# removed its public no-LLM page API (BrowserSession et al. raise "removed"
+# errors — only the autonomous LLM agent loop drives pages), and an LLM loop
+# is forbidden here (owner directive: the closed vocabulary is immutable).
+# The sidecar uses Playwright's connect_over_cdp directly — the exact
+# primitive browser-use wraps — executed verbatim, never re-decided.
+playwright==1.49.1
+greenlet==3.1.1
+pyee==12.1.1
