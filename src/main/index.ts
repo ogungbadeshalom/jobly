@@ -47,6 +47,7 @@ import { QueueManager, type QueueRowLike } from './queue-manage';
 import type { ControlToolName } from './control-tools';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { selectRunQueue } from './apply-run';
+import { enqueueNewApprovals } from './apply-queue';
 import { shouldAutoSubmit, waitsForProceed, autoSubmitGateVerdict } from './autonomy';
 import { progressNarration } from './search-progress';
 import {
@@ -547,6 +548,23 @@ async function initStore(): Promise<void> {
     // the saved question verbatim; lookupBest falls back to token-overlap
     // matching instead of only exact normalized matches.
     learnedLookup: (q) => learned!.lookupBest(q),
+    // Issue #361 (fail-closed): a job found excluded at execution time is
+    // skipped before the browser ever opens. Journal it as excluded-skipped
+    // so the run ledger tells the truth about what the run did NOT touch.
+    onExcludedSkipped: (row) => {
+      try {
+        applyStore!.setNote(row.job_id, "Excluded — skipped without opening the site (you marked this job 'Don't apply').");
+      } catch { /* row vanished */ }
+      applyJournal?.append({
+        jobId: row.job_id,
+        title: row.title,
+        company: row.company,
+        step: 'EXCLUDED-SKIP',
+        result: 'excluded-skipped',
+        taxonomy: null,
+        detail: 'excluded — never opened'
+      });
+    },
     // Issue #157 hook 4: company-history lookup — memory facts about the
     // target company inform the fill/review. Sync wrapper over the async
     // search is NOT possible; the agent's lookup is served from the local
@@ -954,20 +972,12 @@ function registerIpc(): void {
   // by the plan-card preview (ask-first shows the rows before any run) and
   // startApplyRun.
   const enqueueApprovalsIntoQueue = (): void => {
-    for (const a of approvals!.list()) {
-      applyStore!.enqueue({
-        id: a.job_id,
-        title: a.title,
-        company: a.company,
-        url: a.url,
-        source: a.source,
-        // Issue #282 D2: ApprovalRow carries the snake_case column `fit_score`
-        // (there is no `fitScore` on the row — that read was undefined at
-        // runtime and enqueued EVERY approval as unscored, so plan cards fell
-        // back to arrival order instead of best-fit).
-        fitScore: a.fit_score
-      });
-    }
+    // Issue #361: enqueue ONLY approvals that have no queue row yet. The old
+    // replay-everything behavior cleared the `excluded` flag of every queued
+    // approval on every plan build / run start (enqueue's renewed-intent
+    // upsert), so `wipe the queue`'s exclusions were silently undone at
+    // Proceed and the run filled jobs the user had excluded.
+    enqueueNewApprovals(applyStore!, approvals!.list());
   };
 
   const buildCurrentPlan = (

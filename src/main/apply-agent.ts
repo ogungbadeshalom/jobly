@@ -640,6 +640,13 @@ export interface AgentDeps {
    * the scheduler after the store). Unset = previous behavior byte-for-byte (tests).
    */
   scheduler?: ApplyScheduler | (() => ApplyScheduler | undefined);
+  /**
+   * Issue #361 (fail-closed): called when a job about to be processed turns
+   * out to be excluded. The row is left queued, the site is never opened,
+   * and the shell journals the skip as `excluded-skipped`. Optional — tests
+   * without it just get the silent skip.
+   */
+  onExcludedSkipped?: (row: ApplicationRow) => void;
 }
 
 // ─── C-Hybrid Phase 1: launch mechanics moved to src/main/drivers/cdp-driver.ts ──
@@ -965,6 +972,17 @@ export class ApplyAgent {
     this.currentJobId = jobId;
     const row = applyStore.getByJobId(jobId);
     if (!row) throw new Error(`unknown application ${jobId}`);
+    // Issue #361 (fail-closed): re-check the exclusion at EXECUTION time —
+    // before any claim or browser launch. The caller's job set was resolved
+    // earlier (plan scope, queue snapshot); an exclusion applied since then,
+    // or a caller passing an excluded id directly, must never reach the site.
+    // If the exclusion state cannot be determined the row cannot be here
+    // (getByJobId above threw), so this check is the last gate.
+    if (row.excluded) {
+      console.warn(`[apply-agent] job ${jobId}: excluded — skipped without opening the site`);
+      this.deps.onExcludedSkipped?.(row);
+      return;
+    }
     /** v12 D3: bail out at a safe point, marking the row cancelled. */
     const checkCancel = (): boolean => {
       if (!this.cancelRequested.has(jobId)) return false;

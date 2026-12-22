@@ -185,16 +185,24 @@ export function deriveRunView(
  * sat at OPENING forever with no browser, no log, no failure. An explicit
  * user run with queued rows present must always run something → fall back to
  * the whole queue and reopen the scope.
+ *
+ * Issue #361 (fail-closed): excluded rows are NEVER selected — not even when
+ * the plan scope names them. A scope whose rows all turned out excluded
+ * selects nothing (that is not a stale scope: falling back to the whole
+ * queue here would run exactly the rows the user excluded). The stale-scope
+ * fallback only fires when the scope matches no row in the queue at all.
  */
 export function selectRunQueue(
   allQueued: ApplicationRow[],
   scope: Set<string> | null
 ): { queue: ApplicationRow[]; scopeReopened: boolean } {
+  const pool = allQueued.filter((r) => !r.excluded);
   if (scope && scope.size > 0) {
-    const planned = allQueued.filter((r) => scope.has(r.job_id));
-    if (planned.length > 0) return { queue: planned, scopeReopened: false };
+    if (allQueued.some((r) => scope.has(r.job_id))) {
+      return { queue: pool.filter((r) => scope.has(r.job_id)), scopeReopened: false };
+    }
   }
-  return { queue: allQueued, scopeReopened: scope !== null };
+  return { queue: pool, scopeReopened: scope !== null };
 }
 
 /**
