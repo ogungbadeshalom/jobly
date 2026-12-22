@@ -1,0 +1,22 @@
+[22m[39mWarning: Each child in a list should have a unique "key" prop.
+
+Check the render method of `App`. See https://reactjs.org/link/warning-keys for more information.
+    at li
+    at App (C:\Users\NEW USER\.codeden\wt\jobly-codeden\9fbcf071\src\renderer\App.tsx:166:67)
+
+ [32m✓[39m tests/startup-no-modal.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 614[2mms[22m[39m
+   [33m[2m✓[22m[39m startup: no modal at app launch (flow step 1)[2m > [22ma completed queue from a previous session does NOT pop the run modal at launch [33m462[2mms[22m[39m
+ [32m✓[39m tests/lens-fixes-ui.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 353[2mms[22m[39m
+ [32m✓[39m tests/cancelled-row-remove.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 167[2mms[22m[39m
+ [32m✓[39m tests/modal-composer-input.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 1073[2mms[22m[39m
+   [33m[2m✓[22m[39m composer input while a modal is open (issue #112 defect 3)[2m > [22mvisibly blocks the composer while the Settings modal is open (no silent discard) [33m1070[2mms[22m[39m
+ [32m✓[39m tests/sidebar-icons.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 555[2mms[22m[39m
+   [33m[2m✓[22m[39m sidebar: lucide icons + labels[2m > [22mAnalytics button renders an aria-hidden svg icon alongside its label [33m470[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m213 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (214)[39m
+[2m      Tests [22m [1m[32m2026 passed[39m[22m[2m | [22m[33m11 skipped[39m[90m (2037)[39m
+[2m   Start at [22m 16:17:07
+[2m   Duration [22m 308.21s[2m (transform 24.51s, setup 0ms, collect 153.50s, tests 137.81s, environment 333.54s, prepare 72.33s)[22m
+
+
+[exited with code 0]
