@@ -90,7 +90,6 @@ describe('defect 1 — the assistant never narrates tool execution it did not pe
 
   it('a scoped apply command routes to the real apply handler (never to the LLM)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'jobly-340-scope-route-'));
-    dirs.push(dir);
     const store = await ChatStore.create(join(dir, 'test.db'));
     const conv = store.createConversation();
     const applyIntent = vi.fn(async () => ({ ok: true, started: false, queued: 2, pendingConfirmation: true }));
