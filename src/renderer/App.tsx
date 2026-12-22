@@ -796,7 +796,10 @@ export default function App(): React.ReactElement {
         next.filter((r) => r.state === 'filling').map((r) => r.job_id)
       );
       if ([...fillingIds].some((id) => !applyFillingRef.current.has(id))) {
-        setSidebarTab('applications');
+        // Issue #354: a chat-bound run renders its cards in the chat thread —
+        // never yank the user off the conversation they started it from. Only
+        // panel-initiated runs (runChat null) switch to Applications.
+        if (!runChatRef.current) setSidebarTab('applications');
         // Issue #102: a new run re-opens the progress modal even if the
         // previous run's end state was dismissed.
         setRunDismissed(false);
@@ -812,7 +815,11 @@ export default function App(): React.ReactElement {
       applyFillingRef.current = fillingIds;
     });
     const unsubRunChat = window.jobly.onRunChat?.((run) => {
-      setRunChat((run as { runId: string; chatId: number | null } | null) ?? null);
+      // Issue #354: update the ref synchronously too — the apply:queue handler
+      // below runs in the same tick in real broadcasts and must see the
+      // binding to know it must not yank the sidebar / open the run modal.
+      runChatRef.current = (run as { runId: string; chatId: number | null } | null) ?? null;
+      setRunChat(runChatRef.current);
     });
     const unsubReview = window.jobly.onApplyReview((payload) => {
       // Issue #282 D6: validate before touching state — a payload without the
@@ -1609,10 +1616,13 @@ export default function App(): React.ReactElement {
       />
       {/* Issue #102: run progress modal — the run's live process, NOT chat.
           Issue #172: minimized hides it while the run continues (the floating
-          indicator re-opens); Stop entire run cancels everything. */}
+          indicator re-opens); Stop entire run cancels everything.
+          Issue #354: a chat-bound run (runChat set) renders per-job RunCards
+          in the owning conversation instead — the modal is reserved for
+          panel-initiated runs. */}
       {runMinimized ? (
         <RunIndicator run={runLive ? runView : null} onExpand={() => setRunMinimized(false)} />
-      ) : (
+      ) : !runChat ? (
         <RunProgressModal
           run={!runLive || (runDismissed && runView.phase === 'complete') ? { ...runView, phase: 'idle' } : runView}
           report={runReport}
@@ -1621,7 +1631,7 @@ export default function App(): React.ReactElement {
           onMinimize={() => setRunMinimized(true)}
           onStopAll={stopEntireRun}
         />
-      )}
+      ) : null}
       {/* Issue #123: human-in-the-loop blocker — CAPTCHA to solve in the
           visible browser window, or OTP not found. Continue releases the run. */}
       {applyBlocker && (
