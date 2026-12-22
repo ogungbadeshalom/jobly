@@ -1,6 +1,6 @@
 # Jobly — User Guide (v0.4.1)
 
-Jobly is a Windows desktop app where you chat with an assistant that finds real jobs and applies to them for you — in your own browser, with your own details, pausing for your review before anything is submitted.
+Jobly is a Windows desktop app where you chat with an assistant that finds real jobs and applies to them for you — in your own browser, with your own details. Chat is the only cockpit: you tell it "apply to 20 jobs", the run starts right there, and each application streams into the chat as its own card. Submissions happen automatically by default (you can turn review-before-submit back on in Settings); sensitive questions always come to you first, inline in the run card.
 
 This guide walks you through everything: installing, setting up your profile, finding jobs, running applications, and what to do when something fails.
 
@@ -27,7 +27,9 @@ This guide walks you through everything: installing, setting up your profile, fi
 
 ## 2. First run: getting set up
 
-The first time Jobly opens, a **"Welcome to Jobly"** wizard walks you through three steps. Applications stay locked until the required parts are done — the wizard says so on screen ("Step 1 of 3 — applications stay locked until your profile and email access…").
+The first time Jobly opens, a **"Welcome to Jobly"** wizard walks you through three steps (this is the only modal Jobly shows — every run after that happens from chat). Applications stay locked until the required parts are done — the wizard says so on screen ("Step 1 of 3 — applications stay locked until your profile and email access…").
+
+> **No startup modal:** when Jobly opens it goes straight to chat — there is no "applying to jobs" startup popup and no panel to visit before a run. (The one-time Welcome wizard for setting up your profile still appears on first launch; applications stay locked until its required parts are done.)
 
 ### Step 1 — Your resume
 
@@ -74,7 +76,7 @@ Your email password is stored locally on your machine only.
 
 ### Remembered answers — how Jobly learns
 
-When Jobly hits a question it can't answer from your profile or library, it asks you in the review dialog. If you click **Remember** next to your answer, it's saved and answered automatically next time. You can view and delete everything Jobly has learned in **Settings → Remembered answers**, and back it up with **Export learned answers** (Settings → Preferences → Data).
+When Jobly hits a question it can't answer from your profile or library, it asks you inline in the run card. If you click **Remember** next to your answer, it's saved and answered automatically next time. You can view and delete everything Jobly has learned in **Settings → Remembered answers**, and back it up with **Export learned answers** (Settings → Preferences → Data).
 
 ---
 
@@ -102,27 +104,29 @@ Type what you're looking for in the chat, like a normal sentence:
 
 ---
 
-## 4. Applying: the plan card flow
+## 4. Applying: runs start from chat
 
 ### Start a run from chat
 
-Type something like:
+Runs start **directly from chat** — no panel visit, no profile picker, no extra clicks. Type something like:
 
-> Apply to the 3 best-fit jobs in my queue
+> Apply to 20 jobs
 
-**What you'll see — a plan card** in the chat:
+**What you'll see — a plan card** in the chat (the jobs it will apply to, best-fit first), then the run begins immediately. The browser profile is your default profile; you can change that in Settings, but it's never a run-blocking step.
 
-> ⚡ **Plan — Apply to 3 best-fit jobs**
-> 1. Acme — Senior Engineer (92%) — will fill
-> 2. Globex — Frontend Engineer (88%) — will fill
-> 3. Initech — Full-stack (84%) — will fill
-> Guided — I'll pause for your review before each submission.
-> 🔒 Submission: held for your review on each job.
-> **[Proceed]** **[Cancel]**
+### Run cards in chat
 
-The plan card is an **offer, not an announcement** — nothing runs until you click **Proceed** (unless you're in Full-auto mode, see §4.3). Click **Cancel** and nothing was started.
+Every job in the run gets its own card in the chat timeline. Only the **active** job's card is expanded, streaming each step as it happens (`Opening ✓ → Filling 9/14 → CAPTCHA solved ✓ → Submitted ✓`); the rest stay collapsed. Card states:
 
-You can also start from the **Applications** tab's **Start applying** button — it goes through the exact same path.
+| Card state | Meaning |
+|---|---|
+| **Submitted ✓** | Applied — confirmed. |
+| **Filling ●** | In progress right now (or next up). |
+| **Needs you ⏸** | Waiting on an answer from you (see below). |
+| **Failed ✗** | Didn't go through — the failure reason is shown in the card (see §8). |
+| **Unknown SUBMIT ?** | Jobly clicked submit but couldn't confirm the outcome. **Never shown as success, never auto-retried** — you resolve it (see below). |
+
+Each chat conversation shows its own run cards in its timeline; the full history of every run lives in the Applications ledger (§6).
 
 ### What the agent actually does
 
@@ -130,10 +134,10 @@ When a run proceeds, for each job, best-fit first:
 
 1. **Opens a real, visible Chrome window** on your screen. This is your own browser — not a hidden robot browser. Jobly can use your saved Chrome profile, so logins you already have carry over. (Toggle the window's visibility in **Settings → Preferences → Show apply browser window while applying**.)
 2. **Navigates to the job's application page** and dismisses cookie-consent banners that block the form.
-3. **Reads the form** and fills in your details: profile fields first, then your answers library, then things it learned from previous applications, then your career history. It never invents answers to questions it doesn't know — it leaves them for you (see the review gate below).
+3. **Reads the form** and fills in your details: profile fields first, then your answers library, then things it learned from previous applications, then your career history. It never invents answers to questions it doesn't know — it asks you instead (§4, §5).
 4. **Attaches your resume** if the form has an upload field.
-5. **Pauses for your review** before submitting (in Guided / Ask-first mode).
-6. **Reports live** — the Run Progress window shows every step (see §5).
+5. **Submits automatically** when it's confident about every answer (see "Review before submitting" below). If you turned the review toggle on, it pauses for your review instead.
+6. **Reports live** — each step streams into the job's card in chat (see above).
 
 If a form is an unusual shape, Jobly may click an "Apply" button (up to 2 hops) to reach the real form. It tells you what it's doing as it goes.
 
@@ -148,92 +152,89 @@ Some form questions are too sensitive or too personal to ever auto-answer from a
 - Criminal history
 - Attestations and signatures ("I certify…" checkboxes)
 
-By contrast, questions that map directly to your profile (name, email, phone, location, resume) fill automatically — nothing to review. In Guided / Ask-first mode you check everything anyway at the review gate; the closed vocabulary matters in Full-auto, where these fields are the exception that always stops the run. If the model's answer for a field comes back malformed or unrecognizable, Jobly treats it as unknown — the field goes to the review gate with the rest.
+By contrast, questions that map directly to your profile (name, email, phone, location, resume) fill automatically — nothing to ask. If the model's answer for a field comes back malformed or unrecognizable, Jobly treats it as unknown — the question comes to you instead of being guessed.
 
-### The autonomy dial: Ask-first / Guided / Full-auto
+### Auto-submit and the review toggle
 
-One setting controls how much Jobly does on its own: **Settings → Preferences → Autonomy**.
+**Auto-submit is ON by default:** when a form is filled and nothing needs you, Jobly submits it automatically and the card flips to Submitted ✓. You don't visit each job.
 
-| | **Ask-first** | **Guided** (default) | **Full-auto** |
-|---|---|---|---|
-| Plan card before each run | Yes — waits for Proceed | Yes — waits for Proceed | No — starts right away |
-| Review before each submit | Yes — every job | Yes — every job | Only when a required question or a closed-vocabulary question is unanswered |
-| Safety stops (CAPTCHA, daily limits) | Always apply | Always apply | Always apply |
+Two things always override auto-submit:
 
-In every mode: nothing is ever submitted without passing the safety gates, and the agent never guesses answers it doesn't have.
+- **Forbidden-field questions** (the closed-vocabulary list above) — these ask you every time, no matter what.
+- **Unanswered required questions** — Jobly refuses to submit a form with required fields left empty; it routes the job to "Needs you" instead.
+
+If you prefer to check every job before it goes out, turn on **Settings → Preferences → "Review before submitting"** (default OFF). With it on, each job pauses before submitting so you can check every filled field, a screenshot of the form, and answer anything it didn't know.
+
+### Detach: let the run run in the background
+
+Click **[Detach]** on the run and the whole run collapses to a pill in chat:
+
+> ▶ Run #4 running in background — 3/20 · tap to re-attach
+
+The run keeps going in the background. Tap the pill any time to re-attach and watch the cards again. Windows notifications fire for anything that needs you while you're detached.
+
+**Closing the app pauses the run** — the queue is saved to disk. When you reopen Jobly it re-attaches to the run and resumes from the queue (the job that was in flight restarts cleanly). The pill shows the paused state after relaunch. Stopping the run works identically whether you're attached or detached.
 
 ---
 
 ## 5. During a run
 
-### The Run Progress window
+### Live in chat — and needs-you moments
 
-**What you'll see:** a window titled **"Applying to jobs"** showing:
+Everything happens in the run cards in chat (§4). When a job needs you, the **question appears inline in the card** with an answer input and an **[Answer & continue]** button, and a **Windows notification** fires so you notice even if you're in another app:
 
-- **"3 of 11"** — which job it's on, with the company and title.
-- **Stage steps:** `opening → filling → review`, with plain-language detail ("Opening application page…", "Filling in your details…", "Paused for your review").
-- The full job list with each one's state: Queued / Running / Review / Submitted / Failed / Don't apply.
-- **Stop applying to this job** — skip the current job without stopping the run.
-- **▾ (minimize)** — hides the window while the run continues; a small floating indicator shows live progress and re-opens it on click.
+- A **forbidden-field question** it's not allowed to auto-answer (closed vocabulary, §4).
+- A **CAPTCHA** it couldn't solve automatically — solve it in the visible Chrome window, then continue.
+- A **verification code (OTP)** that never arrived in your inbox in time.
+
+Your answer goes straight back to the job and it resumes. Jobly never invents answers — only you supply them.
+
+**Chrome profile in use** appears *before* the run starts: close other Jobly-launched Chrome windows, then retry. Jobly never kills your browsers or swaps profiles on its own.
+
+If you close or restart Jobly while something is waiting, nothing is lost — the queue is saved, and on relaunch the run resumes from where it was (the waiting question comes back to you).
 
 ### Stopping everything
 
-Click **Stop entire run** at the bottom of the Run Progress window. **What you'll see:** a confirmation dialog — click **Yes, stop everything** or **Keep running**.
+Ask in chat ("stop the run") or use the stop control on the run. **What you'll see:** a confirmation — click **Yes, stop everything** or **Keep running**.
 
 Stopping means:
 
 - The current job is cancelled immediately.
-- Every queued job is released to **Don't apply** — they stay in the Applications tab and can be put back with **Re-include** at any time.
-- A stop is final for that run. Closing and reopening Jobly does **not** bring the run back — there is no "resurrect the run" path. If you want those jobs applied, start a new run.
+- Every queued job is released to **Don't apply** — they stay in the Applications ledger and can be put back with **Re-include** at any time.
+- The browser is not resurrected — no Chrome window comes back.
 
-### While another tab is open
-
-The **Applications** tab lives in the sidebar. Switching to Chat or another view does **not** pause the run — filling continues in the background, and the moment you open Applications again you'll see the current state (including any review waiting for you).
-
-### The review gate (before any submission)
-
-When a form is filled, Jobly pauses. **What you'll see:** a **"Review before submit"** dialog with:
-
-- A table of every field it filled (label → value), so you can check the answers.
-- A screenshot of the filled form.
-- A section: **"I couldn't answer these — please answer before submitting:"** with input boxes for the questions it didn't know.
-- If any **required** question is unanswered, it's called out explicitly: *"2 required fields unanswered: Work authorization, Salary expectation"* — so you know exactly what would stay empty.
-- A **Remember** button next to each answer you type — click it to save that answer for future applications ("Saved ✓").
-
-Your choices:
-
-- **Submit application** — fills in your typed answers and clicks the form's real submit button.
-- **Cancel — don't apply** — closes the review; that job is marked "Won't apply" and nothing touches the page.
-
-A new application cannot be submitted while a previous submit is still in progress, and Jobly refuses to submit if the browser window has navigated away from the application page in the meantime — it will ask you to review again rather than click blindly.
+A stop is final for that run. If you want those jobs applied, re-include them and start a new run.
 
 ### When a submit's outcome is unknown (UNKNOWN SUBMIT)
 
-Rarely, Jobly clicks the form's submit button but the browser dies before it can confirm what happened. **What you'll see:** the row shows **UNKNOWN SUBMIT** with three buttons — **Verify**, **I applied manually**, and **Didn't go through**:
+Rarely, Jobly clicks the form's submit button but the browser dies before it can confirm what happened. **What you'll see:** the card (and the ledger row) shows **Unknown SUBMIT ?** — never rendered as a success — with a link to the resolution pair: **"I applied manually / it's confirmed"** or **"it did not go through"**:
 
-- **Verify** — Jobly re-checks the page (or your inbox for a confirmation email) to work out whether the application actually went through.
-- **I applied manually** — you confirmed it yourself; the row is marked Submitted ✓.
-- **Didn't go through** — the row returns to the queue so you can retry it.
+- **I applied manually / it's confirmed** — the job is marked Submitted ✓.
+- **It did not go through** — the job returns to the queue so you can retry it.
 
 Jobly **never auto-retries** an unknown submit — a duplicate application is worse than a pause, so the decision is always yours.
 
-### Blockers: when the agent needs *you*
+### When a run finishes
 
-Some things Jobly will never do for you. When it hits one, a modal pops up and the run waits patiently:
+The final tally card lands in chat:
 
-| Blocker | What you'll see | What you do |
-|---|---|---|
-| **CAPTCHA** | "CAPTCHA detected — solve it in the browser window, then continue" | CAPTCHAs are solved automatically when the app ships with a configured solver; otherwise Jobly pauses for you: solve the CAPTCHA in the visible Chrome window, then click **Continue** in Jobly. |
-| **Verification code (OTP)** | "No verification code found — check your inbox manually" | If a code did arrive after a delay, Jobly picks it up when you click **Continue**; otherwise fill the code in the browser window yourself, then Continue. |
-| **Chrome profile in use** | "Chrome profile in use" (appears *before* the run starts) | Close other Jobly-launched Chrome windows, then click **Retry**. Jobly never kills your browsers or swaps profiles on its own. |
+> ✓ **17 submitted · 2 need review · 1 unknown-submit** — [Open Applications ledger]
 
-If you close or restart Jobly while a blocker is waiting, it remembers — the modal reappears on the next launch so the waiting job is never silently lost.
+Unknown-submit items in the tally link straight to the resolution buttons above.
 
 ---
 
-## 6. The Applications tab & after a run
+## 6. The Applications ledger & after a run
 
-### The Applications tab (sidebar)
+### The Applications tab is a read-only ledger
+
+The **Applications** tab (sidebar) is history, not a control room: **no start buttons, no profile picker, no run configuration** — runs start from chat (§4). What it gives you:
+
+- Every job's outcome, grouped into collapsible sections: **Active** (queued/filling/waiting-on-you), **Recently completed** (submitted + interviews), **Failed & skipped** (collapsed by default).
+- **Numbered pagination** (‹ Page 1 … Page n ›) with **Rows per page** (20, 25, 50 or 100; 20 by default, remembered between launches). Your current page survives switching tabs and collapsing sections.
+- **Filters** over the ledger, and a **"Last run:"** summary line in the header — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"* — read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened.
+
+Each row shows a fit-% chip, its status ("Queued", "Filling…", "Needs you ⏸", "Submitted ✓", "Interview 🎯", "Failed", "Won't apply", "Unknown SUBMIT ?"), and ledger actions:
 
 Rows are grouped into collapsible sections:
 
@@ -248,6 +249,7 @@ Long sections get **numbered pagination** (‹ Page 1 … Page n ›) at the bot
 - **Retry** — failed jobs only; puts it back in the queue.
 - **Remove** — delete a failed or cancelled row entirely.
 - **Cancel** — stop filling a job mid-run (e.g. the page looks stuck).
+- **Unknown-submit resolution** — "I applied manually / it's confirmed" or "it did not go through" (see §5).
 
 At the top, the header shows the queue count and, after any run, a **"Last run:"** line — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"*. This summary survives closing and reopening the app: it's read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened.
 
@@ -257,10 +259,7 @@ Click **View log** on any row to see exactly what the agent did on that applicat
 
 ### The run-report card
 
-When a run ends, the Run Progress window becomes **"Application run complete"** (or **"Run stopped"** if you stopped it) with a report:
-
-- **Counts:** *3 submitted · 1 failed · 2 cancelled · 4m 12s*.
-- **Top failure reasons** — the most frequent failure types, in plain language (e.g. "CAPTCHA ×2", "Login wall ×1") — see §8 for what each means.
+When a run ends, the final tally card in chat (§5) is the report — counts, top failure reasons in plain language, and unknown-submit resolution links.
 - If the run ended abnormally: **"Browser crashed"** or **"It stopped responding"**.
 
 Failed rows stay in the Applications tab with **Retry** and **Remove** buttons — retry what you want, clear the rest. They survive closing and reopening Jobly.
@@ -281,14 +280,14 @@ Everything in **Settings**, tab by tab:
 | **Email access** | IMAP host/port, address, app password, **Test connection**, and per-provider setup guides. |
 | **Remembered answers** | Everything Jobly learned while filling applications. Delete an entry to make Jobly ask you again. |
 | **Appearance** | Light/dark theme. |
-| **Browser profiles** (in the Applications tab header) | **Default** profile is a fresh browser snapshot each run. **New profile name** + **Create** makes a named profile that starts with your current logins; **Delete** removes one. |
+| **Browser profiles** | **Default** profile is a fresh browser snapshot each run. **New profile name** + **Create** makes a named profile that starts with your current logins; **Delete** removes one. |
 | **Billing** | License key + credits (placeholder — coming soon). |
 | **Preferences** | See below. |
 
 ### Preferences tab, item by item
 
 - **Show apply browser window while applying** — default ON. Turn off to run with the Chrome window hidden.
-- **Autonomy** — Ask-first / Guided / Full-auto (see §4.3).
+- **Review before submitting** — default OFF (auto-submit). Turn ON to have every job pause at the review gate before submission. Forbidden-field questions always ask regardless of this toggle (§4).
 - **Memory gateway URL** — optional advanced setting: a server that remembers your preferences and application history between runs. Jobly works fine without it; the status line shows the last sync result, and a failed sync falls back to local storage.
 - **Updates** — current version, "Install updates automatically on quit" toggle, **Check for updates**.
 - **Chrome profile** — readout of the Chrome profile Jobly detected and the one your last run used.
@@ -298,31 +297,25 @@ Everything in **Settings**, tab by tab:
 
 ## 8. Troubleshooting
 
-When a job fails, the row shows a friendly reason. Here's what each one means and who does what:
+When a job fails, the card and the ledger row show a categorized, honest reason. Every failure falls into a fixed taxonomy — **unknown is never reported as success**:
 
-| Reason you'll see | What it means | What to do |
+| Category | What it means | What to do |
 |---|---|---|
-| **CAPTCHA** | The page demanded a human puzzle mid-fill. The agent paused and waited; if it timed out the job failed. | Retry — solve the CAPTCHA when the blocker modal appears, then Continue. |
-| **Login wall** | The page wants you to sign in first (LinkedIn is always excluded — see §9). | Apply on the company site directly, or retry if the site sometimes allows guest applications. |
-| **Application form did not load** | The agent reached the page but couldn't find an application form (broken embed, script error). | Retry once; if it fails again, the posting is likely broken — apply manually. |
-| **This application page took too long to load** | The site was slow or unresponsive. | Retry later. |
-| **Couldn't reach this application page** | Your machine couldn't connect to the site. | Check your internet connection, then Retry. |
-| **This job link looks broken** | The posting's URL is malformed or dead. | Skip it — no retry will help. |
-| **Already applied to this job** | You (or a previous run) already applied here. | Nothing to do — that's a success in disguise. |
-| **Application limit reached** | The site or company limits how often you can apply. | Wait and retry later. |
-| **Apply by email only** | The posting has no form — it wants an emailed application. | Apply manually by email. |
-| **"That Chrome profile is in use"** | Another browser window is holding the Chrome profile the run needs. | Close the other window (or pick another profile), then Retry. |
-| **"Resume not attached — no file input accepted it"** | The form had a resume upload field, but the attach failed. | Retry, or attach the resume manually in the review browser before submitting. |
-| **"No resume/profile uploaded"** | No resume exists at all. | Upload one in Settings → Resume. |
-| **"AI is busy right now"** | The AI gateway is rate-limiting; your message was saved. | Try again in a moment. |
-| **"The AI returned an empty reply this time"** | The model spent its turn reasoning without producing an answer. | Retry — it usually succeeds on the second try. |
+| **BLOCKED_ANTIBOT** | The site blocked automation (anti-bot wall). | Apply manually on the company site. |
+| **CAPTCHA_FAILED** | A CAPTCHA appeared and wasn't solved in time. | Retry — solve the CAPTCHA when the card asks. |
+| **FORM_VALIDATION** | The form rejected the filled values. | Check the job's log (§6), fix the answer, retry. |
+| **NEEDS_USER** | Waiting on a question only you can answer. | Answer in the run card. |
+| **SESSION_AUTH** | The page wants you to sign in first. | Apply on the company site directly, or retry if guest applications sometimes work. |
+| **JOB_CLOSED** | The posting is gone or no longer accepting applications. | Nothing to do — the job closed. |
+| **DUPLICATE** | You (or a previous run) already applied here. | Nothing to do — that's a success in disguise. |
+| **RECIPE_BROKEN** | The page didn't match what the agent expected (broken embed, changed layout). | Retry once; if it fails again, the posting is likely broken — apply manually. |
+| **INFRA** | Your machine couldn't reach the site, it timed out, or the browser crashed. | Check your connection, retry later. |
+| **UNKNOWN_SUBMIT** | Jobly clicked submit but couldn't confirm the outcome. | Resolve it — "I applied manually / it's confirmed" or "it did not go through" (§5). Never auto-retried. |
 
-**Two things that look like bugs but aren't:**
+**Good to know:**
 
-- **"Jobs in my queue but Start says 'N startable'"** — the button counts only what can actually be applied to. Jobs you excluded (the "Excluded" / "Don't apply" chip) still count in the queue total but can't be applied to. **Re-include** jobs to make the button clickable. When nothing is startable at all, the button reads **"0 startable"** and shows an inline explainer pointing you at the excluded rows and the **Re-include** buttons — so the queue is never a dead end with no explanation (ogungbadeshalom/jobly#244).
-- **A blocker modal reappears after restarting Jobly** — that's the safety net working: a blocker was still unresolved when the app closed, so it's shown again instead of a job waiting forever with no visible dialog.
-
-After you stop a run, the queued jobs land in **Don't apply** — they stay re-includable from the Applications tab, so stopping never throws your queue away.
+- Jobs you excluded (the "Excluded" / "Don't apply" chip) stay in the ledger and can be put back with **Re-include** at any time — the ledger is never a dead end.
+- After you stop a run, the queued jobs land in **Don't apply** — re-includable, so stopping never throws your queue away.
 
 **The golden rule:** after any failure, the Applications tab row tells you *why* in one line, **View log** shows *exactly what happened*, and **Retry** is always one click.
 
@@ -330,24 +323,24 @@ After you stop a run, the queued jobs land in **Don't apply** — they stay re-i
 
 ## 9. Safety model — what Jobly will and won't do
 
-**Hard rules built into the app (they apply in every autonomy mode):**
+**Hard rules built into the app (they apply whether auto-submit is on or off):**
 
-1. **Nothing submits without review, unless you chose Full-auto** — and even Full-auto only auto-submits when *zero* required questions were left unanswered. Technically, "submitted" is reachable only from the "awaiting review" state; there is no code path that bypasses this.
+1. **Auto-submit never bypasses the safety gates.** Forbidden-field questions (EEO, salary, work authorization, relocation, criminal history, attestations) always come to you, and a form with unanswered required questions is never submitted — it routes to "Needs you" instead. Technically, "submitted" is reachable only through the gate; there is no code path that bypasses it.
 2. **CAPTCHA is handled transparently.** CAPTCHAs are solved automatically when the app ships with a configured solver; otherwise the run stops and asks you to solve it in the browser window. Jobly never disguises itself to dodge a CAPTCHA.
 3. **Daily safety limits apply** in every mode — the agent works at a human pace, not machine speed.
 4. **No stealth, ever.** Jobly uses real Chrome with a real browser fingerprint, human-paced input (typing jitter, reading pauses between form pages) and one approved mitigation (`--disable-blink-features=AutomationControlled`). Beyond that it makes **no attempt to actively evade anti-bot detection**. If a site blocks automation, Jobly tells you instead of disguising itself.
 5. **LinkedIn is never automated** — jobs pointing at LinkedIn are excluded from apply runs, with the reason stated. Apply there yourself.
-6. **The agent never types your passwords or credentials.** Site logins ride along from your own Chrome profile; anything needing fresh authentication is handed to you as a blocker.
-7. **The agent never invents answers.** Questions it can't answer from your profile, libraries, or learned history are left for you at the review gate.
+6. **The agent never types your passwords or credentials.** Site logins ride along from your own Chrome profile; anything needing fresh authentication is handed to you as a needs-you question.
+7. **The agent never invents answers.** Questions it can't answer from your profile, libraries, or learned history come to you in the run card.
 8. **One submit at a time, and only on the right page.** Jobly refuses to submit if the browser has moved off the application page, or if another submit is already in flight.
 9. **Everything stays on your machine.** Resume, learned answers, application history, and your email password are stored locally — no cloud account required.
 10. **Your resume upload is sandboxed.** Uploaded resumes are confined to a dedicated Jobly folder and are never written elsewhere on your machine.
 11. **Browsing stays on the web.** The apply browser can only navigate to `http://` and `https://` URLs — it can't open files, local pages, or other schemes.
 
-**What this means in practice:** Jobly is built to *earn* autonomy — the default (Guided) asks you at every submission. As you trust it, you move the dial; the safety stops underneath never move.
+**What this means in practice:** Jobly submits automatically by default, but only past gates it can prove — anything sensitive or unanswered stops for you first. Turn on "Review before submitting" to check every job yourself; the safety stops underneath never move.
 
-**A note on the JobPond job feed:** job searches currently go through a fixed JobPond backend endpoint that ships with the app. This is an open decision under review — if you prefer, searches can be run entirely without it. Nothing you type in chat is stored on that backend.
+**A note on the JobPond job feed:** job searches go through the JobPond backend at **https://jobpond.pitchr.com.ng** (served over HTTPS via a Cloudflare tunnel — your bearer token never travels in plaintext). This is an open decision under review — if you prefer, searches can be run entirely without it. Nothing you type in chat is stored on that backend.
 
 ---
 
-*Guide accurate to Jobly v0.4.1. ⚠ markers note claims that QA found drifting from the installed v0.4.1 build (issues #239–#248, Dec 2026).*
+*Guide reflects the C-Hybrid apply flow (chat-first runs, run cards, detach, auto-submit default). Updated December 2026.*
