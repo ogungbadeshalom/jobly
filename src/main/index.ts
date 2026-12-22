@@ -76,6 +76,7 @@ import { wipeAllUserData } from './wipe-all';
 import { registerJobPondHandlers } from '../jobpond/ipc.js';
 import { resolveJobPondUrl } from './jobpond-url';
 import { enforceSingleInstance } from './single-instance';
+import { installJobPondFetchDispatcher } from './fetch-dispatcher';
 import {
   UpdateService,
   buildReleasesFeedUrl,
@@ -2194,6 +2195,12 @@ function registerIpc(): void {
 // processes with their own user-data-dirs — the stop-path pkill targets
 // Chrome, not Jobly).
 enforceSingleInstance(app, () => BrowserWindow.getAllWindows());
+
+// Issue #353: JobPond HTTPS search intermittently fails with "fetch failed"
+// because undici's default 10s connect timeout loses to the Cloudflare TLS
+// handshake on some networks. Install an app-wide dispatcher with a 30s
+// connect budget before any fetch can happen.
+installJobPondFetchDispatcher();
 
 app.whenReady().then(async () => {
   // Fix 9: hide the default Electron menu (File/Edit/View/…). Dev-only manual

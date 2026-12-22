@@ -131,6 +131,29 @@ export const JOBPOND_FETCH_TIMEOUT_MS = 25_000;
 export const JOBPOND_SEARCH_TIMEOUT_MS = 90_000;
 
 /**
+ * Issue #353: connect-phase failures (undici connect timeout, ECONNRESET
+ * during TLS handshake, "fetch failed" with a connect cause) get ONE
+ * automatic retry with a short backoff on GET/read paths — the Cloudflare
+ * handshake to jobpond.pitchr.com.ng intermittently trips the connect
+ * budget even though the server is healthy. Write paths (POST /pool/mark)
+ * are deliberately excluded: a retried mark could double-submit.
+ */
+const JOBPOND_RETRY_BACKOFF_MS = 500;
+
+function isConnectPhaseFailure(err) {
+  if (!err) return false;
+  const cause = err.cause ?? err;
+  const code = cause && cause.code;
+  if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ECONNRESET' || code === 'ECONNREFUSED' || code === 'EPROTO') return true;
+  const msg = (cause && cause.message) || err.message || '';
+  return /connect|ETIMEDOUT|socket hang up|ECONNRESET/i.test(msg);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
  * Shared GET for /pool/search and /pool/fresh. Throws on invalid baseUrl,
  * network failure, deadline exceeded, non-OK HTTP status, non-JSON body, or a
  * malformed payload.
@@ -154,6 +177,30 @@ async function jobPondRequest(baseUrl, path, query, fetchImpl) {
       { signal: AbortSignal.timeout(timeoutMs) }
     );
   } catch (err) {
+    // Issue #353: one automatic retry for connect-phase failures on this
+    // read path (never on POST /pool/mark — double-submit risk).
+    if (isConnectPhaseFailure(err)) {
+      await sleep(JOBPOND_RETRY_BACKOFF_MS);
+      try {
+        res = await fetchImpl(
+          `${baseUrl.replace(/\/+$/, '')}${path}?${query.toString()}`,
+          { signal: AbortSignal.timeout(timeoutMs) }
+        );
+      } catch (retryErr) {
+        res = null;
+        const msg = retryErr && retryErr.message ? retryErr.message : String(retryErr);
+        if (/aborted|timeout|timed out/i.test(msg)) {
+          throw new Error(
+            `JobPond request timed out — the job service took too long to answer (retryable)`
+          );
+        }
+        throw new Error(`JobPond request failed: ${msg}`);
+      }
+      if (res) {
+        // retry succeeded — fall through to the shared response handling
+        return handleJobPondResponse(res);
+      }
+    }
     const msg = err && err.message ? err.message : String(err);
     if (/aborted|timeout|timed out/i.test(msg)) {
       throw new Error(
@@ -163,21 +210,28 @@ async function jobPondRequest(baseUrl, path, query, fetchImpl) {
     throw new Error(`JobPond request failed: ${msg}`);
   }
 
+  return handleJobPondResponse(res);
+}
+
+/**
+ * Shared response handling for /pool/search and /pool/fresh (issue #353: the
+ * retry path reuses it, so both paths validate identically).
+ * @param {Response} res
+ * @returns {Promise<object>} the full JSON payload
+ */
+async function handleJobPondResponse(res) {
   if (!res.ok) {
     throw new Error(`JobPond responded with HTTP ${res.status}`);
   }
-
   let payload;
   try {
     payload = await res.json();
-  } catch (err) {
+  } catch {
     throw new Error('JobPond returned a non-JSON response');
   }
-
   if (!payload || !Array.isArray(payload.jobs)) {
     throw new Error('JobPond response is malformed: expected { jobs: [...] }');
   }
-
   return payload;
 }
 
