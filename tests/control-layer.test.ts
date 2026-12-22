@@ -78,6 +78,43 @@ describe('STEP 0 — intent classification', () => {
   });
 });
 
+// Issue #352: ordinary chat mentioning "resume"/"list" was hijacked into
+// canned queue-control replies because classifyIntent matched the manage
+// verb with NO queue/run context requirement. A MANAGE classification needs
+// queue/run/control context; CV-context usage of "resume" is never MANAGE.
+describe('STEP 0 — issue #352: manage verbs need queue/run context', () => {
+  it('QA repro: "improve on my resume" is NOT MANAGE (resume = CV)', () => {
+    const cls = classifyIntent('improve on my resume');
+    expect(cls.intent).not.toBe('MANAGE');
+  });
+
+  it('QA repro: "give me a long list of tips" is NOT MANAGE', () => {
+    const cls = classifyIntent('give me a long list of tips');
+    expect(cls.intent).not.toBe('MANAGE');
+  });
+
+  it('CV-context words around "resume" never make MANAGE', () => {
+    for (const m of [
+      'review my resume',
+      'update my resume',
+      'improve my resume for tech roles',
+      'help me rewrite my resume summary',
+      'my resume needs work'
+    ]) {
+      expect(classifyIntent(m).intent).not.toBe('MANAGE');
+    }
+  });
+
+  it('genuine bare commands still classify MANAGE', () => {
+    expect(classifyIntent('resume').intent).toBe('MANAGE');
+    expect(classifyIntent('stop').intent).toBe('MANAGE');
+    expect(classifyIntent('resume the paused run').intent).toBe('MANAGE');
+    expect(classifyIntent('pause the run').intent).toBe('MANAGE');
+    expect(classifyIntent('list the queued jobs').intent).toBe('MANAGE');
+    expect(classifyIntent('show the queue').intent).toBe('MANAGE');
+  });
+});
+
 describe('HARD RULE 1 — tool-level guard', () => {
   it('a MANAGE turn is forbidden from calling a job tool (throws, logged)', () => {
     const cls = classifyIntent('wipe the queue');
