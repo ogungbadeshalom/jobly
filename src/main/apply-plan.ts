@@ -36,6 +36,8 @@ export interface PlanCard {
   submissionLine: string;
   status: PlanStatus;
   buttons: { proceed: string; cancel: string };
+  /** Issue #340: set when a company scope filtered the plan — shows the scope in the card. */
+  scopeNote?: string;
 }
 
 export interface PlanStartOutcome {
@@ -85,16 +87,32 @@ function actionFor(state: string, excluded: boolean): string {
 export function buildPlanCard(
   rows: PlanSourceRow[],
   modeInput: unknown,
-  opts: { id?: string; count?: number | null } = {}
+  opts: { id?: string; count?: number | null; companies?: string[] | null; excludedCompanies?: string[] | null } = {}
 ): PlanCard {
   const mode = normalizeAutonomyMode(modeInput);
+  // Issue #340 defect 2: company scope applies BEFORE the count. "apply to the
+  // 2 mock jobs only: Acme Corp and Pixel Works" must plan exactly those jobs
+  // — never the whole queue. Case-insensitive exact company match.
+  const scoped = [...rows];
+  if (Array.isArray(opts.companies) && opts.companies.length > 0) {
+    const wanted = new Set(opts.companies.map((c) => c.toLowerCase()));
+    for (let i = scoped.length - 1; i >= 0; i--) {
+      if (!wanted.has(String(scoped[i].company).toLowerCase())) scoped.splice(i, 1);
+    }
+  }
+  if (Array.isArray(opts.excludedCompanies) && opts.excludedCompanies.length > 0) {
+    const banned = new Set(opts.excludedCompanies.map((c) => c.toLowerCase()));
+    for (let i = scoped.length - 1; i >= 0; i--) {
+      if (banned.has(String(scoped[i].company).toLowerCase())) scoped.splice(i, 1);
+    }
+  }
   // Explicit count ("apply to the 3 best-fit jobs"): plan only the top-N
   // rows. Source rows arrive fit-ranked (applyStore.queued() orders by fit
   // DESC), so a slice keeps the highest-fit ones. Null/0/absent = all.
   const limited =
     typeof opts.count === 'number' && Number.isFinite(opts.count) && opts.count >= 1
-      ? rows.slice(0, Math.floor(opts.count))
-      : rows;
+      ? scoped.slice(0, Math.floor(opts.count))
+      : scoped;
   const jobs: PlanJob[] = limited.map((r) => {
     const excluded = (r.excluded ?? 0) === 1 || (r.excluded as unknown) === true;
     const state = r.state ?? 'queued';
@@ -109,18 +127,29 @@ export function buildPlanCard(
     };
   });
   const n = jobs.length;
+  // Issue #340: surface the scope in the card so the user sees the FILTERED
+  // set, not a number that looks like the whole queue.
+  const scopeNote =
+    opts.companies && opts.companies.length > 0
+      ? `only: ${opts.companies.join(', ')}`
+      : opts.excludedCompanies && opts.excludedCompanies.length > 0
+        ? `excluding: ${opts.excludedCompanies.join(', ')}`
+        : undefined;
   return {
     id: opts.id ?? `plan-${Date.now()}-${++planSeq}`,
     title:
       n === 0
-        ? 'Plan — No jobs queued yet'
-        : `Plan — Apply to ${n} best-fit job${n === 1 ? '' : 's'}`,
+        ? scopeNote
+          ? `Plan — No queued jobs match (${scopeNote})`
+          : 'Plan — No jobs queued yet'
+        : `Plan — Apply to ${n} best-fit job${n === 1 ? '' : 's'}${scopeNote ? ` (${scopeNote})` : ''}`,
     jobs,
     autonomyMode: mode,
     autonomyLine: AUTONOMY_LINES[mode],
     submissionLine: SUBMISSION_LINES[mode],
     status: 'pending',
-    buttons: { proceed: 'Proceed', cancel: 'Cancel' }
+    buttons: { proceed: 'Proceed', cancel: 'Cancel' },
+    ...(scopeNote ? { scopeNote } : {})
   };
 }
 

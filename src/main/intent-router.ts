@@ -137,6 +137,64 @@ export function parseJobCount(message: string): number | null {
   return word ? NUMBER_WORDS[word[1].toLowerCase()] : null;
 }
 
+// ── Issue #340 defect 2: company-scope extraction for apply commands. ──
+// "apply to the 2 mock jobs only: Acme Corp and Pixel Works" used to plan the
+// WHOLE queue — the scope phrasing was never parsed. Extract the named
+// companies ("only: X and Y" / "X and Y only") and exclusions ("do not
+// include X or Y", "don't apply to X") before planning.
+
+export interface JobScope {
+  /** Companies the run MUST be limited to ("only"). Empty = no include-filter. */
+  companies: string[];
+  /** Companies the run must NOT touch ("do not include" / "don't apply to"). */
+  excluded: string[];
+}
+
+// Multi-word company names: capitalized words, optionally joined by
+// connectors ("and", "&", "+", commas, "or"). Splits an "only:" / exclusion
+// list into company names.
+function splitCompanyList(list: string): string[] {
+  return list
+    .split(/\s*(?:,|&|\+|\bor\b|\band\b)\s*/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 1 && !/^(i|we|you|me|us|it|apply|the|to)$/i.test(s));
+}
+
+// Capitalized span (company names may be multi-word, joined by connectors).
+const COMPANY_SPAN = String.raw`((?:[A-Z][\w&'.]*\s*(?:(?:and|&|\+|or)\s+)?)+)`;
+
+export function parseJobScope(message: string): JobScope | null {
+  if (typeof message !== 'string') return null;
+  const companies: string[] = [];
+  const excluded: string[] = [];
+  // Include-list: "only: X and Y" / "just X and Y" / "X and Y only".
+  // Case-SENSITIVE spans (proper nouns) — an insensitive span would swallow
+  // leading verb phrases ("apply to …") into the company list.
+  const lead = message.match(new RegExp(String.raw`\b(?:only|just)\b\s*:?\s*` + COMPANY_SPAN, 'g'));
+  for (const m of lead ?? []) {
+    for (const c of splitCompanyList(m.replace(/^\s*(?:only|just)\b\s*:?\s*/, ''))) companies.push(c);
+  }
+  // Trailing "… only" (before punctuation): "apply to Acme Corp and Pixel Works only".
+  const trail = message.match(new RegExp(COMPANY_SPAN + String.raw`\s*,?\s+only\b`));
+  if (trail) {
+    for (const c of splitCompanyList(trail[1])) companies.push(c);
+  }
+  // Exclusions: "do not include X or Y", "don't apply to X", "exclude X".
+  const excl = message.match(
+    new RegExp(String.raw`\b(?:do\s*not|don'?t)\s+(?:include|apply\s+to|touch)\b\s*:?\s*` + COMPANY_SPAN, 'i')
+  );
+  if (excl) {
+    for (const c of splitCompanyList(excl[1])) excluded.push(c);
+  }
+  const excl2 = message.match(new RegExp(String.raw`\b(?:exclude|skip|omit)\b\s*:?\s*` + COMPANY_SPAN, 'i'));
+  if (excl2) {
+    for (const c of splitCompanyList(excl2[1])) excluded.push(c);
+  }
+  if (companies.length === 0 && excluded.length === 0) return null;
+  const uniq = (xs: string[]): string[] => [...new Set(xs.map((x) => x.toLowerCase()))];
+  return { companies: uniq(companies), excluded: uniq(excluded) };
+}
+
 // Strong verb+object patterns — a match here is high confidence.
 const SEARCH_PATTERNS: RegExp[] = [
   /\bfind\b[^.?!]*\b(jobs?|roles?|positions?|openings?|vacanc(y|ies)|gigs?|work)\b/i,

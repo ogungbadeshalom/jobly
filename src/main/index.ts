@@ -39,7 +39,7 @@ import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { runNeedsYouBody } from './notify';
 import { readRunHint } from './run-orphan';
-import { detectJobIntent, parseJobCount, matchesQueueConfirm, type JobIntent } from './intent-router';
+import { detectJobIntent, parseJobCount, parseJobScope, matchesQueueConfirm, type JobIntent } from './intent-router';
 import { runFreshMatchSweep, FRESH_SWEEP_DAYS } from './fresh-sweep-pipeline';
 import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
 import { addToSeen } from './fresh-matches';
@@ -971,7 +971,8 @@ function registerIpc(): void {
 
   const buildCurrentPlan = (
     mode: ReturnType<SettingsStore['getAutonomyMode']>,
-    count?: number | null
+    count?: number | null,
+    scope?: { companies: string[]; excluded: string[] } | null
   ): PlanCard => {
     enqueueApprovalsIntoQueue();
     const rows = applyStore!.queued().map((r) => ({
@@ -982,7 +983,11 @@ function registerIpc(): void {
       state: r.state,
       excluded: r.excluded
     }));
-    return buildPlanCard(rows, mode, { count });
+    return buildPlanCard(rows, mode, {
+      count,
+      companies: scope?.companies ?? null,
+      excludedCompanies: scope?.excluded ?? null
+    });
   };
 
   // Issue #265: chat-side queue manager. Deps are read live so it always
@@ -1153,9 +1158,28 @@ function registerIpc(): void {
       applyIntent: async (text: string) => {
         const mode = settings!.getAutonomyMode();
         const count = parseJobCount(text);
-        const plan = buildCurrentPlan(mode, count);
-        plannedJobIds = count ? new Set(plan.jobs.map((j) => j.jobId)) : null;
+        // Issue #340 defect 2: company scope ("only: Acme Corp and Pixel
+        // Works" / "do not include X") filters the plan BEFORE it is built.
+        // The scope (not the raw count) decides plannedJobIds so the run
+        // works exactly the scoped rows — a scoped empty plan must never
+        // fall back to the whole queue.
+        const scope = parseJobScope(text);
+        const plan = buildCurrentPlan(mode, count, scope);
+        plannedJobIds = count || scope ? new Set(plan.jobs.map((j) => j.jobId)) : null;
         plans.set(plan.id, plan);
+        // Issue #340: a scope naming no queued job matches NOTHING — hold the
+        // (empty) plan for confirmation even in full-auto. Falling through to
+        // startApplyRun would drop the empty scope and run the WHOLE queue —
+        // the exact defect.
+        if (scope && plan.jobs.length === 0) {
+          return {
+            ok: true,
+            started: false,
+            queued: 0,
+            pendingConfirmation: true,
+            plan
+          };
+        }
         if (waitsForProceed(mode)) {
           return {
             ok: true,

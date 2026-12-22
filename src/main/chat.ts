@@ -163,6 +163,7 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
   }
   if (outcome.pendingConfirmation) {
     const n = outcome.queued ?? outcome.plan?.jobs.length ?? 0;
+    if (n === 0 && outcome.plan?.scopeNote) return `No queued job matches that scope (${outcome.plan.scopeNote}) — nothing was planned. Check the company names and try again.`;
     return `Here's the plan — ${n} job${n === 1 ? '' : 's'} queued, best-fit first. Click "Proceed" to start; nothing runs until you do.`;
   }
   if (!outcome.started || (outcome.queued ?? 0) === 0) {
