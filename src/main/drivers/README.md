@@ -34,8 +34,13 @@ HERE as an OPTIONAL driver implementing `Driver`. Constraints are hard:
   `probeDriver` in driver.ts and `BrowserUseProbe` in
   `browser-use-driver.ts`). Probe failure logs the gap and falls back to
   the CDP driver — an absent optional driver never kills an apply run.
-- `src/main/drivers/browser-use-driver.ts` is the thin-adapter skeleton +
-  header contract for what browser-use must expose. It throws today; the
-  probe returns unavailable before that factory is ever reached.
-- No Python sidecar in this PR — TS-side seam + probe only (owner decision
-  pending on PyInstaller bundling).
+- `src/main/drivers/browser-use-driver.ts` is the TS half of the bridge: it
+  spawns the bundled PyInstaller sidecar
+  (`browser-use-sidecar/` → `dist/browser-use-sidecar/`), multiplexes
+  JSON-lines ops over stdio, and restarts the sidecar after a crash. The
+  sidecar is a dumb executor that REFUSES ops outside the documented table
+  (closed vocabulary enforced at both ends of the pipe); the PR-F DOM
+  readback ladder stays on the TS side.
+- Probe: `probeDriver` health-pings the sidecar binary; a missing/unresponsive
+  bundle reports unavailable (with the exact gap) and selection falls back to
+  CDP. Building the bundle requires a Python env — `browser-use-sidecar/build-sidecar.py`.

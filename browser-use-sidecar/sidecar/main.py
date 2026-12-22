@@ -20,6 +20,7 @@ import asyncio
 import base64
 import json
 import sys
+import threading
 
 from playwright.async_api import async_playwright
 
@@ -184,11 +185,11 @@ async def amain():
     async def on_line(line):
         line = line.strip()
         if not line:
-            return
+            return False
         try:
             msg = json.loads(line)
         except ValueError:
-            return  # banner/log noise on stdin — ignore
+            return False  # banner/log noise on stdin — ignore
         rid = msg.get('id')
         op = msg.get('op')
         args = msg.get('args') or {}
@@ -202,18 +203,29 @@ async def amain():
             await send({'id': rid, 'error': str(err)})
         return False
 
-    loop = asyncio.get_running_loop()
-    reader = asyncio.StreamReader()
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+    # Windows: asyncio's proactor loop cannot read stdin pipes
+    # (WinError 6), so stdin is read synchronously here and each op is
+    # dispatched onto the dedicated asyncio loop that owns Playwright.
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
 
-    stop = False
-    while not stop:
-        line = await reader.readline()
-        if not line:
-            break  # stdin closed — jobly is gone; exit so we never orphan
-        stop = await on_line(line.decode('utf-8', 'replace'))
+    try:
+        stop = False
+        while not stop:
+            line = sys.stdin.readline()
+            if not line:
+                break  # stdin closed — jobly is gone; exit so we never orphan
+            stop = asyncio.run_coroutine_threadsafe(on_line(line), loop).result()
+    finally:
+        asyncio.run_coroutine_threadsafe(sidecar.shutdown(), loop).result()
+        loop.call_soon_threadsafe(loop.stop)
 
-    await sidecar.shutdown()
+
+def send(msg):
+    out = json.dumps(msg, default=str)
+    sys.stdout.write(out + '\n')
+    sys.stdout.flush()
 
 
 async def send(msg):
