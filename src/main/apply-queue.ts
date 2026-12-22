@@ -953,6 +953,16 @@ export class ApplyStore {
   }
 
   /**
+   * Issue #340 (defect B): queued rows excluded by an EARLIER stop — the
+   * zombie-overlay relaunch case where stop() cancelled 0 rows but hundreds
+   * sit excluded+queued. The stop response reports this so the UI can say
+   * "N already excluded" instead of a bare {cancelled: 0}.
+   */
+  excludedQueuedCount(): number {
+    return this.list().filter((r) => r.state === 'queued' && !!r.excluded).length;
+  }
+
+  /**
    * Queue-pop CAS (§4): claim a queued row only while autopilot is on, per
    * the DB's live answer. changes===0 → lost race or autopilot off — the
    * caller must NOT act.

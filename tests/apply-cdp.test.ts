@@ -125,6 +125,23 @@ describe('B1 — apply agent attaches to a real browser over CDP', () => {
     expect(copyProfileSnapshot(join(srcDir, 'missing'), destDir)).toBe(false);
   });
 
+  it('issue #340 (defect A): profile snapshot strips window_placement so Chrome never spawns minimized', () => {
+    // Chrome restores its saved window placement from Local State — if the
+    // user's own Chrome was minimized when snapshotted, the spawned window
+    // comes up IsIconic=True ("no Chrome pops up"). The snapshot must drop
+    // window_placement so --start-maximized wins.
+    const srcDir = mkdtempSync(join(tmpdir(), 'jobly-340-src-'));
+    const destDir = join(srcDir, 'dest');
+    writeFileSync(
+      join(srcDir, 'Local State'),
+      JSON.stringify({ window_placement: { maximized: false, is_iconic: true }, other: 1 })
+    );
+    expect(copyProfileSnapshot(srcDir, destDir)).toBe(true);
+    const state = JSON.parse(readFileSync(join(destDir, 'Local State'), 'utf8')) as Record<string, unknown>;
+    expect(state.window_placement).toBeUndefined();
+    expect(state.other).toBe(1);
+  });
+
   it('waitForCdpEndpoint returns false for a dead endpoint instead of hanging', async () => {
     expect(await waitForCdpEndpoint('http://127.0.0.1:1', 400)).toBe(false);
   });
