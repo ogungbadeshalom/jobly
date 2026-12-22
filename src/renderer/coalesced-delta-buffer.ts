@@ -9,24 +9,42 @@
 // per animation frame via requestAnimationFrame. dispose() guarantees a
 // final flush when the stream ends (nothing is dropped). Content is strictly
 // monotonic — it only ever grows.
+//
+// SmoothStream reveal (issue #261-adjacent): instead of dumping every
+// accumulated character the moment its frame fires (the old char-by-char
+// feel), each flush reveals up to a bounded number of whole WORDS per frame —
+// the AI SDK smoothStream pattern. The last partial word is held back until
+// it completes (or the stream ends), so text never appears mid-word. A
+// backlog built while the window was hidden drains over several frames
+// instead of dumping at once. Reduced motion bypasses the reveal entirely:
+// every flush delivers everything immediately.
+
+/** Words revealed per animation frame. 16ms cadence → smooth stream. */
+export const WORDS_PER_FRAME = 3;
 
 export class CoalescedDeltaBuffer {
   private pending = '';
   private accumulated = '';
+  // Delivered prefix under the word-boundary reveal — grows monotonically,
+  // lags `accumulated` by the held-back partial word until the stream ends.
+  private delivered = '';
   private frame: number | null = null;
   private readonly flush: (content: string) => void;
   private readonly raf: (cb: () => void) => number;
   private readonly cancel: (id: number) => void;
+  private readonly reducedMotion: boolean | (() => boolean);
   private disposed = false;
 
   constructor(
     onFlush: (content: string) => void,
     rafImpl: (cb: () => void) => number = (cb) => requestAnimationFrame(cb),
-    cancelImpl: (id: number) => void = (id) => cancelAnimationFrame(id)
+    cancelImpl: (id: number) => void = (id) => cancelAnimationFrame(id),
+    opts?: { reducedMotion?: boolean | (() => boolean) }
   ) {
     this.flush = onFlush;
     this.raf = rafImpl;
     this.cancel = cancelImpl;
+    this.reducedMotion = opts?.reducedMotion ?? false;
   }
 
   /** Append a delta; schedules (or waits for) the next frame flush. */
@@ -50,7 +68,7 @@ export class CoalescedDeltaBuffer {
       this.cancel(this.frame);
       this.frame = null;
     }
-    this.flushPending();
+    this.flushPending(true);
   }
 
   /**
@@ -64,17 +82,61 @@ export class CoalescedDeltaBuffer {
   reset(): void {
     this.pending = '';
     this.accumulated = '';
+    this.delivered = '';
     if (this.frame !== null) {
       this.cancel(this.frame);
       this.frame = null;
     }
   }
 
-  private flushPending(): void {
+  private flushPending(final = false): void {
     if (this.pending.length === 0) return;
-    this.pending = '';
-    // Deliver the FULL accumulated content — the consumer replaces the row's
-    // content wholesale (never backwards, never missing a delta).
-    this.flush(this.accumulated);
+    const reduced =
+      typeof this.reducedMotion === 'function' ? this.reducedMotion() : this.reducedMotion;
+    if (reduced || final) {
+      // Reduced motion: no streaming reveal — everything appears at once.
+      // Stream end: the tail (including a partial word) is delivered whole.
+      this.pending = '';
+      this.delivered = this.accumulated;
+      this.flush(this.accumulated);
+      return;
+    }
+    // SmoothStream word-boundary reveal: reveal at most WORDS_PER_FRAME whole
+    // words of the pending tail; a trailing partial word stays pending until
+    // it completes (dispose flushes it whole — stream end never eats text).
+    const m = /^(.*?)(\S*)$/.exec(this.pending)!;
+    const complete = m[1]; // everything up to the last whitespace, incl. it
+    const partial = m[2]; // trailing partial word (held back while streaming)
+    const words = complete.match(/\S+\s*/g) ?? [];
+    let revealed: string;
+    if (words.length > WORDS_PER_FRAME) {
+      revealed = words.slice(0, WORDS_PER_FRAME).join('');
+      this.pending = complete.slice(revealed.length) + partial;
+    } else {
+      // fewer than the per-frame budget of COMPLETE words: reveal them, keep
+      // the partial word pending (it may still grow)
+      revealed = complete;
+      this.pending = partial;
+    }
+    if (revealed.length === 0) {
+      // nothing complete to show yet — keep waiting for the next frame
+      if (this.frame === null && !this.disposed) {
+        this.frame = this.raf(() => {
+          this.frame = null;
+          this.flushPending();
+        });
+      }
+      return;
+    }
+    // The consumer replaces the row's content wholesale, so track the
+    // delivered prefix separately and grow IT monotonically.
+    this.delivered += revealed;
+    this.flush(this.delivered);
+    if (this.pending.length > 0 && this.frame === null && !this.disposed) {
+      this.frame = this.raf(() => {
+        this.frame = null;
+        this.flushPending();
+      });
+    }
   }
 }
