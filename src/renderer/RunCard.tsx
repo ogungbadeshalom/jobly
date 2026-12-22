@@ -12,9 +12,21 @@ import type { ApplicationRowView } from './ApplyPanel';
  * epoch transaction (apply:cancel-all).
  */
 
-export type RunCardState = 'submitted' | 'filling' | 'needs-user' | 'failed' | 'unknown-submit';
+export type RunCardState =
+  | 'submitted'
+  | 'filling'
+  | 'queued'
+  | 'needs-user'
+  | 'failed'
+  | 'unknown-submit';
 
-/** 1:1 queue-state → card-state mapping (design doc step 3). */
+/**
+ * 1:1 queue-state → card-state mapping (design doc step 3).
+ * Issue #362: the card state comes from the row's ACTUAL state — only a row
+ * the runner is actively working shows "Filling ●". Queued/paused rows are
+ * the run's waiting pipeline and show "Queued", so a 23-job queue no longer
+ * paints every card "Filling" while one job is in flight.
+ */
 export function cardStateFor(state: ApplicationRowView['state']): RunCardState {
   switch (state) {
     case 'submitted':
@@ -27,16 +39,18 @@ export function cardStateFor(state: ApplicationRowView['state']): RunCardState {
     case 'failed':
     case 'cancelled':
       return 'failed';
-    default:
-      // queued / filling / paused → "Filling ●" (queued rows are the run's
-      // pipeline; the active job is what's filling)
+    case 'filling':
       return 'filling';
+    default:
+      // queued / paused → waiting
+      return 'queued';
   }
 }
 
 const STATE_LABEL: Record<RunCardState, string> = {
   submitted: 'Submitted ✓',
   filling: 'Filling ●',
+  queued: 'Queued',
   'needs-user': 'Needs you ⏸',
   failed: 'Failed ✗',
   'unknown-submit': 'Unknown SUBMIT ?'

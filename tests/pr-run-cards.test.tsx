@@ -39,7 +39,7 @@ const ev = (over: Partial<ActivityEventView>): ActivityEventView => ({
 describe('card state mapping (1:1 with apply-queue states)', () => {
   it('maps every queue state to exactly one card state, incl unknown-submit', () => {
     expect(cardStateFor('submitted')).toBe('submitted');
-    expect(cardStateFor('queued')).toBe('filling');
+    expect(cardStateFor('queued')).toBe('queued'); // #362: queued ≠ filling
     expect(cardStateFor('filling')).toBe('filling');
     expect(cardStateFor('awaiting-review')).toBe('needs-user');
     expect(cardStateFor('failed')).toBe('failed');
