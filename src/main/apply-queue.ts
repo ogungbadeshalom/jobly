@@ -1130,3 +1130,38 @@ export class ApplyStore {
     this.db.close();
   }
 }
+
+/**
+ * Issue #361: replay the approval store into the apply queue — but ONLY for
+ * jobs that have no queue row yet. Re-enqueueing an existing row clears its
+ * `excluded` flag (issue #139's renewed-intent rule for a RE-FETCHED job),
+ * so the old behavior — replaying every approval at every plan build / run
+ * start — silently un-excluded `wipe the queue`'d rows and the run filled
+ * jobs the user had excluded (a real listing was hit). A row that already
+ * exists in the queue is left exactly as the user shaped it; fresh metadata
+ * refreshes go through jobs:approve (an explicit re-approval), which is the
+ * only path that should flip the flag back.
+ */
+export function enqueueNewApprovals(
+  store: Pick<ApplyStore, 'getByJobId' | 'enqueue'>,
+  approvals: Array<{
+    job_id: string;
+    title: string;
+    company: string;
+    url: string;
+    source: string;
+    fit_score: number | null;
+  }>
+): void {
+  for (const a of approvals) {
+    if (store.getByJobId(a.job_id)) continue;
+    store.enqueue({
+      id: a.job_id,
+      title: a.title,
+      company: a.company,
+      url: a.url,
+      source: a.source,
+      fitScore: a.fit_score
+    });
+  }
+}
