@@ -62,6 +62,13 @@ function isImperativeManage(verb: string, text: string): boolean {
   return new RegExp(String.raw`^\s*` + MANAGE_LEADIN + verb + String.raw`(d|s|ed|ing)?\b`, 'i').test(text);
 }
 
+// Issue #364: bare "job(s)" inside ordinary job-seeker language ("a job
+// search", "my job hunt", "the job applications/postings") is NOT a queue
+// scope noun. Scrub those phrases (length-preserving) before the same-clause
+// window test so they can never qualify a manage verb.
+const ORDINARY_JOB_PHRASES =
+  String.raw`\b(?:a|the|my|your|our|this|that|during)\s+jobs?\s+(?:search(?:es)?|hunt(?:s)?|applications?|postings|fairs?|markets?|offers?|listings?|alerts?)\b|\bjobs?\s+(?:search|hunt)\b`;
+
 function hasManageScopeNearVerb(verb: string, text: string): boolean {
   // Same clause = the scope noun appears before the next clause separator
   // after the verb (or the verb appears after a scope noun in the clause).
@@ -70,7 +77,8 @@ function hasManageScopeNearVerb(verb: string, text: string): boolean {
       String.raw`|` + MANAGE_SCOPE_NOUNS + String.raw`[^.?!]{0,40}?\b${verb}(d|s|ed|ing)?\b`,
     'i'
   );
-  return clauseRe.test(text);
+  const scrubbed = text.replace(new RegExp(ORDINARY_JOB_PHRASES, 'gi'), (m) => ' '.repeat(m.length));
+  return clauseRe.test(scrubbed);
 }
 
 const ACT_VERBS = ['find', 'search', 'apply', 'queue', 'choose', 'get'];
