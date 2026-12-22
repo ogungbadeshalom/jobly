@@ -74,11 +74,13 @@ export function RunProgressModal({
   const title = complete ? (allCancelled ? 'Run stopped' : 'Application run complete') : 'Applying to jobs';
   const cur = run.current;
 
+  // Issue #354: no aria-modal — the run overlay is a passive status readout,
+  // not a blocking dialog. Keep the sidebar/other surfaces reachable while it
+  // is open (aria-modal made screen readers treat the rest of the app as inert).
   return (
     <div
       className={`jobs-overlay run-overlay ${open ? '' : 'run-overlay-hidden'}`}
       role="dialog"
-      aria-modal="true"
       aria-label={title}
       ref={dialogRef}
     >
