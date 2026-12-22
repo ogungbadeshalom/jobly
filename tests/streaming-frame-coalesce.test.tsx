@@ -81,14 +81,14 @@ describe('CoalescedDeltaBuffer (#183)', () => {
     const buf = new CoalescedDeltaBuffer((content) => { current = content; });
     buf.push('one two thr');
     tick();
-    expect(current).toBe('one two ');
+    // Issue #355 pace budget: 1 word per frame at steady backlog
+    expect(current).toBe('one ');
     expect(current.endsWith('thr')).toBe(false);
-    // the held-back tail completes the word; the frame's full budget
-    // ('three', 'four' — 3 complete words incl. 'one'/'two' still pending
-    // delivery) reveals up to WORDS_PER_FRAME whole words
+    // the held-back tail completes the word; the next frame reveals the
+    // next steady-pace whole word
     buf.push('ee four ');
     tick();
-    expect(current).toBe('one two three four ');
+    expect(current).toBe('one two ');
     buf.dispose();
     expect(current).toBe('one two three four ');
     vi.unstubAllGlobals();
@@ -146,11 +146,14 @@ describe('CoalescedDeltaBuffer (#183)', () => {
     const full = Array.from({ length: 40 }, (_, i) => `word${i} `).join('');
     for (let i = 0; i < 40; i++) buf.push(`word${i} `);
     // One tick back on screen: bounded reveal, NOT all 40 words at once.
+    // Issue #355 pace budget: 40-word backlog is under the 60-word burst
+    // threshold → steady 1 word on the first frame.
     tick();
     expect(seen).toHaveLength(1);
     const words = seen[0].trim().split(' ').length;
     expect(words).toBe(WORDS_PER_FRAME);
-    // ...and a handful of subsequent frames drain the rest monotonically.
+    // ...and subsequent frames drain the rest monotonically (last 0-40
+    // backlog words drain at burst pace, so ≈13-40 frames total).
     for (let f = 0; f < 50 && seen[seen.length - 1] !== full; f++) tick();
     expect(seen[seen.length - 1]).toBe(full);
     // every flush strictly grows

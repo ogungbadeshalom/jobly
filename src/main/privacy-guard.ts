@@ -140,18 +140,31 @@ export class IncrementalPrivacyScrubber {
       ? this.raw.length
       : Math.max(0, this.raw.length - SCRUB_SEAM);
     while (this.committedRaw < limit) {
+      // Issue #355: the old code required a FULL SCRUB_CHUNK of uncommitted
+      // raw chars before releasing anything (`remaining < SCRUB_CHUNK →
+      // break`) — short streams emitted nothing per push and the renderer
+      // received ~2KB blobs instead of the gateway's token drip, collapsing
+      // SmoothStream into a fast dump. Now each push releases whatever the
+      // seam has verified: commit min(remaining, SCRUB_CHUNK) per round.
+      // The seam window (checked below, spanning both sides of the boundary)
+      // is unchanged, so a blocklist match straddling the boundary is still
+      // held back and never leaks; only amortization granularity changed.
       const remaining = limit - this.committedRaw;
-      if (!end && remaining < SCRUB_CHUNK) break;
+      const take0 = Math.min(remaining, SCRUB_CHUNK);
       // Window spans the seam on BOTH sides of the chunk: a match crossing
       // either boundary shows up as a scrub difference → hold this round.
+      // Issue #355: the after-seam must reach into the UNCOMMITTED tail
+      // (raw.length), not stop at `limit` — with small per-push commits the
+      // chunk end sits near limit, and a pattern straddling limit (e.g.
+      // "Bearer sk-…" split by the boundary) would otherwise be committed
+      // raw. Checking past limit only delays emission; it never commits.
       const windowStart = Math.max(0, this.committedRaw - SCRUB_SEAM);
-      const window = this.raw.slice(windowStart, Math.min(limit, this.committedRaw + SCRUB_CHUNK + SCRUB_SEAM));
+      const window = this.raw.slice(windowStart, Math.min(this.raw.length, this.committedRaw + take0 + SCRUB_SEAM));
       if (scrubBlocklistOnly(window) !== window) break;
-      const take = Math.min(remaining, SCRUB_CHUNK);
-      const chunk = this.raw.slice(this.committedRaw, this.committedRaw + take);
+      const chunk = this.raw.slice(this.committedRaw, this.committedRaw + take0);
       const scrubbed = scrubBlocklistOnly(chunk);
       this.committedScrub += scrubbed;
-      this.committedRaw += take;
+      this.committedRaw += take0;
       emitted += scrubbed;
       if (end) break;
     }
