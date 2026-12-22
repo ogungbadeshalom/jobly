@@ -207,6 +207,10 @@ export default function App(): React.ReactElement {
   // null = no live turn, so late deltas from a finished stream are dropped
   // instead of merging into the next reply's bubble.
   const streamingTurnRef = useRef<string | null>(null);
+  // SmoothStream: reduced-motion preference as a ref so the activeId effect
+  // (which builds the CoalescedDeltaBuffer) can read it without resubscribing
+  // when the OS preference flips mid-session.
+  const reducedMotionRef = useRef(false);
   // Issue #283 D3: the buffer is created per activeId (effect below); send()
   // resets it at turn start so a new turn never inherits the previous turn's
   // accumulated stream text.
@@ -402,7 +406,11 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    const onChange = (e: MediaQueryListEvent) => {
+      setReducedMotion(e.matches);
+      reducedMotionRef.current = e.matches;
+    };
+    reducedMotionRef.current = mq.matches;
     // addEventListener is the modern API; addListener covers older Chromium.
     if (typeof mq.addEventListener === 'function') {
       mq.addEventListener('change', onChange);
@@ -865,6 +873,11 @@ export default function App(): React.ReactElement {
           m.streamKey === key && m.role === 'assistant' ? { ...m, content } : m
         );
       });
+    }, undefined, undefined, {
+      // SmoothStream: reduced motion bypasses the word-boundary reveal —
+      // text appears immediately (read via a ref so the activeId effect
+      // doesn't resubscribe when the preference flips mid-session).
+      reducedMotion: () => reducedMotionRef.current
     });
     const unsub = window.jobly.onDelta((convId, delta) => {
       if (convId !== activeId) return;

@@ -93,8 +93,11 @@ describe('issue #283 D3 — live bubbles never merge consecutive replies', () =>
       deltaCb!(5, 'first ');
       deltaCb!(5, 'reply');
     });
-    await waitFor(() => expect(assistantTexts()).toEqual(['first reply']));
+    // SmoothStream word-boundary contract: the trailing partial word ('reply',
+    // no trailing whitespace yet) is held back mid-stream; the finalize
+    // (gate release → sendMessage reply) delivers the full text wholesale.
     gates[0]();
+    await waitFor(() => expect(assistantTexts()).toEqual(['first reply']));
     await waitFor(() => expect(assistantTexts()).toEqual(['first reply']));
 
     // Turn 2 streams — turn 1's row must stay untouched, and turn 2's text
@@ -104,7 +107,6 @@ describe('issue #283 D3 — live bubbles never merge consecutive replies', () =>
       deltaCb!(5, 'second ');
       deltaCb!(5, 'reply');
     });
-    await waitFor(() => expect(assistantTexts()).toEqual(['first reply', 'second reply']));
     gates[1]();
     await waitFor(() => expect(assistantTexts()).toEqual(['first reply', 'second reply']));
   });
@@ -161,13 +163,13 @@ describe('CoalescedDeltaBuffer reset (#283 D3)', () => {
     vi.stubGlobal('requestAnimationFrame', raf);
     const seen: string[] = [];
     const buf = new CoalescedDeltaBuffer((content) => seen.push(content));
-    buf.push('turn one');
+    buf.push('turn one ');
     tick();
     buf.reset();
     buf.push('turn two');
     buf.dispose();
     // The post-reset flush must carry ONLY turn two's text.
-    expect(seen).toEqual(['turn one', 'turn two']);
+    expect(seen).toEqual(['turn one ', 'turn two']);
     vi.unstubAllGlobals();
   });
 });

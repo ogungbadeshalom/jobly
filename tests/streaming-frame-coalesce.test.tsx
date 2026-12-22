@@ -2,7 +2,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
-import { CoalescedDeltaBuffer } from '../src/renderer/coalesced-delta-buffer';
+void cleanup; void render; void screen; void waitFor;
+import { CoalescedDeltaBuffer, WORDS_PER_FRAME } from '../src/renderer/coalesced-delta-buffer';
 import { MessageRowView, MemoizedMessageRow } from '../src/renderer/message-row';
 
 /**
@@ -19,6 +20,13 @@ import { MessageRowView, MemoizedMessageRow } from '../src/renderer/message-row'
  *    flush is guaranteed when the stream ends.
  * 2. MemoizedMessageRow: re-renders only when its own content changes —
  *    a streaming last row no longer re-renders every earlier row.
+ *
+ * SmoothStream upgrade (issue #261-adjacent): the reveal now follows the AI
+ * SDK smoothStream pattern — text is revealed at WORD BOUNDARIES only (never
+ * mid-word mid-frame) at the rAF cadence (~16ms, within the 10–20ms band),
+ * with a per-frame cap so a backlog that built up while the window was hidden
+ * catches up over several frames instead of dumping at once. Reduced motion
+ * bypasses the reveal entirely (instant, no streaming animation).
  */
 
 function makeRaf(): { raf: (cb: () => void) => number; tick: () => void } {
@@ -52,12 +60,53 @@ describe('CoalescedDeltaBuffer (#183)', () => {
     // nothing flushed yet — no rAF tick happened
     expect(seen).toHaveLength(0);
     tick();
-    expect(seen).toEqual(['Hello wo']);
+    // SmoothStream: the frame flush stops at the last word boundary — the
+    // trailing partial word "wo" is NOT revealed mid-frame.
+    expect(seen).toEqual(['Hello ']);
 
     buf.push('rld');
     tick();
-    expect(seen).toEqual(['Hello wo', 'Hello world']);
+    // "world" is still an incomplete word — nothing new revealed this frame.
+    expect(seen).toEqual(['Hello ']);
     buf.dispose();
+    // stream end delivers the final word whole
+    expect(seen).toEqual(['Hello ', 'Hello world']);
+    vi.unstubAllGlobals();
+  });
+
+  it('never reveals a partial word: a flush stops at the last completed boundary', () => {
+    const { raf, tick } = makeRaf();
+    vi.stubGlobal('requestAnimationFrame', raf);
+    let current = '';
+    const buf = new CoalescedDeltaBuffer((content) => { current = content; });
+    buf.push('one two thr');
+    tick();
+    expect(current).toBe('one two ');
+    expect(current.endsWith('thr')).toBe(false);
+    // the held-back tail completes the word; the frame's full budget
+    // ('three', 'four' — 3 complete words incl. 'one'/'two' still pending
+    // delivery) reveals up to WORDS_PER_FRAME whole words
+    buf.push('ee four ');
+    tick();
+    expect(current).toBe('one two three four ');
+    buf.dispose();
+    expect(current).toBe('one two three four ');
+    vi.unstubAllGlobals();
+  });
+
+  it('flushes a partial word whole when the stream ends (dispose tail guarantee)', () => {
+    const { raf, tick } = makeRaf();
+    vi.stubGlobal('requestAnimationFrame', raf);
+    let current = '';
+    const buf = new CoalescedDeltaBuffer((content) => { current = content; });
+    buf.push('streaming text');
+    tick();
+    expect(current).toBe('streaming ');
+    // dispose delivers the (now complete) tail word whole — nothing dropped
+    buf.dispose();
+    expect(current).toBe('streaming text');
+    tick();
+    expect(current).toBe('streaming text');
     vi.unstubAllGlobals();
   });
 
@@ -85,6 +134,44 @@ describe('CoalescedDeltaBuffer (#183)', () => {
     buf.push('def');
     buf.dispose();
     expect(current).toBe('abcdef');
+    vi.unstubAllGlobals();
+  });
+
+  it('catches up on focus gradually: a backlog reveals over frames, not one dump', () => {
+    const { raf, tick } = makeRaf();
+    vi.stubGlobal('requestAnimationFrame', raf);
+    const seen: string[] = [];
+    const buf = new CoalescedDeltaBuffer((content) => seen.push(content));
+    // Hidden window: deltas piled up for many frames without ticking.
+    const full = Array.from({ length: 40 }, (_, i) => `word${i} `).join('');
+    for (let i = 0; i < 40; i++) buf.push(`word${i} `);
+    // One tick back on screen: bounded reveal, NOT all 40 words at once.
+    tick();
+    expect(seen).toHaveLength(1);
+    const words = seen[0].trim().split(' ').length;
+    expect(words).toBe(WORDS_PER_FRAME);
+    // ...and a handful of subsequent frames drain the rest monotonically.
+    for (let f = 0; f < 50 && seen[seen.length - 1] !== full; f++) tick();
+    expect(seen[seen.length - 1]).toBe(full);
+    // every flush strictly grows
+    for (let i = 1; i < seen.length; i++) expect(seen[i].startsWith(seen[i - 1])).toBe(true);
+    buf.dispose();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('SmoothStream reduced-motion passthrough (#261-adjacent)', () => {
+  it('reveals everything immediately, no word-boundary hold-back', () => {
+    const { raf, tick } = makeRaf();
+    vi.stubGlobal('requestAnimationFrame', raf);
+    let current = '';
+    const buf = new CoalescedDeltaBuffer((content) => { current = content; }, undefined, undefined, {
+      reducedMotion: true
+    });
+    buf.push('partial word mid-');
+    tick();
+    expect(current).toBe('partial word mid-');
+    buf.dispose();
     vi.unstubAllGlobals();
   });
 });
