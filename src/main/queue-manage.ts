@@ -50,6 +50,73 @@ export interface QueueManagerDeps {
 const TERMINAL_REMOVABLE = new Set(['failed', 'cancelled']);
 
 /**
+ * Issue #362: stop counts must PARTITION the queue — every row lands in
+ * exactly one bucket, so filled + failed + cancelled + skipped + excluded
+ * always equals the queue total. Computed from a pre-stop row snapshot:
+ *  - filled    → submitted / interview / unknown-submit (history)
+ *  - failed    → failed (history)
+ *  - cancelled → live rows the stop cancels (filling / awaiting-review)
+ *  - skipped   → queued/paused, not excluded — the stop skips them
+ *  - excluded  → queued/paused, already excluded before the stop
+ */
+export interface StopPartition {
+  filled: number;
+  failed: number;
+  cancelled: number;
+  skipped: number;
+  excluded: number;
+  total: number;
+}
+
+export function partitionQueueForStop(rows: QueueRowLike[]): StopPartition {
+  const p: StopPartition = { filled: 0, failed: 0, cancelled: 0, skipped: 0, excluded: 0, total: rows.length };
+  for (const r of rows) {
+    switch (r.state) {
+      case 'submitted':
+      case 'interview':
+      case 'unknown-submit':
+        p.filled++;
+        break;
+      case 'failed':
+        p.failed++;
+        break;
+      case 'filling':
+      case 'awaiting-review':
+        p.cancelled++;
+        break;
+      case 'queued':
+      case 'paused':
+        if (r.excluded) p.excluded++;
+        else p.skipped++;
+        break;
+      case 'cancelled':
+        p.cancelled++;
+        break;
+      default:
+        p.failed++;
+        break;
+    }
+  }
+  return p;
+}
+
+/** Issue #362: narration from the partition — nonzero buckets only, counts that add up. */
+export function stopRunNarration(p: StopPartition): string {
+  // "Idle" = nothing was live and nothing was newly skipped — rows that are
+  // pure history (submitted/failed) don't make a stop meaningful.
+  if (p.cancelled + p.skipped + p.excluded === 0) {
+    return 'Nothing was running — the queue is already idle.';
+  }
+  const parts: string[] = [];
+  if (p.cancelled > 0) parts.push(`${p.cancelled} cancelled`);
+  if (p.skipped > 0) parts.push(`${p.skipped} skipped`);
+  if (p.excluded > 0) parts.push(`${p.excluded} already excluded`);
+  if (p.failed > 0) parts.push(`${p.failed} failed`);
+  if (p.filled > 0) parts.push(`${p.filled} submitted`);
+  return `Stopped. ${parts.join(', ')}. The run progress shows the end state.`;
+}
+
+/**
  * Destructive wipe: excludes every queued row (the agent skips them and they
  * leave the run view) and removes failed/cancelled rows. History is never
  * fabricated — submitted/interview rows stay, matching the state machine.
@@ -89,27 +156,16 @@ export class QueueManager {
   /** "stop the run" — global stop via the panel's own stop mechanics. */
   stop(): QueueManageResult {
     this.armed = false;
+    // Issue #362: snapshot the queue BEFORE the stop so the narration
+    // partitions the whole queue (filled + failed + cancelled + skipped +
+    // excluded = total) instead of only the rows this stop touched.
+    const before = this.deps.rows();
     const r = this.deps.stopAll();
     if (!r.ok) {
       return { ok: false, message: `I couldn't stop the run: ${r.error ?? 'unknown error'}. Try the Stop button in the run progress modal.` };
     }
-    // Issue #283 D5: report what ACTUALLY happened — cancelled rows were live
-    // (filling/awaiting-review); skipped rows were queued and are now excluded.
-    const cancelled = r.cancelled ?? 0;
-    const skipped = r.skipped ?? 0;
-    if (cancelled === 0 && skipped === 0) {
-      return {
-        ok: true,
-        message: 'Nothing was running — the queue is already idle.'
-      };
-    }
-    const parts: string[] = [];
-    if (cancelled > 0) parts.push(`${cancelled} cancelled`);
-    if (skipped > 0) parts.push(`${skipped} skipped`);
-    return {
-      ok: true,
-      message: `Stopped. ${parts.join(', ')}; the run progress shows the end state.`
-    };
+    // Issue #283 D5 + #362: report what ACTUALLY happened, every bucket.
+    return { ok: true, message: stopRunNarration(partitionQueueForStop(before)) };
   }
 
   /** First step of the destructive two-step: arm + ask. Never wipes. */

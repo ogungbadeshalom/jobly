@@ -76,3 +76,21 @@ export function autoSubmitGateVerdict(
   if ((askUserLabels?.length ?? 0) > 0) return 'needs-user';
   return 'submit';
 }
+
+/**
+ * Issue #362: the pre-submit verdict WITH the autonomy dial applied. Guided
+ * and ask-first promise "I'll pause for your review before each submission"
+ * (the plan card's own line) — they must NEVER auto-submit, even with a clean
+ * payload and review-before-submit off. Only full-auto can; its gate is
+ * autoSubmitGateVerdict, unchanged. The row stays awaiting-review, which the
+ * RunCard renders as "Needs you ⏸".
+ */
+export function submitGateVerdict(
+  mode: AutonomyMode,
+  reviewBeforeSubmit: boolean,
+  unansweredRequired: Array<string | { label?: string }> | null | undefined,
+  askUserLabels: string[] | null | undefined
+): 'submit' | 'needs-user' | 'review' {
+  if (mode !== 'full-auto') return 'review';
+  return autoSubmitGateVerdict(reviewBeforeSubmit, unansweredRequired, askUserLabels);
+}
