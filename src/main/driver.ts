@@ -172,25 +172,11 @@ export async function createDriver(
 export async function probeDriver(id: string): Promise<DriverProbeResult> {
   if (id === 'cdp') return { available: true };
   // browser-use: probe the bundled PyInstaller sidecar (dist/browser-use-sidecar/,
-  // owner decision approved 2026-12-21). Until the bundle is present this
-  // reports unavailable with the exact gap.
-  try {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const run = promisify(execFile);
-    try {
-      await run('browser-use', ['--version'], { timeout: 5_000 });
-      return { available: true };
-    } catch (err) {
-      const msg = String((err as Error).message ?? err);
-      return {
-        available: false,
-        reason: `browser-use sidecar not found / not runnable — expected the PyInstaller bundle (dist/browser-use-sidecar/): ${msg.slice(0, 200)}`
-      };
-    }
-  } catch (err) {
-    return { available: false, reason: String((err as Error).message ?? err) };
-  }
+  // owner decision approved 2026-12-21): binary exists + answers a health
+  // ping. Until the bundle is present this reports unavailable with the
+  // exact gap, and selection falls back to cdp.
+  const { probeBrowserUseDriver } = await import('./drivers/browser-use-driver');
+  return probeBrowserUseDriver();
 }
 
 // ─── Page operations (driver-agnostic, moved verbatim from apply-agent) ─────
