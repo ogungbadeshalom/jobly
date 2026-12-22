@@ -115,6 +115,43 @@ describe('STEP 0 — issue #352: manage verbs need queue/run context', () => {
   });
 });
 
+// Issue #364: "give me a long list of tips for staying organized during a job
+// search" was misrouted to canned queue-control — the same-clause scope
+// condition matched the bare "job(s)" inside the ordinary phrase "job search".
+// Scope nouns must be genuine queue/run objects, not "job" inside ordinary
+// job-seeker language.
+describe('STEP 0 — issue #364: bare "job(s)" in ordinary phrases is not a queue scope noun', () => {
+  it('QA repro: "give me a long list of tips for staying organized during a job search" is NOT MANAGE', () => {
+    const cls = classifyIntent('give me a long list of tips for staying organized during a job search');
+    expect(cls.intent).not.toBe('MANAGE');
+  });
+
+  it('regression: "improve on my resume" is still NOT MANAGE', () => {
+    expect(classifyIntent('improve on my resume').intent).not.toBe('MANAGE');
+  });
+
+  it('ordinary job-seeker noun phrases never grant manage scope', () => {
+    for (const m of [
+      'give me a checklist for my job hunt',
+      'what should I include in my job applications?',
+      'read a long list of tips during the job search',
+      'advice for organizing my job postings'
+    ]) {
+      expect(classifyIntent(m).intent).not.toBe('MANAGE');
+    }
+  });
+
+  it('genuine queue-control commands still classify MANAGE', () => {
+    expect(classifyIntent('list the queued jobs').intent).toBe('MANAGE');
+    expect(classifyIntent('stop').intent).toBe('MANAGE');
+    expect(classifyIntent('pause the run').intent).toBe('MANAGE');
+    expect(classifyIntent('show my queue').intent).toBe('MANAGE');
+    expect(classifyIntent('show the queue').intent).toBe('MANAGE');
+    expect(classifyIntent('wipe the queue').intent).toBe('MANAGE');
+    expect(classifyIntent('clear the failed jobs in the run').intent).toBe('MANAGE');
+  });
+});
+
 describe('HARD RULE 1 — tool-level guard', () => {
   it('a MANAGE turn is forbidden from calling a job tool (throws, logged)', () => {
     const cls = classifyIntent('wipe the queue');
