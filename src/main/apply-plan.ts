@@ -168,6 +168,17 @@ export function mergePlanRows(plan: PlanCard, queue: PlanQueueRow[]): PlanCard {
   };
 }
 
+/**
+ * Issue #362: narration counts the jobs the run will ACTUALLY fill — the
+ * plan's will-fill rows (non-excluded, non-terminal) — never the raw queue
+ * length, which includes "Don't apply" exclusions the plan itself shows as
+ * "skipping (excluded)".
+ */
+export function planWillFillCount(plan: { jobs: Array<{ excluded?: boolean; state?: string }> }): number {
+  const terminal = new Set(['submitted', 'interview', 'failed', 'cancelled']);
+  return plan.jobs.filter((j) => !j.excluded && !terminal.has(j.state ?? 'queued')).length;
+}
+
 export interface PlanActionResult {
   ok: boolean;
   started?: boolean;
@@ -204,11 +215,14 @@ export async function applyPlanAction(
       plan
     };
   }
-  const started = !!outcome.started && (outcome.queued ?? 0) > 0;
+  // Issue #362: count the will-fill jobs from the plan, not outcome.queued —
+  // the raw queued count includes excluded rows the plan visibly skips.
+  const willFill = planWillFillCount(plan);
+  const started = !!outcome.started && willFill > 0;
   return {
     ...outcome,
     message: started
-      ? `Started — working through ${outcome.queued ?? plan.jobs.length} job${(outcome.queued ?? plan.jobs.length) === 1 ? '' : 's'} now.`
+      ? `Started — working through ${willFill} job${willFill === 1 ? '' : 's'} now.`
       : 'Your apply queue is empty — search for jobs first?',
     plan: started ? { ...plan, status: 'started' } : plan
   };

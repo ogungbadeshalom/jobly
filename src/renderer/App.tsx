@@ -1509,7 +1509,18 @@ export default function App(): React.ReactElement {
                 <RunCard
                   key={r.job_id}
                   row={r}
-                  expanded={r.state === 'filling' && !applyQueue.some((o) => o !== r && o.state === 'filling' && applyQueue.indexOf(o) < applyQueue.indexOf(r))}
+                  expanded={
+                    // Issue #362: exactly ONE card is expanded — the active one
+                    // (filling, or awaiting-review so the "Needs you ⏸" blocker
+                    // is visible without a click).
+                    (r.state === 'filling' || r.state === 'awaiting-review') &&
+                    !applyQueue.some(
+                      (o) =>
+                        o !== r &&
+                        (o.state === 'filling' || o.state === 'awaiting-review') &&
+                        applyQueue.indexOf(o) < applyQueue.indexOf(r)
+                    )
+                  }
                   events={activityEvents.filter(
                     (e) => e.executionId === `apply-${runChat.runId}-${r.job_id}` || e.executionId === r.job_id
                   )}

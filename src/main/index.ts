@@ -43,11 +43,11 @@ import { detectJobIntent, parseJobCount, parseJobScope, matchesQueueConfirm, typ
 import { runFreshMatchSweep, FRESH_SWEEP_DAYS } from './fresh-sweep-pipeline';
 import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
 import { addToSeen } from './fresh-matches';
-import { QueueManager, type QueueRowLike } from './queue-manage';
+import { QueueManager, partitionQueueForStop, stopRunNarration, type QueueRowLike } from './queue-manage';
 import type { ControlToolName } from './control-tools';
 import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
 import { selectRunQueue } from './apply-run';
-import { shouldAutoSubmit, waitsForProceed, autoSubmitGateVerdict } from './autonomy';
+import { shouldAutoSubmit, waitsForProceed, submitGateVerdict } from './autonomy';
 import { progressNarration } from './search-progress';
 import {
   failedSearchSnapshot,
@@ -581,7 +581,17 @@ async function initStore(): Promise<void> {
       const askUserLabels = (payload.unmapped ?? [])
         .map((u) => u.label)
         .filter((l): l is string => typeof l === 'string' && l.length > 0);
-      const verdict = autoSubmitGateVerdict(reviewBeforeSubmit, payload.unansweredRequired, askUserLabels);
+      // Issue #362: the verdict applies the autonomy dial — guided/ask-first
+      // always review (the plan card promises "I'll pause for your review
+      // before each submission"); only full-auto can auto-submit. Without
+      // this, guided + review-before-submit OFF auto-submitted every clean
+      // payload and the "Needs you ⏸" hold never surfaced on the card.
+      const verdict = submitGateVerdict(
+        settings!.getAutonomyMode(),
+        reviewBeforeSubmit,
+        payload.unansweredRequired,
+        askUserLabels
+      );
       if (verdict === 'review') {
         // shouldAutoSubmit (legacy full-auto path) keeps its old contract:
         // only full-auto auto-submits, and only with a clean gate.
@@ -1229,13 +1239,17 @@ function registerIpc(): void {
         try {
           switch (tool) {
             case 'control-stop': {
+              // Issue #362: partition the queue BEFORE the stop so the counts
+              // add up to the queue total (filled + failed + cancelled +
+              // skipped + excluded = total) — never "0 cancelled, 21 skipped"
+              // for a 23-job queue with a failed card.
+              const before = partitionQueueForStop((applyStore?.list() ?? []) as QueueRowLike[]);
               const r = stopAllApplyRows();
               if (!r.ok) return { ok: false, message: `I couldn't stop the run: ${r.error ?? 'unknown error'}.` };
-              const c = r.cancelled ?? 0;
-              const s = r.skipped ?? 0;
-              if (c === 0 && s === 0)
+              if (before.total === 0)
                 return { ok: true, message: 'Nothing was running — the queue is already idle. Stop remains in effect: nothing will restart on its own.' };
-              return { ok: true, message: `Stopped. ${c} cancelled, ${s} skipped. Stop remains in effect: nothing will restart on its own. 0 jobs applied by me.` };
+              const counts = stopRunNarration(before).replace(/^Stopped\. /, '').replace(/\.$/, '');
+              return { ok: true, message: `${counts}. Stop remains in effect: nothing will restart on its own. 0 jobs applied by me.` };
             }
             case 'control-pause': {
               const paused = applyStore?.pauseQueued('paused from chat') ?? [];

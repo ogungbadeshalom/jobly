@@ -36,14 +36,20 @@ export default function PlanCard({ plan, queue, onProceed, onCancel }: PlanCardP
       const res = kind === 'proceed' ? await onProceed(live) : await onCancel(live);
       if (res) {
         if (res.plan) setCurrent(res.plan);
-        setMessage(
-          res.message ||
-            (kind === 'cancel'
-              ? 'Cancelled — nothing was started.'
-              : res.ok && res.started
-                ? 'Started — watch the run progress for each step.'
-                : null)
-        );
+        // Issue #362: when the handler persisted the narration to the
+        // conversation (res.assistant), it already appears as a chat bubble —
+        // rendering it in the card too duplicated the "Started" message.
+        const persisted = !!(res as { assistant?: { content?: string } | null }).assistant?.content;
+        if (!persisted) {
+          setMessage(
+            res.message ||
+              (kind === 'cancel'
+                ? 'Cancelled — nothing was started.'
+                : res.ok && res.started
+                  ? 'Started — watch the run progress for each step.'
+                  : null)
+          );
+        }
       } else if (kind === 'cancel') {
         setCurrent({ ...current, status: 'cancelled' });
         setMessage('Cancelled — nothing was started.');
