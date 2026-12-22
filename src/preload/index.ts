@@ -47,6 +47,10 @@ const api = {
   deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
   getLastUsedProfile: () => ipcRenderer.invoke('profiles:last-used'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
+  // Issue #340 (defect B): is an apply run actually live (control table
+  // autopilot on)? The renderer seeds runLive from this at startup so stale
+  // overlays from a previous session can never reappear after a relaunch.
+  getRunLive: () => ipcRenderer.invoke('apply:run-live'),
   // Actify replication §1.4-1: last run's counts recovered from the JSONL
   // ledger in userData — survives a renderer reload.
   getRunOutcomes: () => ipcRenderer.invoke('apply:get-run-outcomes'),

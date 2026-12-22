@@ -217,6 +217,16 @@ export function copyProfileSnapshot(srcDir: string, destDir: string): boolean {
     // Local State lives at the profile root
     try {
       fs.copyFileSync(path.join(srcDir, 'Local State'), path.join(destDir, 'Local State'));
+      // Issue #340 (defect A): Chrome restores its saved window placement from
+      // Local State — a snapshot taken while the user's Chrome was minimized
+      // makes the spawned window come up IsIconic ("no Chrome pops up"),
+      // beating --start-maximized. Strip it so the spawn is always visible.
+      const lsPath = path.join(destDir, 'Local State');
+      const ls = JSON.parse(fs.readFileSync(lsPath, 'utf8')) as Record<string, unknown>;
+      if (ls && typeof ls === 'object' && 'window_placement' in ls) {
+        delete ls.window_placement;
+        fs.writeFileSync(lsPath, JSON.stringify(ls));
+      }
     } catch {
       // prefs are best-effort; a missing Local State still yields a working dir
     }

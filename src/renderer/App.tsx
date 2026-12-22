@@ -651,6 +651,13 @@ export default function App(): React.ReactElement {
     try {
       await window.jobly.cancelAllApplications();
       setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+      // Issue #340 (defect B): a stop ends the run — drop runLive so the
+      // overlay closes even when no new broadcast keeps it alive. Stale rows
+      // from a previous session must never re-arm it.
+      window.jobly
+        .getRunLive?.()
+        .then((r) => setRunLive(!!(r as { live?: boolean } | null)?.live))
+        .catch(() => setRunLive(false));
     } catch (err) {
       setSubmitError((err as Error).message || "Couldn't stop the run — try again");
     }
@@ -674,6 +681,16 @@ export default function App(): React.ReactElement {
     // opens exclusively from a live onApplyQueue broadcast below (a run live
     // in THIS session), never from rows recovered from a previous session.
     window.jobly.getApplyQueue().then((rows) => setApplyQueue(rows as ApplicationRowView[]));
+    // Issue #340 (defect B): seed runLive from main's control table (the
+    // authority). A queue broadcast alone can't distinguish a live run from
+    // rows recovered from a previous session — the source of the stale
+    // "Applying to jobs" overlay that survived relaunch.
+    window.jobly
+      .getRunLive?.()
+      .then((r) => {
+        if (!(r as { live?: boolean } | null)?.live) setRunLive(false);
+      })
+      .catch(() => {});
     // Final batch: notification click → main broadcasts apply:reattach —
     // focuses the app and re-attaches the pill.
     const unsubReattach = window.jobly.onReattach?.(() => setRunDetached(false));
@@ -778,7 +795,12 @@ export default function App(): React.ReactElement {
       }
       // A live broadcast means a run exists in this session — the modal may
       // show (and a completing broadcast keeps the end state visible).
-      setRunLive(true);
+      // Issue #340 (defect B): the broadcast alone isn't proof of a live run
+      // (an exclusion toggle also broadcasts); ask main's control table.
+      window.jobly
+        .getRunLive?.()
+        .then((r) => setRunLive(!!(r as { live?: boolean } | null)?.live))
+        .catch(() => setRunLive(true));
       applyFillingRef.current = fillingIds;
     });
     const unsubRunChat = window.jobly.onRunChat?.((run) => {

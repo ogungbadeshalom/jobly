@@ -1563,6 +1563,11 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
+  // Issue #340 (defect B): the DB control table is the authority for "a run
+  // is live". The renderer seeds runLive from this at startup; a broadcast
+  // alone cannot distinguish a live run from recovered rows, which is how a
+  // stale overlay survived relaunch.
+  ipcMain.handle('apply:run-live', () => ({ live: applyStore!.controlAutopilotOn() }));
 
   // Actify replication §1.4-1: the renderer recovers the last run's counts
   // from the durable ledger on mount — a reload doesn't lose the narrative.
@@ -1693,7 +1698,7 @@ function registerIpc(): void {
   // Issue #265: the mechanics live in stopAllApplyRows so the chat
   // queue-manager ("stop the run") runs the exact same code path as the
   // panel's Stop button.
-  const stopAllApplyRows = (): { ok: boolean; cancelled?: number; skipped?: number; error?: string } => {
+  const stopAllApplyRows = (): { ok: boolean; cancelled?: number; skipped?: number; alreadyExcluded?: number; error?: string } => {
     try {
       // Issue #313: queued/paused rows are skipped ("Don't apply"), not
       // cancelled — exclude them BEFORE the DB STOP so stop()'s
@@ -1748,7 +1753,10 @@ function registerIpc(): void {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
       }
-      return { ok: true, cancelled: stopped.length, skipped };
+      // Issue #340 (defect B): rows excluded by an EARLIER stop are not
+      // "cancelled" — report them separately so {cancelled: 0} can't read as
+      // "nothing happened" while the panel shows a wall of skipped rows.
+      return { ok: true, cancelled: stopped.length, skipped, alreadyExcluded: applyStore!.excludedQueuedCount() };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
     }

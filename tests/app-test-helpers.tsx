@@ -35,6 +35,8 @@ const baseApi: Api = {
   getAgentActivitySnapshot: () => Promise.resolve([]),
   onAgentActivity: () => () => {},
   getApplyQueue: () => Promise.resolve([]),
+  // Issue #340 (defect B): main's control-table run-live gate.
+  getRunLive: () => Promise.resolve({ live: true }),
   // Actify replication §1.4-1: durable run-outcomes ledger — App recovers
   // the last run's counts from the ledger on launch.
   getRunOutcomes: () => Promise.resolve(null),
