@@ -20,3 +20,7 @@ dist-fresh/
 .research-tmp/
 
 .asar-verify/
+.qa-evidence-r3/
+.qa-screens-r3/
+.qa-screens-r3b/
+.qa-userdata-r3/
