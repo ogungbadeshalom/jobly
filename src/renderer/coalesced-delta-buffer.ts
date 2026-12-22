@@ -19,8 +19,18 @@
 // instead of dumping at once. Reduced motion bypasses the reveal entirely:
 // every flush delivers everything immediately.
 
-/** Words revealed per animation frame. 16ms cadence → smooth stream. */
-export const WORDS_PER_FRAME = 3;
+/** Words revealed per animation frame at steady pace (backlog ≤ threshold). */
+export const WORDS_PER_FRAME = 1;
+
+/**
+ * Issue #355: burst catch-up threshold. A backlog above this many pending
+ * whole words drains at WORDS_PER_FRAME × BURST_MULTIPLIER per frame instead,
+ * so a long wait (hidden window, main-process stall) never accumulates
+ * unboundedly — but a normal stream (a word or two in flight) reveals at the
+ * steady 1-word/frame ≈ 60 wps pace, which is where the "typing" feel lives.
+ */
+export const BURST_BACKLOG_THRESHOLD = 60;
+export const BURST_MULTIPLIER = 3;
 
 export class CoalescedDeltaBuffer {
   private pending = '';
@@ -101,16 +111,23 @@ export class CoalescedDeltaBuffer {
       this.flush(this.accumulated);
       return;
     }
-    // SmoothStream word-boundary reveal: reveal at most WORDS_PER_FRAME whole
-    // words of the pending tail; a trailing partial word stays pending until
+    // SmoothStream word-boundary reveal: reveal at most `budget` whole words
+    // of the pending tail; a trailing partial word stays pending until
     // it completes (dispose flushes it whole — stream end never eats text).
+    // Issue #355 rate budget: the budget is 1 word/frame while the backlog is
+    // small (steady reading pace), scaling up ×BURST_MULTIPLIER only once the
+    // backlog exceeds BURST_BACKLOG_THRESHOLD so long waits catch up fast.
     const m = /^(.*?)(\S*)$/.exec(this.pending)!;
     const complete = m[1]; // everything up to the last whitespace, incl. it
     const partial = m[2]; // trailing partial word (held back while streaming)
     const words = complete.match(/\S+\s*/g) ?? [];
+    const budget =
+      words.length > BURST_BACKLOG_THRESHOLD
+        ? WORDS_PER_FRAME * BURST_MULTIPLIER
+        : WORDS_PER_FRAME;
     let revealed: string;
-    if (words.length > WORDS_PER_FRAME) {
-      revealed = words.slice(0, WORDS_PER_FRAME).join('');
+    if (words.length > budget) {
+      revealed = words.slice(0, budget).join('');
       this.pending = complete.slice(revealed.length) + partial;
     } else {
       // fewer than the per-frame budget of COMPLETE words: reveal them, keep

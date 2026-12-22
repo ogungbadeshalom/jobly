@@ -169,7 +169,8 @@ describe('CoalescedDeltaBuffer reset (#283 D3)', () => {
     buf.push('turn two');
     buf.dispose();
     // The post-reset flush must carry ONLY turn two's text.
-    expect(seen).toEqual(['turn one ', 'turn two']);
+    // Issue #355 pace budget: the pre-reset frame reveals 1 word (steady).
+    expect(seen).toEqual(['turn ', 'turn two']);
     vi.unstubAllGlobals();
   });
 });
