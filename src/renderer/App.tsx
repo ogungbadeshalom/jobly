@@ -1004,27 +1004,39 @@ export default function App(): React.ReactElement {
         assistant: { content: string };
         plan?: PlanCardModel | null;
       };
-      // replace streamed text with the persisted final message — keyed to
-      // this turn's assistant row; UPSERT, because the finalize can win the
-      // race against the first rAF flush (no streamed row exists yet — #283 D3)
-      setMessages((prev) => {
-        const withPlan = plan
-          ? { role: 'assistant' as const, content: assistant.content, plan, streamKey: turnKey }
-          : { role: 'assistant' as const, content: assistant.content, streamKey: turnKey };
-        if (prev.some((m) => m.streamKey === turnKey && m.role === 'assistant')) {
-          return prev.map((m) =>
-            m.streamKey === turnKey && m.role === 'assistant' ? withPlan : m
-          );
-        }
-        return [...prev, withPlan];
-      });
       await refreshConversations();
+      // Issue #363: the stream has ended, but the reveal may still be draining
+      // (a large tail delta, or a backlog the reveal never caught up on).
+      // Hand the remaining text to the SAME paced reveal instead of dumping
+      // the persisted message into the row at once — the row keeps revealing
+      // word-by-word, and only when the reveal drains does the persisted
+      // message (with the plan card, if any) replace it and the turn finalize.
+      deltaBufferRef.current?.finish(() => {
+        setMessages((prev) => {
+          const withPlan = plan
+            ? { role: 'assistant' as const, content: assistant.content, plan, streamKey: turnKey }
+            : { role: 'assistant' as const, content: assistant.content, streamKey: turnKey };
+          if (prev.some((m) => m.streamKey === turnKey && m.role === 'assistant')) {
+            return prev.map((m) =>
+              m.streamKey === turnKey && m.role === 'assistant' ? withPlan : m
+            );
+          }
+          return [...prev, withPlan];
+        });
+        // Turn finalized: late deltas from this stream are dropped from here on.
+        // Guard: if a new turn already started (reset() fires this onComplete
+        // synchronously), the row swap still lands but the new turn keeps the
+        // streaming state.
+        if (streamingTurnRef.current === turnKey) {
+          streamingTurnRef.current = null;
+          setStreaming(false);
+        }
+      });
     } catch (err) {
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: `Error: ${(err as Error).message}` }
       ]);
-    } finally {
       // Turn finalized: late deltas from this stream are dropped from here on.
       streamingTurnRef.current = null;
       setStreaming(false);

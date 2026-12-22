@@ -44,6 +44,10 @@ export class CoalescedDeltaBuffer {
   private readonly cancel: (id: number) => void;
   private readonly reducedMotion: boolean | (() => boolean);
   private disposed = false;
+  // Issue #363: stream ended — keep pacing the reveal until it drains, then
+  // fire onComplete. Pushes during finishing are still revealed.
+  private finishing = false;
+  private onComplete: (() => void) | null = null;
 
   constructor(
     onFlush: (content: string) => void,
@@ -70,6 +74,52 @@ export class CoalescedDeltaBuffer {
     }
   }
 
+  /**
+   * Issue #363 — stream ended. Hand the remaining text to the SAME paced
+   * reveal instead of dumping: flushes keep revealing whole words per frame
+   * (burst cap still applies, partial word included at the tail), and only
+   * when the reveal has drained does `onComplete` fire — the consumer then
+   * swaps in the persisted final message. A push during finishing is still
+   * revealed (nothing eaten). Reduced motion delivers everything instantly.
+   * dispose() (unmount) remains the instant dump — pacing is pointless when
+   * the component is going away.
+   */
+  finish(onComplete?: () => void): void {
+    if (this.disposed) {
+      onComplete?.();
+      return;
+    }
+    this.finishing = true;
+    this.onComplete = onComplete ?? null;
+    const reduced =
+      typeof this.reducedMotion === 'function' ? this.reducedMotion() : this.reducedMotion;
+    if (reduced) {
+      this.pending = '';
+      this.delivered = this.accumulated;
+      this.flush(this.accumulated);
+      this.complete();
+      return;
+    }
+    if (this.pending.length === 0) {
+      // already drained (delivered lags accumulated only by what's pending)
+      this.complete();
+      return;
+    }
+    if (this.frame === null) {
+      this.frame = this.raf(() => {
+        this.frame = null;
+        this.flushPending();
+      });
+    }
+  }
+
+  private complete(): void {
+    this.finishing = false;
+    const cb = this.onComplete;
+    this.onComplete = null;
+    cb?.();
+  }
+
   /** Flush now and stop. Safe to call twice; later pushes are ignored. */
   dispose(): void {
     if (this.disposed) return;
@@ -79,6 +129,8 @@ export class CoalescedDeltaBuffer {
       this.frame = null;
     }
     this.flushPending(true);
+    // an in-flight finishing onComplete must still fire (nothing lost)
+    if (this.finishing) this.complete();
   }
 
   /**
@@ -90,6 +142,10 @@ export class CoalescedDeltaBuffer {
    * WITHIN a turn.
    */
   reset(): void {
+    // Issue #363: if a finishing reveal hasn't drained and the next turn
+    // starts, fire the pending onComplete first so the previous turn's
+    // finalization (persisted message + plan card) is never lost.
+    if (this.finishing) this.complete();
     this.pending = '';
     this.accumulated = '';
     this.delivered = '';
@@ -120,13 +176,24 @@ export class CoalescedDeltaBuffer {
     const m = /^(.*?)(\S*)$/.exec(this.pending)!;
     const complete = m[1]; // everything up to the last whitespace, incl. it
     const partial = m[2]; // trailing partial word (held back while streaming)
-    const words = complete.match(/\S+\s*/g) ?? [];
+    // Issue #363: once the stream has ended (finishing), the partial word can
+    // no longer grow — fold it into the paced word list so the tail reveals
+    // at the same budget instead of being dumped by the final flush.
+    const words = (this.finishing ? complete + partial : complete).match(/\S+\s*/g) ?? [];
     const budget =
       words.length > BURST_BACKLOG_THRESHOLD
         ? WORDS_PER_FRAME * BURST_MULTIPLIER
         : WORDS_PER_FRAME;
     let revealed: string;
-    if (words.length > budget) {
+    if (this.finishing) {
+      if (words.length > budget) {
+        revealed = words.slice(0, budget).join('');
+        this.pending = (complete + partial).slice(revealed.length);
+      } else {
+        revealed = complete + partial;
+        this.pending = '';
+      }
+    } else if (words.length > budget) {
       revealed = words.slice(0, budget).join('');
       this.pending = complete.slice(revealed.length) + partial;
     } else {
@@ -136,8 +203,17 @@ export class CoalescedDeltaBuffer {
       this.pending = partial;
     }
     if (revealed.length === 0) {
+      if (this.finishing) {
+        // finishing with no complete words left: pending is whitespace-only —
+        // deliver it whole rather than rescheduling forever
+        this.delivered += this.pending;
+        this.pending = '';
+        this.flush(this.delivered);
+        this.complete();
+        return;
+      }
       // nothing complete to show yet — keep waiting for the next frame
-      if (this.frame === null && !this.disposed) {
+      if (this.frame === null && (!this.disposed || this.finishing)) {
         this.frame = this.raf(() => {
           this.frame = null;
           this.flushPending();
@@ -149,7 +225,11 @@ export class CoalescedDeltaBuffer {
     // delivered prefix separately and grow IT monotonically.
     this.delivered += revealed;
     this.flush(this.delivered);
-    if (this.pending.length > 0 && this.frame === null && !this.disposed) {
+    if (this.finishing && this.pending.length === 0) {
+      this.complete();
+      return;
+    }
+    if (this.pending.length > 0 && this.frame === null && (!this.disposed || this.finishing)) {
       this.frame = this.raf(() => {
         this.frame = null;
         this.flushPending();
