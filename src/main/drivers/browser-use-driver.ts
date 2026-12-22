@@ -42,7 +42,9 @@ export function sidecarLaunch(cmdPath: string): { cmd: string; args: string[] } 
     return { cmd: cmdOverride, args: argOverride ? argOverride.split(' ') : [] };
   }
   const ext = path.extname(cmdPath).toLowerCase();
-  if (ext === '.js') return { cmd: process.execPath, args: [cmdPath] };
+  if (ext === '.js' || ext === '.cjs' || ext === '.mjs') {
+    return { cmd: process.execPath, args: [cmdPath] };
+  }
   if (ext === '.py') return { cmd: 'python', args: [cmdPath] };
   return { cmd: cmdPath, args: [] };
 }
@@ -241,6 +243,15 @@ class BrowserUseDriver implements Driver {
         return; // non-JSON line (banner/log noise) — ignore
       }
       if (typeof msg.url === 'string') this.currentUrl = msg.url;
+      // The protocol also carries the url inside a result payload
+      // (e.g. navigate returns { url }) — honor both shapes.
+      else if (
+        typeof msg.id === 'number' &&
+        msg.result &&
+        typeof (msg.result as { url?: unknown }).url === 'string'
+      ) {
+        this.currentUrl = (msg.result as { url: string }).url;
+      }
       const id = msg.id;
       if (typeof id !== 'number') return;
       const p = this.pending.get(id);

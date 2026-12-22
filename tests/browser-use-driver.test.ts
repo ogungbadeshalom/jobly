@@ -153,7 +153,10 @@ describe('browser-use sidecar driver', () => {
       expect(src, name).not.toMatch(/\bAgent\s*\(/);
       expect(src, name).not.toMatch(/from\s+['"]browser-use['"]/);
       expect(src, name).not.toMatch(/import\s+browser_use/);
-      expect(src, name).not.toMatch(/openai|anthropic|gemini|ChatOpenAI|llm\b/i);
+      // NOTE: no bare /\bllm\b/ term here — the driver's own "NO LLM" safety
+      // comments (required below) would trip it. The real targets are the
+      // LLM client names.
+      expect(src, name).not.toMatch(/openai|anthropic|gemini|ChatOpenAI/i);
       expect(src, name).toMatch(/NO LLM|no LLM|closed[- ]vocabulary/i);
     }
   });
