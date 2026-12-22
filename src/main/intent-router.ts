@@ -38,6 +38,41 @@ const MANAGE_VERBS = [
   'halt', 'cancel', 'resume', 'restart', 'reset', 'show', 'list', 'count'
 ];
 
+// Issue #352: a bare manage verb ("resume", "list") must mean queue control,
+// not ordinary chat that merely CONTAINS the word. Two gate conditions, either
+// of which qualifies a message:
+//  (1) IMPERATIVE POSITION — the verb opens the message (after optional polite
+//      lead-ins "can you / could you / please / jobly"). "resume", "stop",
+//      "list the queued jobs", "show the queue" all qualify. "give me a long
+//      list of tips" does not — the verb is not in imperative position.
+//  (2) QUEUE/RUN CONTEXT — a control-plane scope noun (queue/run/panel/…) in
+//      the same clause as the verb. "pause the run", "can you wipe the queues
+//      in the applications panel?" qualify.
+// Plus a hard exclusion: CV-context "resume" (near my/improve/review/…) NEVER
+// counts, even in imperative position — "improve my resume" must reach the LLM.
+const MANAGE_LEADIN = String.raw`(?:can\s+you\s+|could\s+you\s+|please\s+|jobly,?\s+)*`;
+const MANAGE_SCOPE_NOUNS =
+  String.raw`\b(queues?|jobs?|roles?|positions?|openings?|applications?|panel|panels?|run|runs?|batch|loop|settings?|history|everything|all)\b`;
+// CV/resume document context: if "resume"/"restart"/"clear" etc. sit next to
+// CV words, the verb targets the document, not the run.
+const CV_CONTEXT =
+  String.raw`\b(resume|cv|profile|cover\s+letter|summary)\b[^.?!]{0,30}?\b(improv(e|ing)|review|update|rewrit(e|ing)|edit|fix|polish|tailor|needs?\b)|\b(improv(e|ing)|review|update|rewrit(e|ing)|edit|fix|polish|tailor)\b[^.?!]{0,30}?\b(resume|cv|profile|cover\s+letter|summary)\b|\b(my|the)\s+(resume|cv)\b|\bresume\s+(summary|tips|advice|review|help)\b`;
+
+function isImperativeManage(verb: string, text: string): boolean {
+  return new RegExp(String.raw`^\s*` + MANAGE_LEADIN + verb + String.raw`(d|s|ed|ing)?\b`, 'i').test(text);
+}
+
+function hasManageScopeNearVerb(verb: string, text: string): boolean {
+  // Same clause = the scope noun appears before the next clause separator
+  // after the verb (or the verb appears after a scope noun in the clause).
+  const clauseRe = new RegExp(
+    String.raw`\b${verb}(d|s|ed|ing)?\b[^.?!]{0,40}?` + MANAGE_SCOPE_NOUNS +
+      String.raw`|` + MANAGE_SCOPE_NOUNS + String.raw`[^.?!]{0,40}?\b${verb}(d|s|ed|ing)?\b`,
+    'i'
+  );
+  return clauseRe.test(text);
+}
+
 const ACT_VERBS = ['find', 'search', 'apply', 'queue', 'choose', 'get'];
 
 // A MANAGE verb with no queue/panel/run/settings target in the same message is
@@ -65,9 +100,16 @@ function firstIntentVerb(text: string, manageVerbs: string[], actVerbs: string[]
  */
 export function classifyIntent(message: string): IntentClassification {
   const text = typeof message === 'string' ? message : '';
-  const manageVerbs = MANAGE_VERBS.filter((v) =>
-    new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text)
-  );
+  // Issue #352 gate: a manage verb only counts when it carries queue/run
+  // context (imperative position or a scope noun in the same clause) AND is
+  // not a CV-context "resume"/"clear" mention.
+  const manageVerbs = MANAGE_VERBS.filter((v) => {
+    if (!new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text)) return false;
+    if (isImperativeManage(v, text) || hasManageScopeNearVerb(v, text)) {
+      return !new RegExp(CV_CONTEXT, 'i').test(text);
+    }
+    return false;
+  });
   const actVerbs = ACT_VERBS.filter((v) => new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text));
   // Halt-verb governance: "stop applying", "cancel the apply", "pause the
   // search" — the ACT verb is the OBJECT of the manage verb (same clause,
