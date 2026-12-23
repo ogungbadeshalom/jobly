@@ -87,7 +87,11 @@ export default function OnboardingWizard(props: {
   };
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Welcome to Jobly">
+    // Issue #386: chat-first — onboarding is a docked, dismissible card, NOT a
+    // full-screen aria-modal overlay. The dock is pointer-events:none so
+    // nothing outside the card (the composer included) is ever intercepted;
+    // only the card itself re-enables pointer events. Skip stays one click away.
+    <div className="onboarding-dock" role="dialog" aria-label="Welcome to Jobly">
       <div className="modal onboarding-modal">
         <div className="onboarding-head">
           <h2>Welcome to Jobly</h2>
