@@ -1054,6 +1054,10 @@ function registerIpc(): void {
   // inside the chat handler, after registerIpc has finished running).
   const queueManager = new QueueManager({
     rows: () => (applyStore?.list() ?? []) as QueueRowLike[],
+    // Issue #402: the DB control table is the authority for "a run is live"
+    // (same source as apply:run-live). Without it, "pause the run" with no
+    // run going reported the last run's stop partition.
+    runLive: () => applyStore?.controlAutopilotOn() ?? false,
     stopAll: () => stopAllApplyRows(),
     removeRow: (jobId) => {
       try {
@@ -1403,6 +1407,10 @@ function registerIpc(): void {
         try {
           switch (tool) {
             case 'control-stop': {
+              // Issue #402: no run live → nothing to stop; never narrate a
+              // stop partition for a run that doesn't exist.
+              if (!applyStore?.controlAutopilotOn())
+                return { ok: true, message: 'No active run — nothing to pause or stop. Stop remains in effect: nothing will restart on its own.' };
               // Issue #362: partition the queue BEFORE the stop so the counts
               // add up to the queue total (filled + failed + cancelled +
               // skipped + excluded = total) — never "0 cancelled, 21 skipped"
