@@ -238,6 +238,16 @@ export default function App(): React.ReactElement {
   // card, so the run modal counts "N of <plan size>" instead of the whole
   // queue. Cleared by an unscoped run start.
   const [planScope, setPlanScope] = useState<Set<string> | null>(null);
+  // Issue #398: only the LATEST still-pending plan card is actionable. Older
+  // pending cards keep their Cancel (resolves inline) but lose the live
+  // Proceed, so a stale plan built from an earlier queue state can't be run.
+  const latestPendingPlanId = React.useMemo(() => {
+    let id: string | null = null;
+    for (const m of messages) {
+      if (m.plan && m.plan.status === 'pending') id = m.plan.id;
+    }
+    return id;
+  }, [messages]);
   const runView: RunView = React.useMemo(
     () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob, planScope),
     [applyQueue, unansweredByJob, planScope]
@@ -1511,6 +1521,7 @@ export default function App(): React.ReactElement {
                   <PlanCard
                     plan={m.plan}
                     queue={applyQueue}
+                    actionable={m.plan.status === 'pending' && m.plan.id === latestPendingPlanId}
                     onProceed={(p) => handlePlanAction('proceed', p)}
                     onCancel={(p) => handlePlanAction('cancel', p)}
                   />

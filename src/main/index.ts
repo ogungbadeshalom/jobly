@@ -59,7 +59,7 @@ import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
 import { addToSeen } from './fresh-matches';
 import { QueueManager, partitionQueueForStop, stopRunNarration, type QueueRowLike } from './queue-manage';
 import type { ControlToolName } from './control-tools';
-import { buildPlanCard, applyPlanAction, type PlanCard } from './apply-plan';
+import { buildPlanCard, applyPlanAction, supersedePendingPlans, type PlanCard } from './apply-plan';
 import { selectRunQueue } from './apply-run';
 import { enqueueNewApprovals } from './apply-queue';
 import { shouldAutoSubmit, waitsForProceed, submitGateVerdict } from './autonomy';
@@ -1335,6 +1335,10 @@ function registerIpc(): void {
         }
         plannedJobIds =
           count || scope || ref.matched.length > 0 ? new Set(plan.jobs.map((j) => j.jobId)) : null;
+        // Issue #398: a new apply intent supersedes every still-pending plan —
+        // otherwise multiple plan cards have live Proceed buttons and a stale
+        // plan built from an earlier queue state can be started.
+        supersedePendingPlans(plans, plan.id);
         plans.set(plan.id, plan);
         // Issue #340: a scope naming no queued job matches NOTHING — hold the
         // (empty) plan for confirmation even in full-auto. Falling through to
@@ -1519,6 +1523,9 @@ function registerIpc(): void {
           })
       });
       plans.set(res.plan.id, res.plan);
+      // Issue #398: a cancel resolves INLINE on its own plan card — no bottom
+      // chat bubble repeating "Cancelled — nothing was started."
+      if (action === 'cancel') return res;
       if (typeof req?.conversationId === 'number' && store) {
         const assistant = store.appendMessage(req.conversationId, 'assistant', res.message);
         return { ...res, assistant };

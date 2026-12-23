@@ -515,6 +515,13 @@ body {
   margin: 0 0 8px;
   font-size: var(--fs-sm);
 }
+/* Issue #398: superseded plan cards render inert with this note. */
+.plan-card-note {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  font-style: italic;
+}
 .plan-card-actions {
   display: flex;
   gap: 8px;

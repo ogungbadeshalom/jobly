@@ -25,7 +25,7 @@ export interface PlanJob {
   excluded: boolean;
 }
 
-export type PlanStatus = 'pending' | 'started' | 'cancelled';
+export type PlanStatus = 'pending' | 'started' | 'cancelled' | 'superseded';
 
 export interface PlanCard {
   id: string;
@@ -197,6 +197,28 @@ export function mergePlanRows(plan: PlanCard, queue: PlanQueueRow[]): PlanCard {
 }
 
 /**
+ * Issue #398: a new apply intent SUPERSEDES every still-pending plan. Only the
+ * latest plan card is actionable; older pending plans become 'superseded' so a
+ * Proceed on a stale id (built from an earlier queue state) can never start a
+ * run. Mutates the map in place and returns the newly superseded plans.
+ */
+export function supersedePendingPlans(
+  plans: Map<string, PlanCard>,
+  exceptId?: string
+): PlanCard[] {
+  const superseded: PlanCard[] = [];
+  for (const [id, plan] of plans) {
+    if (id === exceptId) continue;
+    if (plan.status === 'pending') {
+      const next = { ...plan, status: 'superseded' as const };
+      plans.set(id, next);
+      superseded.push(next);
+    }
+  }
+  return superseded;
+}
+
+/**
  * Issue #362: narration counts the jobs the run will ACTUALLY fill — the
  * plan's will-fill rows (non-excluded, non-terminal) — never the raw queue
  * length, which includes "Don't apply" exclusions the plan itself shows as
@@ -229,6 +251,17 @@ export async function applyPlanAction(
         ? 'Already cancelled — nothing was started.'
         : "Cancelled — nothing was started. Tell me when you'd like to run the plan.";
     return { ok: true, message, plan: { ...plan, status: 'cancelled' } };
+  }
+  // Issue #398: a superseded plan is inert — a Proceed on a stale plan card
+  // (built from an earlier queue state) must never start a run. The latest
+  // plan card is the only actionable one.
+  if (plan.status === 'superseded') {
+    return {
+      ok: false,
+      started: false,
+      message: "This plan was replaced by a newer plan. Use the latest plan card's Proceed button.",
+      plan
+    };
   }
   const outcome = await deps.start();
   if (!outcome.ok) {
