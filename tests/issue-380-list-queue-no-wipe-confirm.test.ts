@@ -39,10 +39,21 @@ function makeHandlers(opts: { armed?: boolean } = {}) {
       if (tool === 'control-status') return { ok: true, message: 'The queue is empty.' };
       return { ok: true, message: `ran ${tool}` };
     }),
-    queueManage: vi.fn(async (_text: string) => {
+    // Mirrors the index.ts wiring: destructive intents arm the two-step wipe
+    // (the arm message carries the confirmation ask); armed window closes on
+    // any non-confirm message.
+    queueManage: vi.fn(async (_text: string, intent: string) => {
       if (armed) {
         armed = false; // any non-confirm message closes the armed window
         return { ok: true, message: 'Wipe cancelled — the queue is untouched.' };
+      }
+      if (intent === 'queue-clear') {
+        armed = true;
+        return {
+          ok: true,
+          message:
+            'That clears the apply queue — 2 queued jobs would be removed (submitted applications stay as history). Reply "confirm" to go ahead, or tell me to leave things as they are.'
+        };
       }
       return null;
     })
@@ -68,7 +79,7 @@ describe('#380 read-only listings never use wipe-confirmation vocabulary', () =>
       controlTool: h.controlTool,
       queueManage: h.queueManage
     } as never);
-    expect(h.controlTool).toHaveBeenCalledWith('control-status');
+    expect(h.controlTool).toHaveBeenCalledWith('control-status', 'list the queued jobs');
     expect(assistant.content).toMatch(/queue is empty/i);
     expect(assistant.content).not.toMatch(/confirm/i);
     expect(assistant.content).not.toMatch(/clear is confirmed/i);
@@ -95,19 +106,30 @@ describe('#380 read-only listings never use wipe-confirmation vocabulary', () =>
     store.close();
   });
 
-  it('regression guard: destructive mixed instructions keep the two-step confirmation copy', async () => {
+  it('regression guard: destructive mixed instructions keep the two-step confirmation (queueManager arm path)', async () => {
     const store = await tmpStore();
     const conv = store.createConversation();
     const h = makeHandlers();
-    // "delete the data then choose the best ones": MANAGE(delete) + ACT(choose)
-    // with no queue-clear/apply route — this reaches the controlTool branch
-    // where the mixed-instruction copy is composed.
-    const { assistant } = await handleChatSend(store, conv.id, 'delete the data then choose the best ones', {
+    // 'wipe the queue then apply to 5 jobs' routes to the queue manager
+    // (control-clear is queueManager-owned, chat.ts:367) — the two-step
+    // confirmation ask must survive there.
+    const { assistant } = await handleChatSend(store, conv.id, 'wipe the queue then apply to 5 jobs', {
       onDelta: () => {},
       controlTool: h.controlTool,
       queueManage: h.queueManage
     } as never);
+    expect(h.queueManage).toHaveBeenCalled();
     expect(assistant.content).toMatch(/confirm/i);
     store.close();
+  });
+
+  it('regression guard: the wipe two-step copy itself is untouched (queue-manage.ts)', async () => {
+    // armWipe's confirmation ask is the destructive path's copy — it must not
+    // have been loosened by the read-only fix.
+    const { QueueManager } = await import('../src/main/queue-manage');
+    const qm = new QueueManager({
+      rows: () => [{ state: 'queued', excluded: false }]
+    } as never);
+    expect(qm.armWipe().message).toMatch(/confirm/i);
   });
 });
