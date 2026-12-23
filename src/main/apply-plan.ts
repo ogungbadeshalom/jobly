@@ -126,7 +126,6 @@ export function buildPlanCard(
       excluded
     };
   });
-  const n = jobs.length;
   // Issue #340: surface the scope in the card so the user sees the FILTERED
   // set, not a number that looks like the whole queue.
   const scopeNote =
@@ -137,12 +136,7 @@ export function buildPlanCard(
         : undefined;
   return {
     id: opts.id ?? `plan-${Date.now()}-${++planSeq}`,
-    title:
-      n === 0
-        ? scopeNote
-          ? `Plan — No queued jobs match (${scopeNote})`
-          : 'Plan — No jobs queued yet'
-        : `Plan — Apply to ${n} best-fit job${n === 1 ? '' : 's'}${scopeNote ? ` (${scopeNote})` : ''}`,
+    title: planHeading(jobs, scopeNote),
     jobs,
     autonomyMode: mode,
     autonomyLine: AUTONOMY_LINES[mode],
@@ -151,6 +145,22 @@ export function buildPlanCard(
     buttons: { proceed: 'Proceed', cancel: 'Cancel' },
     ...(scopeNote ? { scopeNote } : {})
   };
+}
+
+/**
+ * Issue #391: derive the plan-card heading from the plan's ACTUAL rows, never
+ * from a title string captured at first build — a stale title kept reading
+ * "Apply to 3 best-fit jobs" after the rows shrank (exclusions, re-scoping).
+ * buildPlanCard uses this for its initial title, and the renderer recomputes
+ * it at render time from the live rows.
+ */
+export function planHeading(jobs: PlanJob[], scopeNote?: string): string {
+  const n = jobs.length;
+  return n === 0
+    ? scopeNote
+      ? `Plan — No queued jobs match (${scopeNote})`
+      : 'Plan — No jobs queued yet'
+    : `Plan — Apply to ${n} best-fit job${n === 1 ? '' : 's'}${scopeNote ? ` (${scopeNote})` : ''}`;
 }
 
 /** Recompute row actions from the live apply:queue broadcast (same state machine). */

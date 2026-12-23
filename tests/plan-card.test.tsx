@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import React from 'react';
 import PlanCard from '../src/renderer/PlanCard';
-import { buildPlanCard } from '../src/main/apply-plan';
+import { buildPlanCard, type PlanCard as PlanCardModel } from '../src/main/apply-plan';
 
 const rows = [
   { job_id: 'j1', title: 'Senior Engineer', company: 'Acme Corp', fit_score: 92, state: 'queued', excluded: 0 },
@@ -54,6 +54,42 @@ describe('PlanCard', () => {
     await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(onProceed).not.toHaveBeenCalled();
     expect(await screen.findByText(/cancelled — nothing was started/i)).toBeTruthy();
+  });
+
+  it('issue #391: heading derives from the plan rows at render time — 1 job', () => {
+    const plan = buildPlanCard(rows.slice(0, 1), 'ask-first');
+    render(React.createElement(PlanCard, { plan, queue: [], onProceed: vi.fn(), onCancel: vi.fn() }));
+    expect(screen.getByText(/Plan — Apply to 1 best-fit job\b/i)).toBeTruthy();
+    expect(screen.queryByText(/2 best-fit jobs/i)).toBeNull();
+  });
+
+  it('issue #391: heading derives from the plan rows at render time — 3 jobs', () => {
+    const plan = buildPlanCard(
+      [
+        ...rows,
+        { job_id: 'j3', title: 'Backend Engineer', company: 'Initech', fit_score: 84, state: 'queued', excluded: 0 }
+      ],
+      'ask-first'
+    );
+    render(React.createElement(PlanCard, { plan, queue: [], onProceed: vi.fn(), onCancel: vi.fn() }));
+    expect(screen.getByText(/Plan — Apply to 3 best-fit jobs/i)).toBeTruthy();
+    expect(screen.queryByText(/1 best-fit job\b/i)).toBeNull();
+  });
+
+  it('issue #391: heading recomputes when the plan rows shrink but the captured title is stale', () => {
+    // Simulates a first-built plan whose captured title says 3, then the plan
+    // is re-derived with only 1 row (e.g. jobs excluded or scoped after build).
+    const three = buildPlanCard(
+      [
+        ...rows,
+        { job_id: 'j3', title: 'Backend Engineer', company: 'Initech', fit_score: 84, state: 'queued', excluded: 0 }
+      ],
+      'ask-first'
+    );
+    const stale: PlanCardModel = { ...three, jobs: three.jobs.slice(0, 1) };
+    render(React.createElement(PlanCard, { plan: stale, queue: [], onProceed: vi.fn(), onCancel: vi.fn() }));
+    expect(screen.getByText(/Plan — Apply to 1 best-fit job\b/i)).toBeTruthy();
+    expect(screen.queryByText(/3 best-fit jobs/i)).toBeNull();
   });
 
   it('binds rows to the live apply queue state', () => {
