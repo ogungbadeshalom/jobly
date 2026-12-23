@@ -137,6 +137,28 @@ describe('CoalescedDeltaBuffer (#183)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('issue #365: a pending tail containing a newline flushes instead of throwing on m[1]', () => {
+    const { raf, tick } = makeRaf();
+    vi.stubGlobal('requestAnimationFrame', raf);
+    const seen: string[] = [];
+    const buf = new CoalescedDeltaBuffer((content) => seen.push(content));
+    // Multi-line reply: a word, a newline, then a partial next line. The old
+    // reveal regex /^(.*?)(\S*)$/ cannot match a string containing '\n'
+    // ('.' excludes line terminators, '$' is end-of-input-only), so exec()
+    // returned null and m[1] threw — once per frame for the whole stream.
+    buf.push('tip one\n');
+    buf.push('tip tw');
+    expect(() => tick()).not.toThrow();
+    // steady pace reveals 1 whole word; 'one\n' stays pending, 'tw' is held.
+    expect(seen).toEqual(['tip ']);
+    for (let f = 0; f < 10 && seen[seen.length - 1] !== 'tip one\n'; f++) tick();
+    expect(seen).toEqual(['tip ', 'tip one\n']);
+    buf.dispose();
+    // dispose dumps everything whole — tail is never eaten
+    expect(seen).toEqual(['tip ', 'tip one\n', 'tip one\ntip tw']);
+    vi.unstubAllGlobals();
+  });
+
   it('catches up on focus gradually: a backlog reveals over frames, not one dump', () => {
     const { raf, tick } = makeRaf();
     vi.stubGlobal('requestAnimationFrame', raf);

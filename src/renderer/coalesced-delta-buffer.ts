@@ -173,9 +173,21 @@ export class CoalescedDeltaBuffer {
     // Issue #355 rate budget: the budget is 1 word/frame while the backlog is
     // small (steady reading pace), scaling up ×BURST_MULTIPLIER only once the
     // backlog exceeds BURST_BACKLOG_THRESHOLD so long waits catch up fast.
-    const m = /^(.*?)(\S*)$/.exec(this.pending)!;
-    const complete = m[1]; // everything up to the last whitespace, incl. it
-    const partial = m[2]; // trailing partial word (held back while streaming)
+    // Issue #365: split at the LAST whitespace character (any kind — the old
+    // /^(.*?)(\S*)$/ regex failed to match strings containing '\n' because
+    // '.' excludes line terminators and '$' is end-of-input only, so exec()
+    // returned null and `m[1]` threw per frame once a newline entered the
+    // pending tail). complete = everything up to the last whitespace, incl.
+    // it; partial = trailing partial word (held back while streaming).
+    let lastWs = -1;
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      if (/\s/.test(this.pending[i])) {
+        lastWs = i;
+        break;
+      }
+    }
+    const complete = lastWs === -1 ? '' : this.pending.slice(0, lastWs + 1);
+    const partial = lastWs === -1 ? this.pending : this.pending.slice(lastWs + 1);
     // Issue #363: once the stream has ended (finishing), the partial word can
     // no longer grow — fold it into the paced word list so the tail reveals
     // at the same budget instead of being dumped by the final flush.
