@@ -194,6 +194,40 @@ describe('AgentActivityTracker', () => {
     expect(seen).toHaveLength(1);
   });
 
+  // Issue #367: the chat search pipeline emits `started` (not tool_call) for
+  // "Searching job feeds". Completions of the same operation must collapse the
+  // started row — an unpaired completion left the row running forever.
+  describe('#367: started rows resolve when their operation finishes', () => {
+    it('collapses started → tool_completed of the same operation into one completed row', () => {
+      const t = new AgentActivityTracker();
+      t.emit(ev({ type: 'started', operation: 'searchJobFeeds', humanReadable: 'Searching job feeds', status: 'running', timestamp: 1 }));
+      t.emit(ev({ type: 'tool_completed', operation: 'searchJobFeeds', status: 'completed', timestamp: 5, detail: '12 matching roles' }));
+      const snap = t.snapshot();
+      expect(snap).toHaveLength(1);
+      expect(snap[0].status).toBe('completed');
+      expect(snap[0].type).toBe('tool_completed');
+      expect(snap[0].durationMs).toBe(4);
+    });
+
+    it('collapses started → failed of the same operation into one failed row', () => {
+      const t = new AgentActivityTracker();
+      t.emit(ev({ type: 'started', operation: 'searchJobFeeds', humanReadable: 'Searching job feeds', status: 'running', timestamp: 1 }));
+      t.emit(ev({ type: 'failed', operation: 'searchJobFeeds', status: 'failed', timestamp: 3, detail: 'job feed unreachable' }));
+      const snap = t.snapshot();
+      expect(snap).toHaveLength(1);
+      expect(snap[0].status).toBe('failed');
+      expect(snap[0].detail).toBe('job feed unreachable');
+    });
+
+    it('still collapses tool_call → tool_completed as before', () => {
+      const t = new AgentActivityTracker();
+      t.emit(ev({ type: 'tool_call', operation: 'scoreJobs', status: 'running', timestamp: 1 }));
+      t.emit(ev({ type: 'tool_completed', operation: 'scoreJobs', status: 'completed', timestamp: 2 }));
+      expect(t.snapshot()).toHaveLength(1);
+      expect(t.snapshot()[0].status).toBe('completed');
+    });
+  });
+
   it('sanitizes humanReadable and operation strings too', () => {
     const t = new AgentActivityTracker();
     t.emit(ev({ humanReadable: 'call me@example.com', operation: 'fillFields' }));

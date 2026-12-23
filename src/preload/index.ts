@@ -95,6 +95,13 @@ const api = {
     ipcRenderer.on('apply:run-chat', listener);
     return () => ipcRenderer.removeListener('apply:run-chat', listener);
   },
+  // Issue #367: fired when the control-plane stop transaction commits — the
+  // renderer finalizes still-"running" chat activity rows on it.
+  onRunStopped: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('apply:run-stopped', listener);
+    return () => ipcRenderer.removeListener('apply:run-stopped', listener);
+  },
   onApplyReview: (cb: (payload: unknown) => void) => {
     const listener = (_e: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on('apply:review', listener);
