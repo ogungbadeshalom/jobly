@@ -246,6 +246,16 @@ export function parseJobScope(message: string): JobScope | null {
   if (excl2) {
     for (const c of splitCompanyList(excl2[1])) excluded.push(c);
   }
+  // Issue #381: softer exclusion phrasings — "excluding X", "except X",
+  // "without X", "but not X", "no X". The company span stays CASE-SENSITIVE
+  // (proper nouns only) so weak triggers like "no"/"without" cannot swallow
+  // ordinary lowercase phrasing.
+  const excl3 = message.match(
+    new RegExp(String.raw`\b(?:[Ee]xcluding|[Ee]xcept|[Ww]ithout|[Bb]ut\s+not|[Nn]o)\b\s*:?\s*` + COMPANY_SPAN)
+  );
+  if (excl3) {
+    for (const c of splitCompanyList(excl3[1])) excluded.push(c);
+  }
   if (companies.length === 0 && excluded.length === 0) return null;
   const uniq = (xs: string[]): string[] => [...new Set(xs.map((x) => x.toLowerCase()))];
   return { companies: uniq(companies), excluded: uniq(excluded) };
@@ -414,7 +424,19 @@ export function matchesQueueConfirm(message: string): boolean {
  */
 export function detectJobIntent(message: string): JobIntent {
   if (typeof message !== 'string' || message.trim() === '') return null;
-  const negatedApply = APPLY_NEGATION_PATTERNS.some((p) => p.test(message));
+  // Issue #381: an exclusion clause ("apply to the queued jobs but do not
+  // include Acme Corp") makes the loose negation span fire — "apply … not"
+  // sits in one clause — so an explicit apply request was read as a refusal
+  // and never reached the apply pipeline. The negation is a REFUSAL only when
+  // it negates the apply/fill verb itself ("don't apply", "stop applying") or
+  // when the message carries no exclusion at all; a parsed exclusion means the
+  // negation scopes companies OUT of a requested run.
+  const directApplyRefusal =
+    /\b(?:do\s*not|don'?t|will\s+not|won'?t|never|stop|no\s+more)\b[^.?!]{0,15}?\b(?:apply(?:ing)?|fill(?:ing)?)\b/i.test(
+      message
+    );
+  const hasExclusion = (parseJobScope(message)?.excluded.length ?? 0) > 0;
+  const negatedApply = APPLY_NEGATION_PATTERNS.some((p) => p.test(message)) && (directApplyRefusal || !hasExclusion);
   if (QUEUE_CLEAR_PATTERNS.some((p) => p.test(message))) return 'queue-clear';
   if (QUEUE_STOP_PATTERNS.some((p) => p.test(message))) return 'queue-stop';
   if (QUEUE_REMOVE_FAILED_PATTERNS.some((p) => p.test(message))) return 'queue-remove-failed';
