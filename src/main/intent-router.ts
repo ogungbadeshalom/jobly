@@ -118,7 +118,13 @@ export function classifyIntent(message: string): IntentClassification {
     }
     return false;
   });
-  const actVerbs = ACT_VERBS.filter((v) => new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text));
+  let actVerbs = ACT_VERBS.filter((v) => new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text));
+  // Issue #375: an informational advice ask ("give me a list of tips for
+  // staying organized during a job search") contains incidental ACT-verb
+  // WORDS — "search" inside the noun phrase "a job search" — that must never
+  // classify the turn ACT. Advice shapes reach the LLM (ASK) unless a real
+  // MANAGE verb already claimed the turn (computed above).
+  if (hasAdviceShape(text)) actVerbs = [];
   // Halt-verb governance: "stop applying", "cancel the apply", "pause the
   // search" — the ACT verb is the OBJECT of the manage verb (same clause,
   // adjacent), so the turn is pure MANAGE, not a mixed instruction. A clause

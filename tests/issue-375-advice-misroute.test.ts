@@ -42,7 +42,7 @@ describe('#375 advice prompts never classify as search', () => {
   });
 
   it.each(ADVICE_REPROS)('isJobIntent(%s) → false (pipeline gate closed)', (text) => {
-    expect(isJobIntent(text)).toBeFalse();
+    expect(isJobIntent(text)).toBe(false);
   });
 
   it.each(ADVICE_REPROS)('classifyIntent(%s) → ASK (reaches the LLM)', (text) => {
@@ -51,7 +51,7 @@ describe('#375 advice prompts never classify as search', () => {
 
   it('the composed detectIntent gate (index.ts wiring) is closed for advice prompts', () => {
     const detectIntent = (t: string): boolean => detectJobIntent(t) !== null || isJobIntent(t);
-    for (const text of ADVICE_REPROS) expect(detectIntent(text)).toBeFalse();
+    for (const text of ADVICE_REPROS) expect(detectIntent(text)).toBe(false);
   });
 });
 
@@ -69,10 +69,10 @@ describe('#375 regressions: real intents still route', () => {
   });
 
   it('isJobIntent keeps real search gates open', () => {
-    expect(isJobIntent('find me jobs')).toBeTrue();
-    expect(isJobIntent('search for frontend roles')).toBeTrue();
-    expect(isJobIntent('improve on my resume')).toBeFalse();
-    expect(isJobIntent('wipe the queues')).toBeFalse();
+    expect(isJobIntent('find me jobs')).toBe(true);
+    expect(isJobIntent('search for frontend roles')).toBe(true);
+    expect(isJobIntent('improve on my resume')).toBe(false);
+    expect(isJobIntent('wipe the queues')).toBe(false);
   });
 });
 
