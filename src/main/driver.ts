@@ -69,6 +69,10 @@ export interface Driver {
    * session's owner browser is the implementation's concern — the CDP
    * driver never kills a browser it did not spawn). */
   close(): Promise<void>;
+  /** Issue #366: OS pid of the browser this driver spawned, when it knows
+   * one (undefined for a reattached session — not ours to tree-kill). The
+   * shell's stop path feeds it to the taskkill /T fallback. */
+  spawnedPid?(): number | undefined;
 }
 
 // ─── Driver registry (Phase 2) ──────────────────────────────────────────────

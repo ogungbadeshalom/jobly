@@ -92,6 +92,8 @@ export class CdpDriver implements Driver {
   private opts: CdpDriverOptions;
   private context: BrowserContext | null = null;
   private spawnedBrowser: { kill: () => void } | null = null;
+  /** Issue #366: OS pid of the browser we spawned (teardown tree-kill seam). */
+  private lastSpawnedPid: number | undefined = undefined;
   /** Set when the cached context died (Chrome killed / crashed). */
   contextDestroyed = false;
 
@@ -125,6 +127,7 @@ export class CdpDriver implements Driver {
       });
       this.context = result.context;
       this.spawnedBrowser = result.child;
+      this.lastSpawnedPid = result.childPid;
       // Phase 3: persist the session so a NEXT run for the same profile can
       // reattach instead of spawning cold. Only for cold spawns — a
       // reattached session is already persisted.
@@ -154,6 +157,12 @@ export class CdpDriver implements Driver {
     return this.spawnedBrowser;
   }
 
+  /** Issue #366: the OS pid of the browser we spawned (undefined for a
+   * reattached session — we did not spawn it, we must not tree-kill it). */
+  spawnedPid(): number | undefined {
+    return this.lastSpawnedPid;
+  }
+
   async newPage(): Promise<DriverPage> {
     if (!this.context) throw new Error('cdp driver not connected — call connect() first');
     return asDriverPage(await this.context.newPage());
@@ -168,6 +177,7 @@ export class CdpDriver implements Driver {
       try { this.spawnedBrowser.kill(); } catch { /* already dead */ }
       this.spawnedBrowser = null;
     }
+    this.lastSpawnedPid = undefined;
   }
 
   /**
@@ -229,6 +239,7 @@ export class CdpDriver implements Driver {
       detached: false
     });
     this.spawnedBrowser = child;
+    this.lastSpawnedPid = child.pid;
     child.on('error', (err) => console.error('[apply-agent] browser spawn error:', err.message));
     const up = await waitForCdpEndpoint(endpoint);
     if (!up) {
@@ -278,6 +289,8 @@ export interface LaunchForProfileResult {
   endpoint: string;
   context: BrowserContext;
   child: { kill: () => void };
+  /** OS pid of the spawned browser (undefined on a reattach — not ours). */
+  childPid?: number;
   /** True when the session was reattached instead of a cold spawn. */
   reattached: boolean;
 }
@@ -294,11 +307,12 @@ export async function launchForProfile(opts: {
   connect?: (endpoint: string) => Promise<BrowserContext>;
   /** Test seam: enumerate live page targets on an endpoint (reattach probe). */
   listTargets?: (endpoint: string) => Promise<string[]>;
-  /** Test seam: spawn the browser; returns a killable handle. */
+  /** Test seam: spawn the browser; returns a killable handle (pid optional —
+   * the production ChildProcess carries one, #366 teardown tree-kill uses it). */
   spawnBrowser?: (
     exe: string,
     args: string[]
-  ) => { kill: () => void; on: (ev: string, cb: (err?: Error) => void) => void };
+  ) => { kill: () => void; on: (ev: string, cb: (err?: Error) => void) => void; pid?: number };
   now?: number;
 }): Promise<LaunchForProfileResult> {
   const findExe = opts.findExe ?? findBrowserExecutable;
@@ -392,11 +406,21 @@ export async function launchForProfile(opts: {
     }
   }
 
-  const context = await connect(spawned.endpoint);
+  // Issue #366: a connect failure used to leave the freshly-spawned browser
+  // running with NO tracked handle — an orphan the stop path could never
+  // reach. Every spawn is killed when its connect fails, on every path.
+  let context: BrowserContext;
+  try {
+    context = await connect(spawned.endpoint);
+  } catch (err) {
+    try { spawned.child.kill(); } catch { /* already dead */ }
+    throw err;
+  }
   return {
     endpoint: spawned.endpoint,
     context,
     child: { kill: () => { try { spawned.child.kill(); } catch { /* dead */ } } },
+    childPid: spawned.child.pid,
     reattached: false
   };
 }
