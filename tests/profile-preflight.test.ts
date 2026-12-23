@@ -3,7 +3,7 @@ import { rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isProfileDirLocked, PROFILE_IN_USE_BLOCK } from '../src/main/profile-lock';
-import { applyStartNarration } from '../src/main/chat';
+import { applyClarifyingReply, applyStartNarration } from '../src/main/chat';
 
 /**
  * Actify replication #4 — profile-in-use pre-flight. BEFORE a run starts,
@@ -62,5 +62,20 @@ describe('PROFILE_IN_USE_BLOCK + applyStartNarration', () => {
     expect(text).toContain('Chrome profile in use');
     expect(text).toContain('close');
     expect(text.trim().endsWith('?')).toBe(true);
+  });
+
+  // Issue #376: the Applications panel is a read-only ledger now — failure
+  // narration must not point at its removed "Start applying" button.
+  it('failure narration points at chat apply intent, not the dead panel button', () => {
+    const text = applyStartNarration({ ok: false, error: 'boom' });
+    expect(text).not.toMatch(/Start applying|Applications panel/i);
+    expect(text).toMatch(/chat|ask me|say/i);
+    expect(text).toContain('boom');
+  });
+
+  it('clarifying reply points at chat apply intent, not the dead panel button', () => {
+    const text = applyClarifyingReply();
+    expect(text).not.toMatch(/Start applying|Applications panel/i);
+    expect(text).toMatch(/chat|ask me|say/i);
   });
 });

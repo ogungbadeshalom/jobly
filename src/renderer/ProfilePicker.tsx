@@ -1,9 +1,8 @@
 // Issue #153 Phase 4 — profile picker for the applications panel.
 // One dropdown + one button (issue spec: minimal surface): pick the named
 // Chrome profile the apply agent uses, create a new one (optionally seeded
-// with the user's current logins), delete the selected one. Lives beside the
-// "Start applying" control — the campaign-level place where a browser
-// profile choice belongs.
+// with the user's current logins), delete the selected one. Lives in Settings — the campaign-level place
+// where a browser profile choice belongs.
 import React, { useEffect, useState } from 'react';
 
 export interface ProfileRecordView {

@@ -1367,7 +1367,7 @@ function registerIpc(): void {
       const action = req?.action === 'cancel' ? 'cancel' : 'proceed';
       const existing = req?.planId ? plans.get(req.planId) : undefined;
       // A cancelled count-scoped plan releases its run scope — a later
-      // "Start applying" must work the whole queue again. Issue #239: release
+      // a later run start must work the whole queue again. Issue #239: release
       // to the EMPTY-set drained marker, not null — null reads as "whole
       // queue" to the auto-advance, so a cancel mid-run let it continue into
       // unplanned rows once the planned ones drained. startApplyRun re-opens
@@ -1580,7 +1580,7 @@ function registerIpc(): void {
     }
     // Issue #239: an EMPTY scope is a drained plan's "nothing may auto-start
     // until a new run re-opens it" marker. An explicit startApplyRun call
-    // (Proceed / Start applying / a new plan) IS that new run — re-open the
+    // (Proceed / a chat apply-intent / a new plan) IS that new run — re-open the
     // scope so the run works the whole queue again. A non-empty scope means
     // the plan is still live: keep filtering.
     if (plannedJobIds && plannedJobIds.size === 0) plannedJobIds = null;
