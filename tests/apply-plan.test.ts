@@ -3,6 +3,7 @@ import {
   buildPlanCard,
   applyPlanAction,
   mergePlanRows,
+  supersedePendingPlans,
   type PlanCard
 } from '../src/main/apply-plan';
 
@@ -110,5 +111,61 @@ describe('applyPlanAction', () => {
     });
     expect(res.ok).toBe(false);
     expect(res.plan?.status).toBe('pending');
+  });
+});
+
+// Issue #398: pending plan cards accumulated — each apply intent built a new
+// plan without cancelling the previous one, so multiple cards had live
+// Proceed buttons and a STALE plan (built from an earlier queue state) could
+// be started. A new plan supersedes every still-pending plan; only the latest
+// is actionable.
+describe('issue #398 — superseding pending plans', () => {
+  it('three consecutive apply intents leave exactly ONE pending plan (the latest)', () => {
+    const plans = new Map<string, PlanCard>();
+    const p1 = buildPlanCard(rows, 'ask-first');
+    const p2 = buildPlanCard(rows, 'ask-first');
+    const p3 = buildPlanCard(rows, 'ask-first');
+    plans.set(p1.id, p1);
+    supersedePendingPlans(plans, p2.id);
+    plans.set(p2.id, p2);
+    supersedePendingPlans(plans, p3.id);
+    plans.set(p3.id, p3);
+    const pending = [...plans.values()].filter((p) => p.status === 'pending');
+    expect(pending).toHaveLength(1);
+    expect(pending[0].id).toBe(p3.id);
+    expect(plans.get(p1.id)?.status).toBe('superseded');
+    expect(plans.get(p2.id)?.status).toBe('superseded');
+  });
+
+  it('already-cancelled or started plans are never re-marked superseded', () => {
+    const plans = new Map<string, PlanCard>();
+    const done = buildPlanCard(rows, 'ask-first');
+    done.status = 'started';
+    plans.set(done.id, done);
+    const superseded = supersedePendingPlans(plans, 'new-plan');
+    expect(superseded).toHaveLength(0);
+    expect(plans.get(done.id)?.status).toBe('started');
+  });
+
+  it('proceed on a superseded plan never starts a run', async () => {
+    const plan = buildPlanCard(rows, 'ask-first');
+    plan.status = 'superseded';
+    const start = vi.fn(async () => ({ ok: true, started: true, queued: 3 }));
+    const res = await applyPlanAction('proceed', plan, { start });
+    expect(start).not.toHaveBeenCalled();
+    expect(res.started).toBeFalsy();
+    expect(res.ok).toBe(false);
+    expect(res.message).toMatch(/replaced by a newer plan/i);
+  });
+
+  it('cancelling an older (superseded) plan still resolves it as cancelled', async () => {
+    const plan = buildPlanCard(rows, 'ask-first');
+    plan.status = 'superseded';
+    const start = vi.fn(async () => ({ ok: true, started: true, queued: 3 }));
+    const res = await applyPlanAction('cancel', plan, { start });
+    expect(start).not.toHaveBeenCalled();
+    expect(res.ok).toBe(true);
+    expect(res.plan?.status).toBe('cancelled');
+    expect(res.message).toMatch(/cancelled/i);
   });
 });

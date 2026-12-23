@@ -10,6 +10,12 @@ import {
 export interface PlanCardProps {
   plan: PlanCardModel;
   queue: PlanQueueRow[];
+  /**
+   * Issue #398: false for every plan card except the LATEST still-pending one.
+   * An older card keeps its Cancel (resolves inline on that card) but loses
+   * its live Proceed. Defaults to true so simple usages stay actionable.
+   */
+  actionable?: boolean;
   onProceed: (plan: PlanCardModel) => Promise<PlanActionResult> | PlanActionResult | void;
   onCancel: (plan: PlanCardModel) => Promise<PlanActionResult> | PlanActionResult | void;
 }
@@ -18,7 +24,7 @@ export interface PlanCardProps {
  * In-chat plan card (v0.4.0): an offer with buttons, not an announcement.
  * Rows re-derive their live state from the apply:queue broadcast via mergePlanRows.
  */
-export default function PlanCard({ plan, queue, onProceed, onCancel }: PlanCardProps): React.ReactElement {
+export default function PlanCard({ plan, queue, actionable = true, onProceed, onCancel }: PlanCardProps): React.ReactElement {
   const [current, setCurrent] = useState<PlanCardModel>(plan);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -90,16 +96,23 @@ export default function PlanCard({ plan, queue, onProceed, onCancel }: PlanCardP
           {message}
         </p>
       )}
+      {current.status === 'superseded' && (
+        <p className="plan-card-note" role="note" data-testid="plan-card-superseded">
+          Superseded — a newer plan card replaced this one.
+        </p>
+      )}
       {current.status === 'pending' && (
         <div className="plan-card-actions">
-          <button
-            type="button"
-            className="primary-btn"
-            disabled={busy}
-            onClick={() => void runAction('proceed')}
-          >
-            ▶ {live.buttons.proceed}
-          </button>
+          {actionable && (
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={busy}
+              onClick={() => void runAction('proceed')}
+            >
+              ▶ {live.buttons.proceed}
+            </button>
+          )}
           <button
             type="button"
             className="secondary-btn"

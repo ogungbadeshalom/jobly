@@ -103,3 +103,54 @@ describe('PlanCard', () => {
     expect(screen.getByText(/filling/i)).toBeTruthy();
   });
 });
+
+// Issue #398: only the LATEST still-pending plan card may hold a live Proceed.
+// Older cards render inert (no Proceed) but keep Cancel, which resolves
+// inline on that card — no new bottom chat message.
+describe('issue #398 — older plan cards are inert', () => {
+  it('actionable=false hides Proceed but keeps Cancel on an older pending card', () => {
+    const plan = buildPlanCard(rows, 'ask-first');
+    const onProceed = vi.fn();
+    render(
+      React.createElement(PlanCard, { plan, queue: [], actionable: false, onProceed, onCancel: vi.fn() })
+    );
+    expect(screen.queryByRole('button', { name: /proceed/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /cancel/i })).toBeTruthy();
+    expect(onProceed).not.toHaveBeenCalled();
+  });
+
+  it('cancelling an older card resolves INLINE on that card, never a new bottom message', async () => {
+    const plan = buildPlanCard(rows, 'ask-first');
+    const onCancel = vi.fn(async () => ({
+      ok: true,
+      message: 'Cancelled — nothing was started.',
+      plan: { ...plan, status: 'cancelled' as const }
+    }));
+    render(
+      React.createElement(PlanCard, { plan, queue: [], actionable: false, onProceed: vi.fn(), onCancel })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    // Inline on the card:
+    expect(await screen.findByText(/cancelled — nothing was started/i)).toBeTruthy();
+    // The card is marked cancelled — no buttons remain on it.
+    expect(screen.queryByRole('button', { name: /proceed/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /cancel/i })).toBeNull();
+  });
+
+  it('a superseded plan card renders inert with a note and no buttons', () => {
+    const plan = buildPlanCard(rows, 'ask-first');
+    const stale: PlanCardModel = { ...plan, status: 'superseded' as const };
+    render(React.createElement(PlanCard, { plan: stale, queue: [], onProceed: vi.fn(), onCancel: vi.fn() }));
+    expect(screen.getByTestId('plan-card-superseded').textContent).toMatch(/superseded/i);
+    expect(screen.queryByRole('button', { name: /proceed/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /cancel/i })).toBeNull();
+  });
+
+  it('the latest pending card (actionable, default) keeps a live Proceed', () => {
+    const plan = buildPlanCard(rows, 'ask-first');
+    render(React.createElement(PlanCard, { plan, queue: [], onProceed: vi.fn(), onCancel: vi.fn() }));
+    expect(screen.getByRole('button', { name: /proceed/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /cancel/i })).toBeTruthy();
+  });
+});
