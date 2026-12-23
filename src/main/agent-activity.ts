@@ -104,13 +104,17 @@ const MAX_EVENTS_PER_EXECUTION = 120;
 
 /**
  * Terminal-ish event types that collapse their paired "running" row
- * (tool_call → tool_completed / tool_failed) into one row.
+ * (tool_call → tool_completed / tool_failed) into one row. Issue #367:
+ * completions also pair with an open `started` row of the same operation —
+ * the chat search pipeline emits `started` for "Searching job feeds" (not
+ * tool_call), and an unpaired completion left that row running forever.
  */
-const COMPLETION_OF: Partial<Record<ActivityType, ActivityType>> = {
-  tool_completed: 'tool_call',
-  tool_failed: 'tool_call',
-  sub_completed: 'sub_started',
-  browser_navigated: 'browser_started'
+const COMPLETION_OF: Partial<Record<ActivityType, ActivityType[]>> = {
+  tool_completed: ['tool_call', 'started'],
+  tool_failed: ['tool_call', 'started'],
+  failed: ['started'],
+  sub_completed: ['sub_started'],
+  browser_navigated: ['browser_started']
 };
 
 export class AgentActivityTracker {
@@ -160,13 +164,19 @@ export class AgentActivityTracker {
         openEvent.type = clean.type;
         openEvent.durationMs = Math.max(0, clean.timestamp - openEvent.timestamp);
         if (clean.detail !== undefined) openEvent.detail = clean.detail;
+        // the row is terminal now — a late duplicate completion must not
+        // re-open it (openEvent keeps its slot; delete the open entry)
+        openMap.delete(clean.operation);
         this.notify(openEvent);
         return openEvent;
       }
       // completion with no matching open row: still record as its own row
     }
 
-    if (clean.status === 'running' && (clean.type === 'tool_call' || clean.type === 'sub_started' || clean.type === 'browser_started')) {
+    if (
+      clean.status === 'running' &&
+      (clean.type === 'tool_call' || clean.type === 'sub_started' || clean.type === 'browser_started' || clean.type === 'started')
+    ) {
       if (!openMap) {
         this.open.set(clean.executionId, new Map());
       }

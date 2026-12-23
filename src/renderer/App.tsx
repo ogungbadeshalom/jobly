@@ -44,6 +44,7 @@ import {
 import type { ApplicationRow } from '../main/apply-queue';
 import { ApplyErrorBoundary } from './apply-error-boundary';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
+import { dropRunningActivity, runningExecutionIds } from './activity-stop';
 import RunCard, { applyEventBelongsTo, RunDetachPill, runCounts } from './RunCard';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
@@ -164,6 +165,10 @@ export default function App(): React.ReactElement {
   const [streaming, setStreaming] = useState(false);
   // Round 3: real-time agent activity events (sanitized, from the main proc).
   const [activityEvents, setActivityEvents] = useState<ActivityEventView[]>([]);
+  // Issue #367: executions finalized by a run stop — late events from these
+  // (the search pipeline keeps running after a stop) must never resurrect
+  // their removed rows.
+  const stoppedExecRef = useRef<Set<string>>(new Set());
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsBusy, setJobsBusy] = useState(false);
@@ -894,6 +899,20 @@ export default function App(): React.ReactElement {
     const unsubStatus = window.jobly.onChatStatus((text) => {
       setStatusLines((prev) => [...prev, text]);
     });
+    // Issue #367: the control-plane stop transaction ends the run — finalize
+    // every still-"running" chat activity row (the stale "Searching job feeds"
+    // line) and drop stale status narration. Late events from the stopped
+    // executions are suppressed above, so the rows never come back.
+    const unsubRunStopped = window.jobly.onRunStopped?.(() => {
+      setActivityEvents((prev) => {
+        const stopped = runningExecutionIds(prev);
+        if (stopped.size > 0) {
+          stoppedExecRef.current = new Set([...stoppedExecRef.current, ...stopped]);
+        }
+        return dropRunningActivity(prev);
+      });
+      setStatusLines([]);
+    });
     // Round 3: subscribe to the agent activity stream. The subscribe reply is
     // the current snapshot (reconnect support); then events stream in.
     // Bug fix (activity persists into new chats): events are scoped by
@@ -916,6 +935,9 @@ export default function App(): React.ReactElement {
       unsubActivity = window.jobly.onAgentActivity((event) => {
         const e = event as ActivityEventView;
         if (!e || typeof e.executionId !== 'string') return;
+        // Issue #367: events from an execution the user stopped are stale —
+        // never resurrect its removed rows.
+        if (stoppedExecRef.current.has(e.executionId)) return;
         if (!belongsToActive(e.executionId)) return;
         setActivityEvents((prev) => {
           // Fix 4: the main-process tracker pairs tool_call→completed/failed by
@@ -947,6 +969,7 @@ export default function App(): React.ReactElement {
       unsubBlocker?.();
       unsubLearned?.();
       unsubStatus();
+      unsubRunStopped?.();
       unsubActivity?.();
       unsubReattach?.();
     };

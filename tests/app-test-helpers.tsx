@@ -27,6 +27,9 @@ const baseApi: Api = {
   onJobResults: () => () => {},
   // Phase-1 batch 2: run-card timeline subscription
   onRunChat: () => () => {},
+  // Issue #367: main broadcasts the stop epoch transaction; App finalizes
+  // still-running chat activity rows on it.
+  onRunStopped: () => () => {},
   onApplyQueue: () => () => {},
   onApplyReview: () => () => {},
   onDelta: () => () => {},

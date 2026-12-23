@@ -1133,6 +1133,15 @@ function registerIpc(): void {
         return r as { error: string };
       }
       const jobs = (r as { jobs: Array<{ title?: string; fit?: { score?: number } }> }).jobs;
+      // Issue #367: the search resolved — its activity row must ALWAYS get its
+      // completion event, even for zero results (the old jobs.length>0-only
+      // emit left the "Searching job feeds" row running forever).
+      emitActivity({
+        executionId,
+        type: 'tool_completed',
+        operation: 'searchJobFeeds',
+        detail: `${Array.isArray(jobs) ? jobs.length : 0} matching roles`
+      });
       // F1: when the pipeline fell back to sample jobs, say so BEFORE the
       // "Found N roles" line so the user knows these are not live listings.
       if ((r as { fallback?: boolean }).fallback) {
@@ -1140,12 +1149,6 @@ function registerIpc(): void {
       }
       if (Array.isArray(jobs) && jobs.length > 0) {
         onStatus(`Found ${jobs.length} matching roles`);
-        emitActivity({
-          executionId,
-          type: 'tool_completed',
-          operation: 'searchJobFeeds',
-          detail: `${jobs.length} matching roles`
-        });
         await delay(300);
         onStatus(`Scoring ${jobs.length} jobs against your resume…`);
         emitActivity({ executionId, type: 'tool_call', operation: 'scoreJobs' });
@@ -1801,6 +1804,13 @@ function registerIpc(): void {
       }
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+      }
+      // Issue #367: the stop transaction is the row-lifecycle end for chat
+      // activity too — the renderer finalizes still-"running" rows (a stale
+      // "Searching job feeds ▸" line) on this broadcast, and late events from
+      // the stopped executions never resurrect them.
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('apply:run-stopped');
       }
       // Issue #340 (defect B): rows excluded by an EARLIER stop are not
       // "cancelled" — report them separately so {cancelled: 0} can't read as
