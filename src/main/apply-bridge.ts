@@ -48,6 +48,127 @@ export interface SelectDisplayedOpts {
  *  - otherwise the whole (filtered) set is selected, best-fit first;
  *  - an explicit count takes the top-N of the ranked selection.
  */
+/**
+ * Issue #385: a demonstrative reference ("apply to that one", "this role")
+ * points at a SPECIFIC job even when no company/title is named. After a
+ * best-fit plan the natural antecedent of "that one" is the top-fit job.
+ */
+const DEMONSTRATIVE_RE = /\b(?:that|this)\s+(?:one|job|role|position|listing|opening)\b/i;
+
+/**
+ * Capitalized word sequences that may name a job/company ("Pixel Works",
+ * "Data Scientist"). Stopwords strip chatter like "I" / "Apply" so a bare
+ * demonstrative ("apply to that one") yields no false candidates.
+ */
+const CAP_SEQ_RE = /\b[A-Z][a-zA-Z&.'’-]+(?:\s+[A-Z][a-zA-Z&.'’-]+)*/g;
+const REF_STOPWORDS = new Set([
+  'i', 'the', 'a', 'an', 'apply', 'please', 'hey', 'jobly', 'best', 'one',
+  'ones', 'fit', 'jobs', 'job', 'role', 'roles', 'that', 'this', 'it', 'its',
+  'my', 'queue', 'search', 'results', 'result', 'them', 'all'
+]);
+
+function properNounCandidates(message: string): string[] {
+  const out: string[] = [];
+  for (const m of message.match(CAP_SEQ_RE) ?? []) {
+    const t = m.trim();
+    if (!t) continue;
+    const words = t.toLowerCase().split(/\s+/);
+    if (words.every((w) => REF_STOPWORDS.has(w))) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+const mentionsAnyRow = (
+  candidates: string[],
+  rows: Array<{ title: string; company: string }>
+): boolean => {
+  for (const c of candidates) {
+    const lc = c.toLowerCase();
+    for (const j of rows) {
+      if (j.company.toLowerCase().includes(lc) || lc.includes(j.company.toLowerCase())) return true;
+      if (j.title.toLowerCase().includes(lc) || lc.includes(j.title.toLowerCase())) return true;
+    }
+  }
+  return false;
+};
+
+export interface DisplayReferenceMatch {
+  /** Validated rows the message specifically refers to (may be empty). */
+  matched: Array<ReturnType<typeof validateApprovalJob>>;
+  /** True when the message references a SPECIFIC job (named or demonstrative). */
+  referenced: boolean;
+  /**
+   * True when the message is a specific reference that matched NO displayed
+   * row — the caller must say so plainly instead of planning everything.
+   */
+  unmatched: boolean;
+}
+
+/**
+ * Detect whether an apply-intent message references a specific displayed job
+ * and, if so, which rows it names. Pure detection — no queue side effects.
+ *  - a named title/company substring match wins (exact rows);
+ *  - otherwise a demonstrative ("that one") picks the top-fit row;
+ *  - a demonstrative with no displayed row to point at is `unmatched`;
+ *  - no specific reference at all ("the best ones") → referenced: false.
+ */
+export function matchDisplayedReference(
+  displayed: unknown,
+  message: string
+): DisplayReferenceMatch {
+  if (!Array.isArray(displayed)) return { matched: [], referenced: false, unmatched: false };
+  const lower = typeof message === 'string' ? message.toLowerCase() : '';
+
+  const valid: Array<ReturnType<typeof validateApprovalJob>> = [];
+  for (const raw of displayed) {
+    try {
+      valid.push(validateApprovalJob(raw));
+    } catch {
+      // Not a real job row (or a hostile payload) — never bridge it.
+    }
+  }
+  const scoreOf = (j: { fitScore: number | null }): number =>
+    typeof j.fitScore === 'number' ? j.fitScore : -1;
+  const ranked = [...valid].sort((a, b) => scoreOf(b) - scoreOf(a));
+
+  // Named reference: title and/or company substring (same rule as #382).
+  const named = ranked.filter(
+    (j) =>
+      (j.title.length > 2 && lower.includes(j.title.toLowerCase())) ||
+      (j.company.length > 2 && lower.includes(j.company.toLowerCase()))
+  );
+  if (named.length > 0) return { matched: named, referenced: true, unmatched: false };
+
+  // Issue #385: a message that NAMES a job/company which matches no displayed
+  // row is a specific reference that matched nothing — say so plainly, never
+  // fall back to the whole set. Detected via capitalized candidates ("the
+  // Data Scientist at Initech") that don't overlap any displayed title/company.
+  const candidates = properNounCandidates(typeof message === 'string' ? message : '');
+  if (candidates.length > 0 && !mentionsAnyRow(candidates, ranked)) {
+    return { matched: [], referenced: true, unmatched: true };
+  }
+
+  // Demonstrative without a name: "that one" points at a specific job — the
+  // top-fit displayed row after a best-fit plan. Nothing displayed to point
+  // at → a specific reference that matched nothing.
+  if (DEMONSTRATIVE_RE.test(lower)) {
+    if (ranked.length > 0) return { matched: [ranked[0]], referenced: true, unmatched: false };
+    return { matched: [], referenced: true, unmatched: true };
+  }
+
+  return { matched: [], referenced: false, unmatched: false };
+}
+
+/**
+ * Issue #385: scope a plan card to a set of referenced job ids. Returns a NEW
+ * plan (the prior card is never mutated) whose jobs are only the referenced
+ * ones — a single-job apply intent must replace, not reuse, the full plan.
+ */
+export function scopePlanToJobIds<T extends { jobId: string }>(plan: T, jobIds: Set<string>): T {
+  return { ...plan, jobs: plan.jobs.filter((j) => jobIds.has(j.jobId)) };
+}
+
 export function selectDisplayedJobsForApply(
   displayed: unknown,
   opts: SelectDisplayedOpts
@@ -84,17 +205,11 @@ export function selectDisplayedJobsForApply(
     typeof j.fitScore === 'number' ? j.fitScore : -1;
   const ranked = [...scoped].sort((a, b) => scoreOf(b) - scoreOf(a));
 
-  // 4. Per-job reference: the message names a displayed job by title and/or
-  //    company ("I like the Frontend Engineer at Pixel Works — apply to that
-  //    one"). Only the named rows are bridged. A bare reference with NO match
-  //    falls through to the whole set ("apply to the best ones" names nothing).
-  const lower = message.toLowerCase();
-  const named = ranked.filter(
-    (j) =>
-      (j.title.length > 2 && lower.includes(j.title.toLowerCase())) ||
-      (j.company.length > 2 && lower.includes(j.company.toLowerCase()))
-  );
-  const selected = named.length > 0 ? named : ranked;
+  // 4. Per-job reference (#385): a named title/company or a demonstrative
+  //    ("that one") selects exactly the referenced rows; an unscoped apply
+  //    intent ("the best ones") selects the whole set.
+  const ref = matchDisplayedReference(ranked, message);
+  const selected = ref.matched.length > 0 ? ref.matched : ranked;
 
   // 5. Explicit count → top-N of the selection.
   const count =

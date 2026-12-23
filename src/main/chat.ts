@@ -28,6 +28,11 @@ export interface ApplyStartOutcome {
   pendingConfirmation?: boolean;
   /** Issue #379: how many jobs were bridged from displayed chat-search results. */
   bridgedFromSearch?: number;
+  /**
+   * Issue #385: the message referenced a SPECIFIC job (named or "that one")
+   * that matched no displayed result — answered plainly, no plan built.
+   */
+  noMatchedJob?: boolean;
   /** Structured plan card returned to the renderer for in-chat rendering. */
   plan?: PlanCard;
 }
@@ -171,6 +176,12 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
       return `I can't start applying yet — ${missing} is missing. Open Settings and fill it in, then ask me again.`;
     }
     return `I couldn't start the apply run${outcome.error ? `: ${outcome.error}` : ''}. Try again — say "apply to the jobs in my queue" here in chat, or use the plan card's Proceed.`;
+  }
+  // Issue #385: a specific reference ("that one", a named company) that
+  // matched NO displayed job must be answered plainly — never narrated as a
+  // 0-job plan, and never falling back to planning the whole set.
+  if (outcome.noMatchedJob) {
+    return "I couldn't find that job in the search results above — nothing was planned. Name one of the displayed roles (for example \"the Frontend Engineer at Pixel Works\"), or say \"apply to the best ones\" to plan them all.";
   }
   if (outcome.pendingConfirmation) {
     const n = outcome.queued ?? outcome.plan?.jobs.length ?? 0;

@@ -6,7 +6,7 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile, resumesDir, storedResumePath } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
-import { selectDisplayedJobsForApply } from './apply-bridge';
+import { matchDisplayedReference, scopePlanToJobIds, selectDisplayedJobsForApply } from './apply-bridge';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
@@ -1225,6 +1225,16 @@ function registerIpc(): void {
         // fall back to the whole queue.
         const scope = parseJobScope(text);
         let plan = buildCurrentPlan(mode, count, scope);
+        // Issue #385: does the message reference a SPECIFIC displayed job
+        // (a named company/title, or a demonstrative "that one")? Such a
+        // reference must scope the plan to that job even when the queue
+        // already holds an earlier plan's jobs — the prior full plan is
+        // replaced, never re-narrated.
+        const displayed = lastJobs as { jobs?: unknown[]; chatInitiated?: boolean } | null;
+        const ref =
+          displayed?.chatInitiated && Array.isArray(displayed.jobs)
+            ? matchDisplayedReference(displayed.jobs, text)
+            : { matched: [], referenced: false, unmatched: false };
         // Issue #379: apply intent over DISPLAYED chat-search results. A
         // chat-initiated search is display-only (#375 — never auto-enqueued),
         // so an apply intent on a fresh profile used to build an EMPTY plan
@@ -1232,8 +1242,49 @@ function registerIpc(): void {
         // bridge exactly the referenced displayed results into the queue at
         // this moment (user-initiated, not auto), then rebuild the plan.
         let bridgedFromSearch: number | undefined;
-        if (plan.jobs.length === 0) {
-          const displayed = lastJobs as { jobs?: unknown[]; chatInitiated?: boolean } | null;
+        if (ref.referenced && ref.matched.length === 0) {
+          // Issue #385: a specific reference matching NO displayed job is
+          // answered plainly — no plan, and never the whole set as fallback.
+          return { ok: true, started: false, queued: 0, noMatchedJob: true };
+        }
+        if (ref.matched.length > 0) {
+          const queuedIds = new Set(
+            (applyStore!.list() as Array<{ job_id?: string }>).map((r) => r.job_id)
+          );
+          let bridged = 0;
+          for (const safe of ref.matched) {
+            approvals!.approve(safe);
+            if (!queuedIds.has(safe.id)) {
+              try {
+                applyStore!.enqueue({
+                  id: safe.id,
+                  title: safe.title,
+                  company: safe.company,
+                  url: safe.url,
+                  source: safe.source,
+                  fitScore: safe.fitScore
+                });
+                bridged++;
+              } catch {
+                // approvals.db already has it; the rebuild below re-reads the
+                // queue — an enqueue hiccup must not fail the apply intent.
+              }
+            }
+          }
+          if (bridged > 0) bridgedFromSearch = bridged;
+          for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+          }
+          plan = buildCurrentPlan(mode, count, scope);
+          // #385: scope the plan (and the run, via plannedJobIds) to the
+          // referenced jobs only. A reference that survives validation but
+          // isn't queueable anymore (already submitted/failed) plans nothing
+          // — that must never fall through to running the WHOLE queue.
+          plan = scopePlanToJobIds(plan, new Set(ref.matched.map((j) => j.id)));
+          if (plan.jobs.length === 0) {
+            return { ok: true, started: false, queued: 0, noMatchedJob: true };
+          }
+        } else if (plan.jobs.length === 0) {
           const selected =
             displayed?.chatInitiated && Array.isArray(displayed.jobs)
               ? selectDisplayedJobsForApply(displayed.jobs, { message: text, count, scope })
@@ -1262,7 +1313,8 @@ function registerIpc(): void {
             plan = buildCurrentPlan(mode, count, scope);
           }
         }
-        plannedJobIds = count || scope ? new Set(plan.jobs.map((j) => j.jobId)) : null;
+        plannedJobIds =
+          count || scope || ref.matched.length > 0 ? new Set(plan.jobs.map((j) => j.jobId)) : null;
         plans.set(plan.id, plan);
         // Issue #340: a scope naming no queued job matches NOTHING — hold the
         // (empty) plan for confirmation even in full-auto. Falling through to
