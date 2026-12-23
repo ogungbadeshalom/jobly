@@ -281,6 +281,71 @@ describe('SettingsModal', () => {
     expect(swept).not.toMatch(/apiKey|api_key|token|password|baseUrl|JOBLY_|JOBPOND_|captchaCreds|captchaKey/);
   });
 
+  it('issue #407: Email tab hydrates saved host/user/port and marks the password as saved', async () => {
+    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    const host = (await screen.findByLabelText('IMAP host')) as HTMLInputElement;
+    const port = screen.getByLabelText('IMAP port') as HTMLInputElement;
+    const user = screen.getByLabelText('Email address') as HTMLInputElement;
+    const pass = screen.getByLabelText('App password') as HTMLInputElement;
+    await waitFor(() => expect(host.value).toBe('imap.gmail.com'));
+    expect(port.value).toBe('993');
+    expect(user.value).toBe('ada@example.com');
+    // Password never hydrates (secret stays in main) — but the field shows
+    // that one is saved instead of looking empty.
+    expect(pass.value).toBe('');
+    expect(pass.placeholder).toMatch(/saved/i);
+  });
+
+  it('issue #407: Email tab starts blank when no config is saved', async () => {
+    __setApiOverride({
+      getSettings: () =>
+        Promise.resolve(settingsFixture({ emailConfigured: false, email: null }))
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    const host = (await screen.findByLabelText('IMAP host')) as HTMLInputElement;
+    await waitFor(() => expect(host.value).toBe(''));
+  });
+
+  it('issue #407: save without retyping the password keeps the stored credential', async () => {
+    const setEmailConfig = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      setEmailConfig
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    await waitFor(() =>
+      expect((screen.getByLabelText('IMAP host') as HTMLInputElement).value).toBe('imap.gmail.com')
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save email access' }));
+    await waitFor(() => expect(setEmailConfig).toHaveBeenCalled());
+    const sent = setEmailConfig.mock.calls[0][0] as Record<string, unknown>;
+    expect(sent).toMatchObject({ host: 'imap.gmail.com', port: 993, user: 'ada@example.com' });
+    // Blank password = "keep the stored one" sentinel, never a wipe.
+    expect(sent.password).toBe('');
+    expect(await screen.findByText('Email access saved')).toBeTruthy();
+  });
+
+  it('issue #407: explicit two-step remove clears the config', async () => {
+    const clearEmailConfig = vi.fn(() => Promise.resolve({ ok: true }));
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      clearEmailConfig
+    });
+    render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
+    await screen.findByRole('tab', { name: 'Email access' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Email access' }));
+    fireEvent.click(screen.getByTestId('remove-email-btn'));
+    fireEvent.click(screen.getByTestId('remove-email-btn'));
+    await waitFor(() => expect(clearEmailConfig).toHaveBeenCalled());
+  });
+
   it('does not render when closed', () => {
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
     render(React.createElement(SettingsModal, { open: false, onClose: () => {} }));

@@ -21,7 +21,7 @@ import { classifyTaxonomy } from './failure-taxonomy';
 import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
-import { EmailCredentialStore } from './email-credentials';
+import { EmailCredentialStore, resolveEmailSavePassword } from './email-credentials';
 import { CaptchaCredentialStore } from './captcha-credentials';
 import { resolveCaptchaApiKey } from './config';
 import { EmailStore } from './email-store';
@@ -2158,12 +2158,18 @@ function registerIpc(): void {
     return { ok: true };
   });
 
-  ipcMain.handle('settings:setEmail', (_e, config) => {
+  ipcMain.handle('settings:setEmail', async (_e, config) => {
     const c = (config ?? {}) as Record<string, unknown>;
     const host = String(c.host ?? '').trim();
     const port = Number(c.port ?? 993);
     const user = String(c.user ?? '').trim();
-    const password = String(c.password ?? '').trim();
+    // Issue #407: a blank password is a "keep the stored credential" sentinel,
+    // not a wipe — resolve it from the encrypted store for the same user.
+    const password = await resolveEmailSavePassword(
+      String(c.password ?? ''),
+      user,
+      (id) => emailCreds!.getAccount(id)
+    );
     if (!host || !user || !password || !Number.isFinite(port) || port <= 0) {
       return { ok: false, error: 'host, port, user and password are required' };
     }

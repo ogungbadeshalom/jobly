@@ -109,6 +109,17 @@ export default function SettingsModal(props: {
     const s = (await window.jobly.getSettings()) as SettingsView;
     setSettings(s);
     setProfileDraft(s.profile);
+    // Issue #407: hydrate the email draft from the saved config so the Email
+    // tab shows what is stored (host/user/port) instead of a blank form whose
+    // Save would clobber the working config. The password NEVER hydrates —
+    // it lives in main (safeStorage) — so a blank field means "keep the
+    // stored password" on save, and "Remove email access" is the only
+    // clearing path.
+    setEmailDraft(
+      s.email
+        ? { host: s.email.host, port: String(s.email.port), user: s.email.user, password: '' }
+        : { host: '', port: '993', user: '', password: '' }
+    );
   };
 
   useEffect(() => {
@@ -440,6 +451,11 @@ export default function SettingsModal(props: {
                   type="password"
                   value={emailDraft.password}
                   onChange={(e) => setEmailDraft({ ...emailDraft, password: e.target.value })}
+                  placeholder={
+                    settings.email?.hasPassword
+                      ? '•••••••• (saved — leave blank to keep)'
+                      : 'App password'
+                  }
                 />
                 <button className="primary-btn" onClick={saveEmail}>
                   Save email access

@@ -134,3 +134,23 @@ export class EmailCredentialStore {
     this.save([]);
   }
 }
+
+/**
+ * Issue #407: resolve the effective app password for an Email access save.
+ * A typed password wins (trimmed). A blank password is a "keep the stored
+ * credential" sentinel — it resolves to the stored password for the same
+ * user, or null when there is none (caller rejects the save). Never returns
+ * a wiped/empty credential: a blank save can no longer destroy a working
+ * config.
+ */
+export async function resolveEmailSavePassword(
+  password: string,
+  user: string,
+  getAccount: (id: string) => Promise<EmailAccountInput | null>
+): Promise<string | null> {
+  const trimmed = String(password ?? '').trim();
+  if (trimmed !== '') return trimmed;
+  const stored = await getAccount(user);
+  const storedPassword = String(stored?.password ?? '').trim();
+  return storedPassword !== '' ? storedPassword : null;
+}
