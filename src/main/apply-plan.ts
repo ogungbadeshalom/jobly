@@ -87,7 +87,14 @@ function actionFor(state: string, excluded: boolean): string {
 export function buildPlanCard(
   rows: PlanSourceRow[],
   modeInput: unknown,
-  opts: { id?: string; count?: number | null; companies?: string[] | null; excludedCompanies?: string[] | null } = {}
+  opts: {
+    id?: string;
+    count?: number | null;
+    companies?: string[] | null;
+    excludedCompanies?: string[] | null;
+    /** Issue #397: role/title exclusion terms, matched against job titles. */
+    excludedTitles?: string[] | null;
+  } = {}
 ): PlanCard {
   const mode = normalizeAutonomyMode(modeInput);
   // Issue #340 defect 2: company scope applies BEFORE the count. "apply to the
@@ -104,6 +111,15 @@ export function buildPlanCard(
     const banned = new Set(opts.excludedCompanies.map((c) => c.toLowerCase()));
     for (let i = scoped.length - 1; i >= 0; i--) {
       if (banned.has(String(scoped[i].company).toLowerCase())) scoped.splice(i, 1);
+    }
+  }
+  // Issue #397: role/title exclusions ("except the barista role") — the
+  // term matches job TITLES, case-insensitive substring.
+  if (Array.isArray(opts.excludedTitles) && opts.excludedTitles.length > 0) {
+    const bannedTitles = opts.excludedTitles.map((t) => t.toLowerCase()).filter((t) => t.length > 1);
+    for (let i = scoped.length - 1; i >= 0; i--) {
+      const title = String(scoped[i].title).toLowerCase();
+      if (bannedTitles.some((t) => title.includes(t))) scoped.splice(i, 1);
     }
   }
   // Explicit count ("apply to the 3 best-fit jobs"): plan only the top-N
@@ -133,7 +149,9 @@ export function buildPlanCard(
       ? `only: ${opts.companies.join(', ')}`
       : opts.excludedCompanies && opts.excludedCompanies.length > 0
         ? `excluding: ${opts.excludedCompanies.join(', ')}`
-        : undefined;
+        : opts.excludedTitles && opts.excludedTitles.length > 0
+          ? `excluding: ${opts.excludedTitles.join(', ')}`
+          : undefined;
   return {
     id: opts.id ?? `plan-${Date.now()}-${++planSeq}`,
     title: planHeading(jobs, scopeNote),

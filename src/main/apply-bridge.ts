@@ -29,6 +29,8 @@ export interface BridgeDisplayJob {
 export interface BridgeScope {
   companies: string[];
   excluded: string[];
+  /** Issue #397: role/title exclusion terms, matched against job titles. */
+  excludedTitles?: string[];
 }
 
 export interface SelectDisplayedOpts {
@@ -129,7 +131,14 @@ export function matchDisplayedReference(
   // which killed #381/#383's exclusion scoping. An exclusion list means the
   // plan = the set minus the exclusions, never a named-job lookup. Inclusion
   // scopes ("only: Acme Corp") still are specific references.
-  if ((parseJobScope(typeof message === 'string' ? message : '')?.excluded.length ?? 0) > 0) {
+  if (
+    (parseJobScope(typeof message === 'string' ? message : '')?.excluded.length ?? 0) > 0 ||
+    // Issue #397: role/title exclusions ("except the barista role") are also
+    // things to LEAVE OUT — never a named-reference lookup. Without this, the
+    // excluded role's TITLE would "match" the displayed row and scope the
+    // plan to the excluded job itself.
+    (parseJobScope(typeof message === 'string' ? message : '')?.excludedTitles.length ?? 0) > 0
+  ) {
     return { matched: [], referenced: false, unmatched: false };
   }
 
@@ -209,6 +218,13 @@ export function selectDisplayedJobsForApply(
     if (Array.isArray(scope?.excluded) && scope!.excluded.length > 0) {
       const banned = new Set(scope!.excluded.map((c) => c.toLowerCase()));
       if (banned.has(j.company.toLowerCase())) return false;
+    }
+    // Issue #397: role/title exclusions — case-insensitive title substring.
+    if (Array.isArray(scope?.excludedTitles) && scope!.excludedTitles.length > 0) {
+      const titleLower = j.title.toLowerCase();
+      if (scope!.excludedTitles.some((t) => t.length > 1 && titleLower.includes(t.toLowerCase()))) {
+        return false;
+      }
     }
     return true;
   });

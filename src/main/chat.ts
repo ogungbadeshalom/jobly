@@ -33,6 +33,12 @@ export interface ApplyStartOutcome {
    * that matched no displayed result — answered plainly, no plan built.
    */
   noMatchedJob?: boolean;
+  /**
+   * Issue #397 (fail-closed): an exclusion clause was detected but could not
+   * be resolved to any queued row — nothing was planned; ask the user to
+   * clarify which company/role to skip.
+   */
+  clarifyExclusion?: boolean;
   /** Structured plan card returned to the renderer for in-chat rendering. */
   plan?: PlanCard;
 }
@@ -180,6 +186,11 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
   // Issue #385: a specific reference ("that one", a named company) that
   // matched NO displayed job must be answered plainly — never narrated as a
   // 0-job plan, and never falling back to planning the whole set.
+  // Issue #397 (fail-closed per #369): a detected-but-unresolved exclusion
+  // must never narrate a plan of the whole set — ask which rows to skip.
+  if (outcome.clarifyExclusion) {
+    return 'I detected an exclusion in your message but couldn\'t match it to any queued job, so nothing was planned. Which company or role should I skip? For example "exclude Acme Corp" or "except the barista role" — or say "apply to all of them" to plan everything.';
+  }
   if (outcome.noMatchedJob) {
     return "I couldn't find that job in the search results above — nothing was planned. Name one of the displayed roles (for example \"the Frontend Engineer at Pixel Works\"), or say \"apply to the best ones\" to plan them all.";
   }
