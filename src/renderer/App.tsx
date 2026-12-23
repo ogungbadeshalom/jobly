@@ -800,7 +800,11 @@ export default function App(): React.ReactElement {
         if (!isFresh && !isChatInitiated) void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
-      setJobsOpen(true);
+      // Issue #386: a fresh-sweep payload (silent launch sweep / chat sweep) is
+      // DISPLAY-ONLY — the results land in the panel state and the Jobs entry
+      // point opens them on demand, but the modal never auto-opens over chat
+      // (#375/#382 display-only rules; a virgin profile gets chat, not modals).
+      if (!isFresh) setJobsOpen(true);
     });
     const unsubQueue = window.jobly.onApplyQueue((rows) => {
       const next = (rows as ApplicationRowView[]) ?? [];

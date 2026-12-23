@@ -1201,6 +1201,19 @@ body {
 /* â”€â”€ v2: Onboarding wizard â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 /* Fixed height keeps the wizard from resizing between steps; the modal itself scrolls. */
 .onboarding-modal { width: 520px; height: 560px; max-width: 92vw; max-height: 85vh; overflow-y: auto; padding: 24px; }
+/* Issue #386: chat-first onboarding — a docked card, not a blocking overlay.
+   The dock covers nothing: pointer-events:none lets clicks/focus pass through
+   everywhere except the card itself, so the composer stays usable while the
+   wizard is open. */
+.onboarding-dock {
+  position: fixed; top: 16px; right: 16px; z-index: 200;
+  pointer-events: none;
+}
+.onboarding-dock .onboarding-modal {
+  pointer-events: auto;
+  height: auto; max-height: min(560px, calc(100vh - 32px));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
 .onboarding-head {
   display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
 }
