@@ -26,6 +26,8 @@ export interface ApplyStartOutcome {
   error?: string;
   /** Ask-first: plan rendered, run waits for Proceed. */
   pendingConfirmation?: boolean;
+  /** Issue #379: how many jobs were bridged from displayed chat-search results. */
+  bridgedFromSearch?: number;
   /** Structured plan card returned to the renderer for in-chat rendering. */
   plan?: PlanCard;
 }
@@ -173,7 +175,17 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
   if (outcome.pendingConfirmation) {
     const n = outcome.queued ?? outcome.plan?.jobs.length ?? 0;
     if (n === 0 && outcome.plan?.scopeNote) return `No queued job matches that scope (${outcome.plan.scopeNote}) — nothing was planned. Check the company names and try again.`;
-    return `Here's the plan — ${n} job${n === 1 ? '' : 's'} queued, best-fit first. Click "Proceed" to start; nothing runs until you do.`;
+    // Issue #379: an apply intent that couldn't build a plan must never be
+    // narrated as a 0-job plan card (the old dead end). Say exactly why.
+    if (n === 0) {
+      return "I couldn't build a plan — nothing is queued and there are no displayed search results to apply to. Search for jobs first (for example \"find me frontend roles\"), then say \"apply to the best ones\".";
+    }
+    // Issue #379: when the plan came from bridging displayed chat-search
+    // results, say so — the narration must match what actually happened.
+    const source = outcome.bridgedFromSearch
+      ? `I queued ${n} job${n === 1 ? '' : 's'} from the search results above. `
+      : '';
+    return `${source}Here's the plan — ${n} job${n === 1 ? '' : 's'} queued, best-fit first. Click "Proceed" to start; nothing runs until you do.`;
   }
   if (!outcome.started || (outcome.queued ?? 0) === 0) {
     return 'Your apply queue is empty — nothing to apply to right now. Search for jobs first, then ask me to apply.';

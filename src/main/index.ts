@@ -6,6 +6,7 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile, resumesDir, storedResumePath } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
+import { selectDisplayedJobsForApply } from './apply-bridge';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
@@ -1223,7 +1224,44 @@ function registerIpc(): void {
         // works exactly the scoped rows — a scoped empty plan must never
         // fall back to the whole queue.
         const scope = parseJobScope(text);
-        const plan = buildCurrentPlan(mode, count, scope);
+        let plan = buildCurrentPlan(mode, count, scope);
+        // Issue #379: apply intent over DISPLAYED chat-search results. A
+        // chat-initiated search is display-only (#375 — never auto-enqueued),
+        // so an apply intent on a fresh profile used to build an EMPTY plan
+        // and dead-end. The apply message itself IS the user's confirmation:
+        // bridge exactly the referenced displayed results into the queue at
+        // this moment (user-initiated, not auto), then rebuild the plan.
+        let bridgedFromSearch: number | undefined;
+        if (plan.jobs.length === 0) {
+          const displayed = lastJobs as { jobs?: unknown[]; chatInitiated?: boolean } | null;
+          const selected =
+            displayed?.chatInitiated && Array.isArray(displayed.jobs)
+              ? selectDisplayedJobsForApply(displayed.jobs, { message: text, count, scope })
+              : [];
+          if (selected.length > 0) {
+            for (const safe of selected) {
+              approvals!.approve(safe);
+              try {
+                applyStore!.enqueue({
+                  id: safe.id,
+                  title: safe.title,
+                  company: safe.company,
+                  url: safe.url,
+                  source: safe.source,
+                  fitScore: safe.fitScore
+                });
+              } catch {
+                // approvals.db already has it; the rebuild below re-reads the
+                // queue — an enqueue hiccup must not fail the apply intent.
+              }
+            }
+            for (const win of BrowserWindow.getAllWindows()) {
+              if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+            }
+            bridgedFromSearch = selected.length;
+            plan = buildCurrentPlan(mode, count, scope);
+          }
+        }
         plannedJobIds = count || scope ? new Set(plan.jobs.map((j) => j.jobId)) : null;
         plans.set(plan.id, plan);
         // Issue #340: a scope naming no queued job matches NOTHING — hold the
@@ -1236,7 +1274,8 @@ function registerIpc(): void {
             started: false,
             queued: 0,
             pendingConfirmation: true,
-            plan
+            plan,
+            ...(bridgedFromSearch ? { bridgedFromSearch } : {})
           };
         }
         if (waitsForProceed(mode)) {
@@ -1245,13 +1284,14 @@ function registerIpc(): void {
             started: false,
             queued: plan.jobs.length,
             pendingConfirmation: true,
-            plan
+            plan,
+            ...(bridgedFromSearch ? { bridgedFromSearch } : {})
           };
         }
         const outcome = await startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID, chatId: conversationId });
         if (outcome.ok && outcome.started) plan.status = 'started';
         plans.set(plan.id, plan);
-        return { ...outcome, plan };
+        return { ...outcome, plan, ...(bridgedFromSearch ? { bridgedFromSearch } : {}) };
       },
       // Issue #265: queue-management intents act on queue state through the
       // panel's own actions. Destructive wipes arm first (issue #189's two-step
