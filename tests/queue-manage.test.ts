@@ -85,6 +85,51 @@ describe('QueueManager — issue #265', () => {
     expect(r.message).toMatch(/Nothing was running/i);
   });
 
+  // Issue #402: with NO run live, "stop"/"pause the run" must NOT report the
+  // last run's stop partition ("Stopped. 3 skipped.") — the partition is only
+  // valid for a run this action actually stopped. The narration says plainly
+  // there is no active run, and the stop mechanics never fire.
+  describe('issue #402 — no active run', () => {
+    it('stop() with no run live says "No active run" and never emits a partition', () => {
+      const deps = makeDeps([row('q1', 'queued'), row('q2', 'queued'), row('q3', 'queued')]);
+      deps.runLive = () => false;
+      const m = new QueueManager(deps);
+      const r = m.stop();
+      expect(r.ok).toBe(true);
+      expect(r.message).toMatch(/no active run/i);
+      expect(r.message).not.toMatch(/Stopped\./);
+      expect(r.message).not.toMatch(/skipped/i);
+      expect(deps.calls).toEqual([]); // stopAll never fires — nothing to stop
+    });
+
+    it('stop() with no run live and an idle queue says the same, no history narration', () => {
+      const deps = makeDeps([row('s1', 'submitted')]);
+      deps.runLive = () => false;
+      const m = new QueueManager(deps);
+      const r = m.stop();
+      expect(r.message).toMatch(/no active run/i);
+      expect(r.message).not.toMatch(/Stopped\./);
+    });
+
+    it('regression: stop() with a run live still reports the exact partition', () => {
+      const deps = makeDeps([
+        row('f1', 'filling'),
+        row('x1', 'failed'),
+        row('c1', 'filling'),
+        row('q1', 'queued'),
+        row('e1', 'queued', 1),
+        row('s1', 'submitted')
+      ]);
+      deps.runLive = () => true;
+      const m = new QueueManager(deps);
+      const r = m.stop();
+      expect(r.ok).toBe(true);
+      expect(r.message).toMatch(/Stopped\. 2 cancelled, 1 skipped, 1 already excluded, 1 failed, 1 submitted/);
+      // filled + failed + cancelled + skipped + excluded = total (6)
+      expect(deps.calls).toEqual(['stopAll']);
+    });
+  });
+
   it('armWipe() arms and asks; confirmWipe() then excludes queued + removes dead rows', () => {
     const deps = makeDeps([
       row('q1', 'queued'),

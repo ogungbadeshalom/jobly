@@ -41,6 +41,13 @@ export interface QueueManagerDeps {
    * cancelled and 35 were merely skipped (still queued, just excluded).
    */
   stopAll: () => { ok: boolean; cancelled?: number; skipped?: number; error?: string };
+  /**
+   * Issue #402: the DB control table is the authority for "a run is live"
+   * (apply:run-live). When provided and false, stop() narrates "No active
+   * run" and never emits a stop partition — the partition is only valid for
+   * a run this action actually stopped.
+   */
+  runLive?: () => boolean;
   /** Remove one terminal row (apply:remove-row mechanics, issue #188). */
   removeRow: (jobId: string) => { ok: boolean; error?: string };
   /** Set the exclusion flag (apply:toggle-excluded mechanics). */
@@ -156,6 +163,13 @@ export class QueueManager {
   /** "stop the run" — global stop via the panel's own stop mechanics. */
   stop(): QueueManageResult {
     this.armed = false;
+    // Issue #402: no run live → nothing this action can stop. Narrate that
+    // plainly and never emit a stop partition ("Stopped. N skipped." was
+    // reporting a stop of a run that doesn't exist — leftover queued rows
+    // from a previous run are NOT a live run).
+    if (this.deps.runLive && !this.deps.runLive()) {
+      return { ok: true, message: 'No active run — nothing to pause or stop.' };
+    }
     // Issue #362: snapshot the queue BEFORE the stop so the narration
     // partitions the whole queue (filled + failed + cancelled + skipped +
     // excluded = total) instead of only the rows this stop touched.
