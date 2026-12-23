@@ -943,6 +943,13 @@ export class ApplyAgent {
     // (the CDP driver kills the child it spawned inside driver.close()).
   }
 
+  /** Issue #366: the OS pid of the browser the current driver spawned (the
+   * shell's stop path feeds it to the tree-kill fallback). Undefined when no
+   * driver is live or the session was reattached (not ours to kill). */
+  spawnedPid(): number | undefined {
+    return this.driver?.spawnedPid?.();
+  }
+
   /**
    * Issue #248: called after a row failed with a user-facing reason. On the
    * 3rd consecutive identical reason, pause the remaining queued rows and

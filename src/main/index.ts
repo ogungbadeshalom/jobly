@@ -33,6 +33,12 @@ import { resolveUnknownSubmit } from './verify-unknown';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
 import { readSession } from './profile-session';
+import {
+  reapOrphanChrome,
+  protectedProfileDirs,
+  listChromeProcesses,
+  killTreePid
+} from './chrome-reaper';
 import { anyProfileDirLocked, PROFILE_IN_USE_BLOCK, profileInUseMessage } from './profile-lock';
 import { ProfileData, deriveFirstLastName } from './field-mapping';
 import { deriveProfile } from './resume-parse';
@@ -531,6 +537,28 @@ async function initStore(): Promise<void> {
     chromeProfileRoot,
     path.join(process.env.LOCALAPPDATA ?? '', 'Google\\Chrome\\User Data')
   );
+
+  // Issue #366: orphan-Chrome reaper — defense in depth behind the driver's
+  // own teardown. Runs ONCE here (a previous session's stop-during-OPENING or
+  // untracked-spawn leak left chrome.exe running; run.json's chromePid hint
+  // was always 0, so the #340 hint sweep could never fire on it) and then
+  // every 30s. Kills ONLY chrome.exe whose --user-data-dir points inside the
+  // chrome-profile root — the user's own Chrome is never touched — and only
+  // while no run is live (the control-table gate). A fresh reattach session
+  // (#153 Phase 3) is left alive for its staleness window.
+  {
+    const reapOrphans = () => {
+      void reapOrphanChrome(chromeProfileRoot, {
+        listChrome: listChromeProcesses,
+        killTree: killTreePid,
+        runLive: () => applyStore?.controlAutopilotOn() ?? false,
+        protectedDirs: () => protectedProfileDirs(chromeProfileRoot)
+      }).catch(() => { /* best-effort sweep */ });
+    };
+    reapOrphans();
+    const orphanReaper = setInterval(reapOrphans, 30_000);
+    orphanReaper.unref?.();
+  }
 
   agent = new ApplyAgent({
     applyStore,
@@ -1791,7 +1819,10 @@ function registerIpc(): void {
       // blocks the deferred advance singleFlight schedules after the guard
       // releases. Cleared only by an explicit user restart.
       agent!.stopRun();
-      void killApplyBrowser(agent!);
+      // Issue #366: feed the spawned browser's real pid to the tree-kill
+      // fallback — child.kill() alone only terminates the direct child; the
+      // /T flag takes the whole tree (crash-handler children etc.).
+      void killApplyBrowser(agent!, agent!.spawnedPid());
       // Issue #283 D5: live rows canceled by STOP and queued rows skipped
       // above are counted separately — never a merged total.
       for (const jobId of stopped) {
