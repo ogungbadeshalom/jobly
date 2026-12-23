@@ -28,7 +28,10 @@ export const PRIVACY_BLOCKLIST: PrivacyBlocklistEntry[] = [
   { name: 'vendor-zai', pattern: /\bZ\.ai\b/gi },
   { name: 'vendor-zhipu', pattern: /\bZhipu\b|bigmodel\.cn/gi },
   // Model-ID shapes (glm-*, plus generic "trained by X" attribution phrases)
-  { name: 'model-attribution', pattern: /(?:built|running|powered)\s+on\s+\S+(?:,\s*a\s+large\s+language\s+model\s+trained\s+by\s+\S+)?/gi },
+  // Attribution phrasing only counts when it names a model — the bare
+  // "built on X" shape redacted ordinary advice text (issue #396:
+  // "interviews are built on the premise…" → "interviews are [redacted]").
+  { name: 'model-attribution', pattern: /\b(?:built|running|powered)\s+on\s+[\w.,'’\s-]{0,80}?\b(?:large\s+)?(?:language\s+)?model\b/gi },
   // Gateway host/URLs
   { name: 'gateway-host', pattern: /[\w-]*jobly-gateway[\w.-]*/gi },
   { name: 'gateway-domain', pattern: /pitchr\.com\.ng/gi },
@@ -45,10 +48,23 @@ const REDACTED = '[redacted]';
  * describing the underlying LLM — such replies are wholly replaced by the
  * standard deflection instead of being scrubbed in place.
  */
+/** "built on …" / "trained by …" attribution phrasing (issue #98). */
+const ATTRIBUTION_PHRASE = /\b(?:built|running|powered)\s+on\b|\btrained\s+by\b/i;
+
 export function isIdentityLeak(text: string): boolean {
-  return /\b(?:large\s+language\s+model|LLM|language\s+model)\b/i.test(text) ||
-    /built\s+on\s+\S+/i.test(text) ||
-    /trained\s+by\s+\S+/i.test(text);
+  // Direct model talk is always a leak.
+  if (/\b(?:large\s+language\s+model|LLM|language\s+model)\b/i.test(text)) return true;
+  // Issue #396: the bare "built on X" / "trained by X" shapes are ordinary
+  // English that shows up constantly in job-advice replies ("interviews are
+  // built on the premise…", "recruiters are trained by their HR teams…") —
+  // they caused the whole reply to be replaced with the internals deflection.
+  // Attribution phrasing is only a leak when it actually names something
+  // secret ("built on GLM by Z.ai", "a proprietary model trained by Z.ai");
+  // the vendor/model strings themselves are scrubbed in place either way.
+  if (!ATTRIBUTION_PHRASE.test(text)) return false;
+  // String.match with a /g pattern ignores lastIndex — safe to reuse the
+  // config-list regexes here.
+  return PRIVACY_BLOCKLIST.some((e) => (text.match(e.pattern) ?? []).length > 0);
 }
 
 /**
