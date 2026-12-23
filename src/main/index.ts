@@ -46,7 +46,14 @@ import { deriveProfile } from './resume-parse';
 import { isJobIntent, deriveSearchKeywords, resumeStudyNarration, ParsedResumeLite } from './job-search';
 import { runNeedsYouBody } from './notify';
 import { readRunHint } from './run-orphan';
-import { detectJobIntent, parseJobCount, parseJobScope, matchesQueueConfirm, type JobIntent } from './intent-router';
+import {
+  detectJobIntent,
+  parseJobCount,
+  parseJobScope,
+  matchesQueueConfirm,
+  exclusionClarificationNeeded,
+  type JobIntent
+} from './intent-router';
 import { runFreshMatchSweep, FRESH_SWEEP_DAYS } from './fresh-sweep-pipeline';
 import { loadSeenState, saveSeenState, type SeenState } from './seen-store';
 import { addToSeen } from './fresh-matches';
@@ -1022,7 +1029,7 @@ function registerIpc(): void {
   const buildCurrentPlan = (
     mode: ReturnType<SettingsStore['getAutonomyMode']>,
     count?: number | null,
-    scope?: { companies: string[]; excluded: string[] } | null
+    scope?: { companies: string[]; excluded: string[]; excludedTitles?: string[] } | null
   ): PlanCard => {
     enqueueApprovalsIntoQueue();
     const rows = applyStore!.queued().map((r) => ({
@@ -1036,7 +1043,8 @@ function registerIpc(): void {
     return buildPlanCard(rows, mode, {
       count,
       companies: scope?.companies ?? null,
-      excludedCompanies: scope?.excluded ?? null
+      excludedCompanies: scope?.excluded ?? null,
+      excludedTitles: scope?.excludedTitles ?? null
     });
   };
 
@@ -1224,6 +1232,18 @@ function registerIpc(): void {
         // works exactly the scoped rows — a scoped empty plan must never
         // fall back to the whole queue.
         const scope = parseJobScope(text);
+        // Issue #397 (fail-CLOSED per #369): an exclusion clause that is
+        // detected but cannot be resolved to a concrete row in the queue must
+        // NEVER plan — the plan would silently include whatever the user
+        // meant to leave out. Ask the user to clarify instead.
+        if (
+          exclusionClarificationNeeded(
+            text,
+            applyStore!.list() as Array<{ title?: unknown; company?: unknown }>
+          )
+        ) {
+          return { ok: true, started: false, queued: 0, clarifyExclusion: true };
+        }
         let plan = buildCurrentPlan(mode, count, scope);
         // Issue #385: does the message reference a SPECIFIC displayed job
         // (a named company/title, or a demonstrative "that one")? Such a

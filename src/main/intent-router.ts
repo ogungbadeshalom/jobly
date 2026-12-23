@@ -221,6 +221,13 @@ export interface JobScope {
   companies: string[];
   /** Companies the run must NOT touch ("do not include" / "don't apply to"). */
   excluded: string[];
+  /**
+   * Issue #397: role/title exclusion terms ("except the barista role") —
+   * matched case-insensitively as substrings against job TITLES in the plan
+   * set (role names are not proper nouns, so the company span never sees
+   * them).
+   */
+  excludedTitles: string[];
 }
 
 // Multi-word company names: capitalized words, optionally joined by
@@ -240,6 +247,7 @@ export function parseJobScope(message: string): JobScope | null {
   if (typeof message !== 'string') return null;
   const companies: string[] = [];
   const excluded: string[] = [];
+  const excludedTitles: string[] = [];
   // Include-list: "only: X and Y" / "just X and Y" / "X and Y only".
   // Case-SENSITIVE spans (proper nouns) — an insensitive span would swallow
   // leading verb phrases ("apply to …") into the company list.
@@ -273,9 +281,96 @@ export function parseJobScope(message: string): JobScope | null {
   if (excl3) {
     for (const c of splitCompanyList(excl3[1])) excluded.push(c);
   }
-  if (companies.length === 0 && excluded.length === 0) return null;
+  // Issue #397: role/title exclusion shapes — "except the X role", "except X
+  // roles", "everything except X", "all jobs except X", "but not the X role".
+  // The role term is ordinary lowercase text, so the CASE-SENSITIVE company
+  // span above never captures it: the exclusion was silently dropped and the
+  // plan included the role the user explicitly excluded. Capture the term and
+  // match it against job titles (case-insensitive substring).
+  const ROLE_NOUN = String.raw`(?:roles?|positions?|openings?|jobs?)`;
+  const stripRoleNoun = (t: string): string =>
+    t.replace(new RegExp(String.raw`\s+` + ROLE_NOUN + String.raw`\s*$`, 'i'), '').trim();
+  // (a) trailing role noun marks the term as a role: "except the barista
+  //     role", "excluding senior barista roles".
+  const roleExcl = message.match(
+    new RegExp(
+      String.raw`\b(?:except|excluding|but\s+not)\s+(?:the\s+)?(.+?)\s+` +
+        ROLE_NOUN +
+        String.raw`\s*(?=[.,;!?]|$)`,
+      'i'
+    )
+  );
+  if (roleExcl) {
+    for (const t of splitCompanyList(roleExcl[1])) excludedTitles.push(t);
+  }
+  // (b) framing + "except" with no role noun: "everything except barista",
+  //     "all jobs except the night shift". Proper-noun captures are skipped —
+  //     those are company names, already handled by the company span above.
+  const framedExcl = message.match(
+    new RegExp(
+      String.raw`\b(?:(?:all|any)\s+` + ROLE_NOUN + String.raw`|everything)\s+except\s+(?:the\s+)?(.+?)\s*(?=[.,;!?]|$)`,
+      'i'
+    )
+  );
+  if (framedExcl) {
+    const term = stripRoleNoun(framedExcl[1]);
+    const words = term.split(/\s+/).filter(Boolean);
+    const allCapitalized = words.length > 0 && words.every((w) => /^[A-Z]/.test(w));
+    if (term.length > 1 && !allCapitalized) excludedTitles.push(term);
+  }
+  if (companies.length === 0 && excluded.length === 0 && excludedTitles.length === 0) return null;
   const uniq = (xs: string[]): string[] => [...new Set(xs.map((x) => x.toLowerCase()))];
-  return { companies: uniq(companies), excluded: uniq(excluded) };
+  return { companies: uniq(companies), excluded: uniq(excluded), excludedTitles: uniq(excludedTitles) };
+}
+
+// ── Issue #397: fail-closed exclusion handling (#369 guarantee). An
+// exclusion clause that is DETECTED (any exclusion marker present) but cannot
+// be resolved to a concrete row in the plan set must NEVER silently plan the
+// whole set — the caller must ask the user to clarify instead. Two layers:
+//  (a) marker present but nothing parsed (neither company nor role terms);
+//  (b) exclusions parsed but none of them match any queued row (company set
+//      membership, or title substring) — the plan would equal the unfiltered
+//      set, silently including whatever the user meant to leave out.
+// An inclusion-only scope ("only: Acme Corp") is a concrete instruction and
+// never triggers clarification. ──
+
+const EXCLUSION_MARKER_RE = new RegExp(
+  String.raw`\b(?:do\s*not|don'?t)\s+(?:include|apply\s+to|touch)\b` +
+    String.raw`|\b(?:exclude[sd]?|excluding|except|without|skip(?:ping)?|omitt?(?:ing|ed)?)\b` +
+    String.raw`|\bbut\s+not\b`,
+  'i'
+);
+
+/** True when the message carries any exclusion marker ("except", "excluding", …). */
+export function hasExclusionMarker(message: string): boolean {
+  if (typeof message !== 'string') return false;
+  return EXCLUSION_MARKER_RE.test(message);
+}
+
+export function exclusionClarificationNeeded(
+  message: string,
+  rows: Array<{ title?: unknown; company?: unknown }>
+): boolean {
+  if (typeof message !== 'string' || !hasExclusionMarker(message)) return false;
+  const scope = parseJobScope(message);
+  const hasExclusions =
+    (scope?.excluded.length ?? 0) > 0 || (scope?.excludedTitles.length ?? 0) > 0;
+  if (!hasExclusions) {
+    // Inclusion-only scope ("only: Acme Corp") is concrete — no ambiguity.
+    if ((scope?.companies.length ?? 0) > 0) return false;
+    return true;
+  }
+  const companyBan = new Set(scope!.excluded);
+  const titleBans = scope!.excludedTitles;
+  for (const r of rows ?? []) {
+    const co = String(r?.company ?? '').toLowerCase();
+    const ti = String(r?.title ?? '').toLowerCase();
+    if (co && companyBan.has(co)) return false;
+    for (const t of titleBans) {
+      if (ti && (ti.includes(t) || t.includes(ti))) return false;
+    }
+  }
+  return true;
 }
 
 // Strong verb+object patterns — a match here is high confidence.
@@ -452,7 +547,11 @@ export function detectJobIntent(message: string): JobIntent {
     /\b(?:do\s*not|don'?t|will\s+not|won'?t|never|stop|no\s+more)\b[^.?!]{0,15}?\b(?:apply(?:ing)?|fill(?:ing)?)\b/i.test(
       message
     );
-  const hasExclusion = (parseJobScope(message)?.excluded.length ?? 0) > 0;
+  const hasExclusion =
+    (parseJobScope(message)?.excluded.length ?? 0) > 0 ||
+    // Issue #397: role/title exclusions ("but not the barista role") also
+    // defeat the loose apply-negation span.
+    (parseJobScope(message)?.excludedTitles.length ?? 0) > 0;
   const negatedApply = APPLY_NEGATION_PATTERNS.some((p) => p.test(message)) && (directApplyRefusal || !hasExclusion);
   if (QUEUE_CLEAR_PATTERNS.some((p) => p.test(message))) return 'queue-clear';
   if (QUEUE_STOP_PATTERNS.some((p) => p.test(message))) return 'queue-stop';
