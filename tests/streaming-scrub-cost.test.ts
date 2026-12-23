@@ -153,21 +153,37 @@ describe('IncrementalPrivacyScrubber (BUG-3)', () => {
     const deltas = streamTokens(1500, 3); // ~60-90KB reply
     const full = deltas.join('');
 
-    // baseline: one-shot scrub per delta (the OLD chat.ts behavior)
-    let acc = '';
-    const t0 = performance.now();
-    for (const d of deltas) {
-      acc += d;
-      scrubPrivacyViolations(acc);
-    }
-    const baselineMs = performance.now() - t0;
+    // Wall-clock timings on CI carry GC/JIT spikes (issue #394: a single
+    // measurement pair measured only a 3.2x gap while the true gap is 10x+).
+    // Measure each side several times and compare the MINIMA — noise only
+    // ever ADDS time, so the minimum of a few runs is the stable estimate.
+    const timeBaseline = () => {
+      let acc = '';
+      const t0 = performance.now();
+      for (const d of deltas) {
+        acc += d;
+        scrubPrivacyViolations(acc);
+      }
+      return performance.now() - t0;
+    };
+    const timeIncremental = () => {
+      const scrubber = new IncrementalPrivacyScrubber();
+      const t1 = performance.now();
+      for (const d of deltas) scrubber.push(d);
+      scrubber.finish();
+      return performance.now() - t1;
+    };
 
-    // incremental: the FIX
-    const scrubber = new IncrementalPrivacyScrubber();
-    const t1 = performance.now();
-    for (const d of deltas) scrubber.push(d);
-    scrubber.finish();
-    const incrementalMs = performance.now() - t1;
+    // warmup (JIT compile + regex inline caches), discarded
+    timeBaseline();
+    timeIncremental();
+
+    let baselineMs = Infinity;
+    let incrementalMs = Infinity;
+    for (let rep = 0; rep < 3; rep++) {
+      baselineMs = Math.min(baselineMs, timeBaseline());
+      incrementalMs = Math.min(incrementalMs, timeIncremental());
+    }
 
     // The fix must be far below the O(n²) baseline on long replies; use a
     // conservative 5x margin so the test stays stable on slow CI boxes.

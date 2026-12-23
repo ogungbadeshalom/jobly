@@ -162,7 +162,13 @@ export class IncrementalPrivacyScrubber {
       const window = this.raw.slice(windowStart, Math.min(this.raw.length, this.committedRaw + take0 + SCRUB_SEAM));
       if (scrubBlocklistOnly(window) !== window) break;
       const chunk = this.raw.slice(this.committedRaw, this.committedRaw + take0);
-      const scrubbed = scrubBlocklistOnly(chunk);
+      // The chunk is a substring of the just-verified window (which extends
+      // SCRUB_SEAM past the chunk on both sides, so all boundary context is
+      // included): if the window scrubs to itself the chunk scrubs to itself
+      // too — re-scrubbing it here would only double the regex work per
+      // committed chunk (measured ~2x total stream cost) and risk a spurious
+      // redaction from chunk-truncated word-boundary context.
+      const scrubbed = chunk;
       this.committedScrub += scrubbed;
       this.committedRaw += take0;
       emitted += scrubbed;
