@@ -174,6 +174,9 @@ export default function App(): React.ReactElement {
   const [jobsBusy, setJobsBusy] = useState(false);
   // Issue #273: fresh-sweep presentation state (banner + present-only rule).
   const [isFreshSweep, setIsFreshSweep] = useState(false);
+  // Issue #375: the current result set came from a chat-initiated search —
+  // display-only until the user confirms (plan/proceed), never auto-enqueued.
+  const [isChatInitiated, setIsChatInitiated] = useState(false);
   const [seenSkipped, setSeenSkipped] = useState(0);
   const [jobsError, setJobsError] = useState<string | null>(null);
   /** Issue #234: keywords kept from the failed search — shown on the panel's
@@ -502,7 +505,7 @@ export default function App(): React.ReactElement {
   const openJobsPanel = async () => {
     try {
       const latest = (await window.jobly.getLatestJobs()) as
-        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; seenSkipped?: number }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number }
         | null;
       setJobsError(latest?.error ?? null);
       setJobsErrorKeywords(latest?.keywords ?? []);
@@ -510,6 +513,9 @@ export default function App(): React.ReactElement {
       // Issue #273: the snapshot remembers whether it came from a sweep so
       // the reopen shows the same banner + present-only semantics.
       setIsFreshSweep(latest?.freshSweep === true);
+      // Issue #375: the snapshot also remembers a chat-initiated search's
+      // display-only semantics across reopen.
+      setIsChatInitiated(latest?.chatInitiated === true);
       setSeenSkipped(typeof latest?.seenSkipped === 'number' ? latest.seenSkipped : 0);
     } catch {
       setJobs([]);
@@ -765,7 +771,7 @@ export default function App(): React.ReactElement {
       .catch(() => setOnboarding('done'));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as
-        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; seenSkipped?: number }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number }
         | null;
       // Modal opens only AFTER the status lines have narrated the work.
       setStatusLines([]);
@@ -773,7 +779,11 @@ export default function App(): React.ReactElement {
       // panel with the banner, but auto-enqueue (V14-1) is bypassed: nothing
       // is queued from a sweep until the user says so (act-or-ask contract).
       const isFresh = r?.freshSweep === true;
+      // Issue #375: a chat-initiated search is display-only — nothing is
+      // queued until the user confirms through the plan/proceed flow.
+      const isChatInitiated = r?.chatInitiated === true;
       setIsFreshSweep(isFresh);
+      setIsChatInitiated(isChatInitiated);
       setSeenSkipped(typeof r?.seenSkipped === 'number' ? r.seenSkipped : 0);
       if (r?.error) {
         setJobsError(r.error);
@@ -785,8 +795,9 @@ export default function App(): React.ReactElement {
         setJobsErrorKeywords([]);
         setJobs(r?.jobs ?? []);
         // V14-1: fetched jobs auto-enqueue into the apply queue (queued by
-        // default) — no approve step. Fresh-sweep results never auto-enqueue.
-        if (!isFresh) void autoEnqueueJobs(r?.jobs ?? []);
+        // default) — no approve step. Fresh-sweep and chat-initiated results
+        // never auto-enqueue (act-or-ask / issue #375).
+        if (!isFresh && !isChatInitiated) void autoEnqueueJobs(r?.jobs ?? []);
       }
       setJobsBusy(false);
       setJobsOpen(true);
@@ -1648,6 +1659,7 @@ export default function App(): React.ReactElement {
         searchKeywords={jobsErrorKeywords}
         queue={applyQueue}
         freshSweep={isFreshSweep}
+        chatInitiated={isChatInitiated}
         seenSkipped={seenSkipped}
         onClose={() => setJobsOpen(false)}
         onToggleExcluded={toggleExcluded}

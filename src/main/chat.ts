@@ -11,6 +11,9 @@ import type { QueueManageResult } from './queue-manage';
 export interface JobSearchOutcome {
   jobs?: unknown[];
   error?: string;
+  /** Issue #375: chat-initiated search — results are display-only until the
+   * user confirms (plan-card Proceed); nothing was auto-enqueued. */
+  chatInitiated?: boolean;
 }
 
 /** Result of the apply-run starter (mirrors apply:start's reply shape). */
@@ -102,6 +105,12 @@ export function jobSearchNarration(outcome: JobSearchOutcome): string {
   }
   const best = jobs.find((j) => j?.fit && typeof j.fit.score === 'number');
   const top = best ? ` The strongest match so far is ${best.title ?? 'untitled role'} at ${best.fit!.score}%.` : '';
+  // Issue #375: a chat-initiated search never auto-enqueues — results are
+  // display-only until the user confirms through the plan/proceed flow. The
+  // copy must never claim "I'll work through these in order".
+  if (outcome.chatInitiated === true) {
+    return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel — nothing has been queued yet. Review them there, and when you're happy say "apply to the best ones" and I'll build a plan for your confirmation. Which roles look interesting to you?`;
+  }
   return `I searched the job feeds and found ${n} role${n === 1 ? '' : 's'} for you.${top} They're in the "Jobs found for you" panel. I'll work through these in order — use 'Don't apply' on any you want me to skip.`;
 }
 
@@ -203,6 +212,7 @@ export function ensureActOrAsk(text: string): string {
 export function handlerNarrationCorpus(): Array<{ name: string; text: string; result?: { plan?: PlanCard | null } }> {
   return [
     { name: 'search success', text: jobSearchNarration({ jobs: [{ title: 'Dev', fit: { score: 90 } }] }) },
+    { name: 'search success (chat-initiated, #375)', text: jobSearchNarration({ jobs: [{ title: 'Dev', fit: { score: 90 } }], chatInitiated: true }) },
     { name: 'search empty', text: jobSearchNarration({ jobs: [] }) },
     { name: 'search error', text: jobSearchNarration({ error: 'feed down' }) },
     { name: 'apply started', text: applyStartNarration({ ok: true, started: true, queued: 2 }) },

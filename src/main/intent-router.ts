@@ -256,6 +256,28 @@ const SEARCH_PATTERNS: RegExp[] = [
   /\bjobs?\s+match(ing)?\b/i
 ];
 
+// Issue #375: informational/advice shapes. Long-form advice prompts ("give me
+// a list of tips for staying organized during a job search", "write a guide
+// about interviewing", "how do I prepare for interviews") contain incidental
+// job-search PHRASING but no imperative action verb toward finding jobs —
+// they must classify CHAT/ASK and reach the LLM, never the search pipeline
+// (which auto-enqueues). Checked before SEARCH classification; a real action
+// request toward jobs ("find me jobs") never matches these shapes.
+export const ADVICE_SHAPE_PATTERN = new RegExp(
+  String.raw`\bhow\s+(?:do|did|can|could|should|would)\s+(?:i|we|you|one)\b` +
+    String.raw`|\bhow\s+to\b` +
+    String.raw`|\b(?:tips?|tip|advice|guidance|pointers?|best\s+practices?|suggestions?)\b` +
+    String.raw`|\b(?:write|writing|draft|create|creating|put\s+together|give\s+me|share|send)\b[^.?!]{0,40}?\b(?:guide|guides|checklist|checklists|template|templates|list\s+of\s+(?:tips|things|steps|ways)|article|post|breakdown|overview)\b` +
+    String.raw`|\b(?:what|which)\s+(?:are|is|do|does|can|should)\b[^.?!]{0,40}?\b(?:i|we|you)\b`,
+  'i'
+);
+
+/** True when the message is an informational advice ask, not a job action. */
+export function hasAdviceShape(message: string): boolean {
+  if (typeof message !== 'string') return false;
+  return ADVICE_SHAPE_PATTERN.test(message);
+}
+
 // "apply to jobs for me" / "apply for me" — the apply pipeline. Also matches
 // the gerund ("start applying to…"), which previously fell through to null,
 // and noun-before-verb compound phrasings ("find roles and apply to the best
@@ -399,6 +421,10 @@ export function detectJobIntent(message: string): JobIntent {
     if (MATCH_PATTERNS.some((p) => p.test(message))) return 'match';
     if (APPLY_PATTERNS.some((p) => p.test(message))) return 'apply';
   }
+  // Issue #375: informational/advice shapes never route to the keyword-search
+  // pipeline — incidental "job search" phrasing inside an advice ask must
+  // reach the LLM (CHAT/ASK), not the auto-enqueueing search pipeline.
+  if (hasAdviceShape(message)) return null;
   if (SEARCH_PATTERNS.some((p) => p.test(message))) return 'search';
   return null;
 }
