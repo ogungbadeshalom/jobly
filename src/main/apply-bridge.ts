@@ -1,4 +1,5 @@
 import { validateApprovalJob } from './approvals';
+import { parseJobScope } from './intent-router';
 
 /**
  * Issue #379: the bridge from DISPLAYED chat-search results into the apply
@@ -119,6 +120,18 @@ export function matchDisplayedReference(
 ): DisplayReferenceMatch {
   if (!Array.isArray(displayed)) return { matched: [], referenced: false, unmatched: false };
   const lower = typeof message === 'string' ? message.toLowerCase() : '';
+
+  // Issue #390: an exclusion-clause apply ("apply to the queued jobs except
+  // Acme Corp") is NOT a specific-reference lookup. The exclusion noun is a
+  // company to LEAVE OUT — treating it as a named reference either scopes the
+  // plan to the excluded job itself (when the company is displayed) or flags
+  // the message as an unmatched specific reference (when it is not), both of
+  // which killed #381/#383's exclusion scoping. An exclusion list means the
+  // plan = the set minus the exclusions, never a named-job lookup. Inclusion
+  // scopes ("only: Acme Corp") still are specific references.
+  if ((parseJobScope(typeof message === 'string' ? message : '')?.excluded.length ?? 0) > 0) {
+    return { matched: [], referenced: false, unmatched: false };
+  }
 
   const valid: Array<ReturnType<typeof validateApprovalJob>> = [];
   for (const raw of displayed) {
