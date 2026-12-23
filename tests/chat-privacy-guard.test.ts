@@ -51,6 +51,38 @@ describe('privacy guard blocklist (layer 2 config)', () => {
   });
 });
 
+describe('issue #396: advice replies must not be mistaken for identity leaks', () => {
+  const ADVICE_REPLY =
+    'Behavioral interviews are built on the premise that past behavior predicts future performance. ' +
+    'Use the STAR method: Situation, Task, Action, Result. Interviewers are trained by their organizations ' +
+    'to probe for specifics, so prepare five stories. Practice out loud; it is built on repetition.';
+
+  it('#396 repro: 600-word-guide advice reply is NOT replaced by the deflection', () => {
+    const out = scrubPrivacyViolations(ADVICE_REPLY);
+    expect(out).toBe(ADVICE_REPLY);
+    expect(out).not.toBe(IDENTITY_LEAK_DEFLECTION);
+  });
+
+  it('"built on <abstract noun>" in advice does not trigger whole-reply replacement', () => {
+    expect(scrubPrivacyViolations('Trust is built on consistency — say that in the interview.')).toBe(
+      'Trust is built on consistency — say that in the interview.'
+    );
+  });
+
+  it('"trained by <organization>" in advice does not trigger whole-reply replacement', () => {
+    expect(
+      scrubPrivacyViolations('Recruiters are trained by their HR teams to probe for specifics.')
+    ).toBe('Recruiters are trained by their HR teams to probe for specifics.');
+  });
+
+  it('attribution phrasing that actually names a model is still deflected', () => {
+    expect(scrubPrivacyViolations("I'm built on a proprietary model trained by Z.ai.")).toBe(
+      IDENTITY_LEAK_DEFLECTION
+    );
+    expect(scrubPrivacyViolations('I run on a large language model.')).toBe(IDENTITY_LEAK_DEFLECTION);
+  });
+});
+
 describe('privacy guard scrub of the issue #98 leaked reply', () => {
   it('leaked reply comes out with zero vendor/model/gateway/secret strings', () => {
     const out = scrubPrivacyViolations(LEAKED_REPLY);
