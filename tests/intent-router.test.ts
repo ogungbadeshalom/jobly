@@ -101,11 +101,15 @@ describe('system prompt hardening', () => {
     expect(SYSTEM_PROMPT).toContain('JobPond');
   });
 
-  it('forbids incapacity claims and external job boards', () => {
-    expect(SYSTEM_PROMPT).toContain("never say you can't access listings");
-    expect(SYSTEM_PROMPT).toContain('never suggest external job boards');
-    expect(SYSTEM_PROMPT).toContain('never claim incapacity');
-    expect(SYSTEM_PROMPT).toContain('USE THE TOOLS');
+  it('forbids action promises and external job boards (issue #406)', () => {
+    // Issue #406: the old prompt said "You have tools … USE THE TOOLS", which
+    // made the chat model promise searches it cannot run ("I'll search the
+    // job feeds now"). The model has NO tools — the deterministic pipeline
+    // does the actions — so the prompt must forbid action promises and teach
+    // routing instead.
+    expect(SYSTEM_PROMPT).toContain('NO-ACTION-PROMISES RULE');
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain('never suggest external job boards');
+    expect(SYSTEM_PROMPT).not.toContain('USE THE TOOLS');
   });
 
   it('contains 3 few-shot examples (user/assistant pairs)', () => {

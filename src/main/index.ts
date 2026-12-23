@@ -1478,7 +1478,42 @@ function registerIpc(): void {
         }),
       // v2 settings spec: the agent pulls experience answers from the Career
       // history tab's structured roles.
-      context: { careerRoles: settings!.getPreference('careerRoles') ?? [] }
+      // Issue #406: every LLM turn also gets the app's REAL state (queue
+      // counts per status, last search result count, run status, recent
+      // pipeline narrations) so its state claims are grounded — it can say
+      // "3 jobs are queued" when 3 are queued, and can never honestly claim
+      // "0 queued / no search ran" against the ledger.
+      context: (() => {
+        const rows = (applyStore?.list?.() ?? []) as Array<{
+          state?: string;
+          excluded?: number | boolean;
+        }>;
+        const queueCounts: Record<string, number> = {};
+        for (const r of rows) {
+          const s = r.state ?? 'unknown';
+          queueCounts[s] = (queueCounts[s] ?? 0) + 1;
+        }
+        const excludedCount = rows.filter((r) => r.excluded).length;
+        const snap = lastJobs as { jobs?: unknown[]; error?: string } | null;
+        const lastSearch = snap
+          ? snap.error
+            ? { error: String(snap.error) }
+            : { resultCount: Array.isArray(snap.jobs) ? snap.jobs.length : undefined }
+          : null;
+        const runActive = rows.some(
+          (r) => r.state === 'filling' || r.state === 'awaiting-review'
+        );
+        const recentNarrations = (
+          store!.loadMessages(conversationId) as Array<{ role: string; content: string }>
+        )
+          .filter((m) => m.role === 'assistant')
+          .slice(-3)
+          .map((m) => m.content);
+        return {
+          careerRoles: settings!.getPreference('careerRoles') ?? [],
+          appState: { queueCounts, excludedCount, lastSearch, runActive, recentNarrations }
+        };
+      })()
     });
   });
 
