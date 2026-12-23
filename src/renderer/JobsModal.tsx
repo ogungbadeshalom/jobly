@@ -46,6 +46,9 @@ interface Props {
   /** Issue #273: true when this result set came from the fresh-match sweep
    * (shows the "new matches" banner; same present-only semantics). */
   freshSweep?: boolean;
+  /** Issue #375: chat-initiated search — display-only until the user
+   * confirms; shows the "nothing queued" banner instead of queue status. */
+  chatInitiated?: boolean;
   /** Fresh sweep: jobs skipped because earlier sweeps already showed them. */
   seenSkipped?: number;
   onClose: () => void;
@@ -61,7 +64,7 @@ interface Props {
  * default; each row shows Queued / Excluded with the same Don't-apply /
  * Re-include toggle used in ApplyPanel.
  */
-export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, seenSkipped, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
+export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, chatInitiated, seenSkipped, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
   const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
@@ -90,6 +93,14 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
               <span> · {seenSkipped} already shown</span>
             )}
             <span className="jobs-fresh-note"> — nothing queued; tell me which ones you like</span>
+          </div>
+        )}
+        {chatInitiated && !freshSweep && !busy && !searchError && (
+          <div className="jobs-fresh-banner" role="status">
+            <strong>Nothing queued yet</strong>
+            <span className="jobs-fresh-note">
+              {' '}— review these results, then say "apply to the best ones" in chat to build a plan for your confirmation
+            </span>
           </div>
         )}
         <div className="jobs-list">

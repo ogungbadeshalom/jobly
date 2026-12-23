@@ -1188,7 +1188,14 @@ function registerIpc(): void {
         }
       }
       emitActivity({ executionId, type: 'tool_completed', operation: 'scoreJobs' });
-      lastJobs = clearSearchError((r as { jobs: unknown[] }).jobs ?? []);
+      // Issue #375: a CHAT-initiated search never auto-enqueues. Tag the
+      // payload so the renderer keeps these results display-only until the
+      // user confirms through the plan/proceed flow (the apply-intent path).
+      (r as { chatInitiated?: boolean }).chatInitiated = true;
+      lastJobs = {
+        ...clearSearchError((r as { jobs: unknown[] }).jobs ?? []),
+        chatInitiated: true
+      } as { jobs: unknown[] };
       clearPersistedSearchError(searchErrorStateDir);
       if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
       return r as { jobs: unknown[] };

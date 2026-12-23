@@ -7,6 +7,8 @@
  * parameters reach the network (see src/jobpond/client.js).
  */
 
+import { hasAdviceShape } from './intent-router';
+
 const JOB_INTENT = /\b(find|search|look(ing)?\s+for|show|get|got|any|apply|need|want|help me)\b[^.?!]*\b(jobs?|roles?|positions?|openings?|vacanc(y|ies)|gigs?|work)\b/i;
 // also plain "find me software engineering roles" style without a verb:
 const JOB_INTENT2 = /\b(jobs?|roles?|positions?|openings?)\b/i;
@@ -65,6 +67,11 @@ export function isJobIntent(message: string): boolean {
   // Issue #265: a management verb aimed at the queue is never a search —
   // checked before the broad JOB_INTENT patterns that match "get … jobs".
   if (isQueueManagementMessage(message)) return false;
+  // Issue #375: an informational advice ask ("give me a list of tips for
+  // staying organized during a job search") contains incidental job-search
+  // phrasing — the legacy boolean would open the search pipeline gate. It
+  // must reach the LLM instead.
+  if (hasAdviceShape(message)) return false;
   // Issue #273: a fresh ask is a job request too (it routes via the fresh
   // intent in detectJobIntent; here it just opens the pipeline gate).
   return isFreshMatchIntent(message) || JOB_INTENT.test(message) || (JOB_INTENT2.test(message) && /\b(find|search|looking|show|any|got|get)\b/i.test(message));
