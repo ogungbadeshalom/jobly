@@ -233,7 +233,7 @@ export default function App(): React.ReactElement {
   const [unansweredByJob, setUnansweredByJob] = useState<Map<string, string[]>>(new Map());
   // Explicit-count plan scope (#239 follow-up): the jobIds of the active plan
   // card, so the run modal counts "N of <plan size>" instead of the whole
-  // queue. Cleared by an unscoped "Start applying".
+  // queue. Cleared by an unscoped run start.
   const [planScope, setPlanScope] = useState<Set<string> | null>(null);
   const runView: RunView = React.useMemo(
     () => deriveRunView(applyQueue as unknown as ApplicationRow[], unansweredByJob, planScope),

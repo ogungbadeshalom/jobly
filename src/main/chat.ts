@@ -159,7 +159,7 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
         : 'email access';
       return `I can't start applying yet — ${missing} is missing. Open Settings and fill it in, then ask me again.`;
     }
-    return `I couldn't start the apply run${outcome.error ? `: ${outcome.error}` : ''}. Try again, or use "Start applying" in the Applications panel.`;
+    return `I couldn't start the apply run${outcome.error ? `: ${outcome.error}` : ''}. Try again — say "apply to the jobs in my queue" here in chat, or use the plan card's Proceed.`;
   }
   if (outcome.pendingConfirmation) {
     const n = outcome.queued ?? outcome.plan?.jobs.length ?? 0;
@@ -261,7 +261,7 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
 
 /** Clarifying reply when apply intent fires with no runner wired. */
 export function applyClarifyingReply(): string {
-  return 'I found your queued jobs — start the run with the "Start applying" button in the Applications panel (it pauses for your review before any submission), or tell me which ones to skip first.';
+  return 'I found your queued jobs — say "apply to the jobs in my queue" here in chat to start the run (it pauses for your review before any submission), or tell me which ones to skip first.';
 }
 
 /**

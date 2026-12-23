@@ -81,8 +81,8 @@ describe('repro — apply intent never goes silent after an announcement', () =>
       // NO applyIntent handler
     } as never);
 
-    // The reply must ask/guide — a question or pointer to Start applying.
-    expect(assistant.content).toMatch(/\?|Start applying/);
+    // The reply must ask/guide — a question or a pointer to chat apply intent.
+    expect(assistant.content).toMatch(/\?|apply to the jobs in my queue/i);
     store.close();
   });
 
