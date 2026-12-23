@@ -83,6 +83,19 @@ function hasManageScopeNearVerb(verb: string, text: string): boolean {
 
 const ACT_VERBS = ['find', 'search', 'apply', 'queue', 'choose', 'get'];
 
+/** Destructive manage verbs (issue #380 export: confirmation copy gating). */
+export const DESTRUCTIVE_MANAGE_VERBS = ['wipe', 'clear', 'empty', 'purge', 'delete', 'remove', 'reset'];
+
+// Issue #380: noun-phrase "queue" is not an ACT verb. (a) "the queued jobs" /
+// "queued roles" — a past participle directly modifying a job noun is an
+// ADJECTIVE; (b) "my queue" / "the queue" — the noun itself after a
+// determiner. Without this guard, "list the queued jobs" and "list my queue"
+// classify as mixed MANAGE+ACT turns and the chat layer appends
+// wipe-confirmation copy to a read-only listing.
+const QUEUE_NOUN_PHRASE =
+  String.raw`\bqueued\s+(?=(?:jobs?|roles?|positions?|openings?|applications?|ones?|listings?|rows?)\b)` +
+  String.raw`|\b(?:the|my|your|our|this|that)\s+queues?\b`;
+
 // A MANAGE verb with no queue/panel/run/settings target in the same message is
 // scope-ambiguous ("wipe" — wipe WHAT?). The noun list mirrors the
 // queue-management context nouns plus settings/data/chats.
@@ -119,6 +132,11 @@ export function classifyIntent(message: string): IntentClassification {
     return false;
   });
   let actVerbs = ACT_VERBS.filter((v) => new RegExp(String.raw`\b${v}(d|s|ed|ing)?\b`, 'i').test(text));
+  // Issue #380: noun-phrase "queue"/"queued" ("the queued jobs", "my queue")
+  // is not an ACT verb — drop it so read-only manage turns stay unmixed.
+  if (new RegExp(QUEUE_NOUN_PHRASE, 'i').test(text)) {
+    actVerbs = actVerbs.filter((v) => v !== 'queue');
+  }
   // Issue #375: an informational advice ask ("give me a list of tips for
   // staying organized during a job search") contains incidental ACT-verb
   // WORDS — "search" inside the noun phrase "a job search" — that must never
@@ -136,8 +154,7 @@ export function classifyIntent(message: string): IntentClassification {
   const freeActVerbs = governed ? [] : actVerbs;
   // Only destructive verbs have ambiguous scope ("wipe" — wipe WHAT?).
   // Stop/pause/show/count have well-defined control tools regardless.
-  const DESTRUCTIVE = ['wipe', 'clear', 'empty', 'purge', 'delete', 'remove', 'reset'];
-  const destructive = manageVerbs.some((v) => DESTRUCTIVE.includes(v));
+  const destructive = manageVerbs.some((v) => DESTRUCTIVE_MANAGE_VERBS.includes(v));
   const hasScope = new RegExp(SCOPE_NOUNS, 'i').test(text);
 
   if (manageVerbs.length > 0) {
