@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   mergePlanRows,
+  planHeading,
   type PlanCard as PlanCardModel,
   type PlanActionResult,
   type PlanQueueRow
@@ -28,6 +29,9 @@ export default function PlanCard({ plan, queue, onProceed, onCancel }: PlanCardP
   }, [plan.id]);
 
   const live = mergePlanRows(current, queue);
+  // Issue #391: heading derives from the ACTUAL rows at render time — the
+  // captured title string goes stale when the rows shrink after first build.
+  const heading = planHeading(live.jobs, live.scopeNote);
 
   const runAction = async (kind: 'proceed' | 'cancel') => {
     if (busy) return;
@@ -60,8 +64,8 @@ export default function PlanCard({ plan, queue, onProceed, onCancel }: PlanCardP
   };
 
   return (
-    <section className="plan-card" data-testid="plan-card" aria-label={live.title}>
-      <header className="plan-card-title">⚡ {live.title}</header>
+    <section className="plan-card" data-testid="plan-card" aria-label={heading}>
+      <header className="plan-card-title">⚡ {heading}</header>
       {live.jobs.length === 0 ? (
         <p className="plan-card-empty">Search for jobs first, then ask me to apply — I'll show the plan here.</p>
       ) : (
