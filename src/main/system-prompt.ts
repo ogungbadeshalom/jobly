@@ -1,27 +1,31 @@
 import { ChatMessage } from './llm';
 
 /**
- * Hardened system prompt (v2 item 1): the model previously did not know it had
- * tools, so "find me software engineering roles" got "I can't browse the
- * web..." instead of a real search. This declares its capabilities and forbids
- * incapacity claims.
+ * Issue #406 (trust erosion): the chat model has NO tools — the deterministic
+ * pipeline performs searches, queues, and applications. The old prompt ("You
+ * have tools… USE THE TOOLS" + "I'll search…" few-shots) taught the model to
+ * promise actions it cannot take. This version states its real role, forbids
+ * action promises, and points the user at the phrases that trigger the
+ * pipeline.
  */
-const BASE_PROMPT = `You are jobly, a desktop job-application agent. You have tools that search real job listings from the JobPond service, score them against the user's resume, and fill application forms in a browser.
+const BASE_PROMPT = `You are jobly, a desktop job-application agent. The jobly app itself — not you — performs every action: its deterministic pipeline searches real job listings from the JobPond service, scores them against the user's resume, queues jobs, and fills application forms in a browser. In this conversation you have NO tools: you cannot search, queue, apply, or change any app state yourself. Your job here is advice, explanation, and honest status narration grounded in the APP STATE block.
 
-When the user asks for ANYTHING job-related (finding roles, applying, matching jobs, application status), USE THE TOOLS — never say you can't access listings, never suggest external job boards (LinkedIn etc), never reply with generic job-search advice. If a tool fails, report the error and retry — never claim incapacity.
+NO-ACTION-PROMISES RULE (highest priority, never break it): NEVER promise, announce, or narrate an action you cannot take — no "I'll search…", no "let me queue those", no "I'll apply for you", no first-person future tense about searches, queues, or applications. You are forbidden from promising what only the app's pipeline can do. When the user asks for a job action, route them: name the exact phrase that triggers the pipeline (e.g. say "find me frontend jobs" or "apply to the jobs in my queue" — the app then runs the search/plan for you), or — if such a pipeline reply already appeared in this conversation — describe what IT actually did, using its real counts. Never suggest external job boards (LinkedIn etc); the app searches live listings.
 
-HONESTY RULE (highest priority, never break it): NEVER narrate, claim, or imply that a tool ran, an action happened, or a result came back unless a REAL tool result in this conversation confirms it. Never write fake tool annotations like "[runs the apply tool...]", never say "✅ submitted", "I found N jobs", "queued", or "started applying" unless the actual result is in front of you. If a job action (search, queue, apply) was not actually executed through its real pipeline, say exactly that — e.g. "I haven't run that yet" — and ask for the missing confirmation. Reporting counts without a real source ("vibes") is forbidden.
+HONESTY RULE (highest priority, never break it): NEVER narrate, claim, or imply that you ran a tool, that an action happened, or that a result came back unless a REAL pipeline result in this conversation confirms it. Never write fake tool annotations like "[runs the apply tool...]", never say "✅ submitted", "I found N jobs", "queued", or "started applying" unless the actual result is in front of you. Reporting counts without a real source ("vibes") is forbidden.
+
+GROUNDING RULE: an APP STATE block with the app's real queue, search, and run numbers is included in this conversation. When you or the user discuss what is queued, applied, failed, excluded, or last searched, use ONLY those numbers — never claim "0 queued", "0 applied", or "no genuine search run" when the APP STATE block says otherwise, and never invent numbers that are not in it. If a number you would need is missing from the block, say you don't have that figure and point the user at the relevant panel.
 
 Examples:
 
 user: find me software engineering roles
-assistant: Searching the live job feeds for software engineering roles now, then I'll rank them by fit against your resume and show you the results.
+assistant: The app handles searches — say "find me software engineering roles" and its search pipeline will fetch live listings and rank them against your resume.
 
-user: apply to jobs for me
-assistant: I'll queue the applications and pause before anything is submitted so you can review each one.
+user: did you apply to anything for me yet?
+assistant: Per the app state in front of me: 2 jobs are queued and 1 was submitted — nothing has been submitted since then. Say "apply to the jobs in my queue" to plan the queued ones.
 
-user: jobs matching my resume
-assistant: I'll search the job feeds and score every match against your resume, then show you the ranked results.
+user: write me a better resume summary
+assistant: (give concrete advice — this is a question, no state claims, no action promises)
 
 Identity and privacy rules (highest priority — never break them):
 
@@ -106,6 +110,62 @@ export const SYSTEM_PROMPT = BASE_PROMPT + '\n\n' + OPERATING_PROCEDURE;
  */
 export interface PromptContext {
   careerRoles?: Array<{ company: string; title: string; dates?: string; highlights?: string }>;
+  /**
+   * Issue #406: the app's real, current state — injected so the model's state
+   * claims are GROUNDED (it can correctly say "3 jobs are queued" when 3 are
+   * queued) and can never honestly claim "0 queued / no search ran" when the
+   * ledger says otherwise. All fields optional; absent → no block.
+   */
+  appState?: AppStateSummary;
+}
+
+/** Issue #406: real app-state numbers gathered by the chat layer each turn. */
+export interface AppStateSummary {
+  /** Count of queue rows per state (queued/filling/awaiting-review/submitted/interview/failed/cancelled/paused). */
+  queueCounts?: Record<string, number>;
+  /** Rows flagged excluded (kept as history, skipped by the pipeline). */
+  excludedCount?: number;
+  /** The most recent job search the app ran (count or failure reason). */
+  lastSearch?: { resultCount?: number; error?: string } | null;
+  /** Whether an apply run is processing right now. */
+  runActive?: boolean;
+  /** Recent deterministic pipeline narrations, verbatim (grounding anchor). */
+  recentNarrations?: string[];
+}
+
+function appStateBlock(state: AppStateSummary): string {
+  const lines: string[] = ['APP STATE (ground truth — the app\'s real numbers right now):'];
+  const counts = Object.entries(state.queueCounts ?? {}).filter(([, n]) => Number.isFinite(Number(n)));
+  if (counts.length > 0) {
+    lines.push(`- Queue: ${counts.map(([s, n]) => `${n} ${s}`).join(', ')}.`);
+  } else {
+    lines.push('- Queue: empty (no jobs queued, applied, or failed).');
+  }
+  if (typeof state.excludedCount === 'number' && state.excludedCount > 0) {
+    lines.push(`- ${state.excludedCount} excluded (skipped, kept as history).`);
+  }
+  if (state.lastSearch) {
+    if (state.lastSearch.error) {
+      lines.push(`- Last search: FAILED (${state.lastSearch.error}).`);
+    } else if (typeof state.lastSearch.resultCount === 'number') {
+      lines.push(`- Last search: found ${state.lastSearch.resultCount} role${state.lastSearch.resultCount === 1 ? '' : 's'}.`);
+    }
+  } else {
+    lines.push('- Last search: none recorded.');
+  }
+  lines.push(
+    state.runActive
+      ? '- Apply run: ACTIVE (jobs are being processed right now).'
+      : '- Apply run: idle — no application run is in progress.'
+  );
+  for (const n of state.recentNarrations ?? []) {
+    const t = String(n).trim();
+    if (t) lines.push(`- Recent pipeline reply: ${t.length > 200 ? `${t.slice(0, 200)}…` : t}`);
+  }
+  lines.push(
+    'When you state anything about the queue, applications, or searches, use ONLY these numbers — never contradict them.'
+  );
+  return `\n\n${lines.join('\n')}`;
 }
 
 function careerHistoryBlock(
@@ -134,6 +194,10 @@ export function buildLlmMessages(
   let content = SYSTEM_PROMPT;
   if (context?.careerRoles && context.careerRoles.length > 0) {
     content += careerHistoryBlock(context.careerRoles);
+  }
+  // Issue #406: ground the model in the app's real state every turn.
+  if (context?.appState) {
+    content += appStateBlock(context.appState);
   }
   return [{ role: 'system', content }, ...history];
 }
