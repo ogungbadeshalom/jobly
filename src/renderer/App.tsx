@@ -1542,7 +1542,13 @@ export default function App(): React.ReactElement {
               card instead of the modal; [Stop run] fires the epoch txn. */}
           {runChat && activeId === runChat.chatId && (
             <div className="run-cards" data-testid="run-cards">
-              {runDetached ? (
+              {/* Issue #403: the Detach affordance (and the detached re-attach
+                  pill) is a LIVE-run control — it only renders while main's
+                  control table says the run is live (same gate as the run
+                  indicator, #340). After the run ends the cards collapse to
+                  their terminal summary; unrelated new chat messages must not
+                  resurrect the control. */}
+              {runLive && runDetached ? (
                 (() => {
                   const c = runCounts(applyQueue);
                   return (
@@ -1555,7 +1561,7 @@ export default function App(): React.ReactElement {
                     />
                   );
                 })()
-              ) : (
+              ) : runLive ? (
                 <button
                   type="button"
                   className="link-btn"
@@ -1564,7 +1570,7 @@ export default function App(): React.ReactElement {
                 >
                   Detach
                 </button>
-              )}
+              ) : null}
               {!runDetached &&
                 applyQueue.map((r) => (
                 <RunCard
