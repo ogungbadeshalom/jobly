@@ -1,7 +1,7 @@
 import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
-import { detectJobIntent, classifyIntent, JobIntent } from './intent-router';
+import { detectJobIntent, classifyIntent, JobIntent, DESTRUCTIVE_MANAGE_VERBS } from './intent-router';
 import { pickControlTool, rejectJobTool, type ControlToolName, type ControlToolResult } from './control-tools';
 import { scrubPrivacyViolations, IncrementalPrivacyScrubber, isIdentityLeak } from './privacy-guard';
 import type { PlanCard } from './apply-plan';
@@ -384,7 +384,13 @@ export async function handleChatSend(
       const outcome = await handlers.controlTool(tool, userText);
       if (outcome) {
         let narration = outcome.message;
-        if (cls.mixed) {
+        // Issue #380: the two-step confirmation copy belongs to DESTRUCTIVE
+        // manage actions only (the arm→confirm wipe window). Read-only manage
+        // turns (list/show/status/count) that merely mention an ACT phrase
+        // ("list the queued jobs") must narrate the plain result — never
+        // wipe-confirmation vocabulary.
+        const destructiveManage = (cls.manageVerbs ?? []).some((v) => DESTRUCTIVE_MANAGE_VERBS.includes(v));
+        if (cls.mixed && destructiveManage) {
           // Echo the user's ACT phrasing verbatim so the split is auditable.
           const idx = userText.toLowerCase().indexOf(cls.actVerbs[0]);
           const actTail = idx >= 0 ? userText.slice(idx).trim() : `${cls.actVerbs[0]} to jobs`;
