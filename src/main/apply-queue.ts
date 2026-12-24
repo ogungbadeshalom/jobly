@@ -149,6 +149,12 @@ export interface ApplicationRow {
    * first processing order in queued().
    */
   fitScore: number | null;
+  /**
+   * Issue #423: the server's cross-encoder fit (0-1, null when unscored).
+   * FALLBACK ordering hint only — used in queued() when the local fit is
+   * null (the no-resume case); a local score always outranks it.
+   */
+  ceFitScore: number | null;
   created_at: string;
   updated_at: string;
   /** PR-A: run that claimed this row ('' when unclaimed). */
@@ -173,6 +179,8 @@ interface RawRow {
   error: string;
   excluded: number;
   fit_score: number | null;
+  /** Issue #423: server cross-encoder fit (0-1), null when unscored. */
+  ce_fit_score: number | null;
   interview_preview: string | null;
   run_id: string | null;
   epoch: number | null;
@@ -195,6 +203,7 @@ function mapRow(r: RawRow): ApplicationRow {
     error: r.error,
     excluded: r.excluded,
     fitScore: r.fit_score ?? null,
+    ceFitScore: r.ce_fit_score ?? null,
     interview_preview: r.interview_preview ?? '',
     run_id: r.run_id ?? '',
     epoch: r.epoch ?? 0,
@@ -265,6 +274,7 @@ export class ApplyStore {
     this.ensureFitScoreColumn();
     this.ensurePausedState();
     this.ensureUnknownSubmitState();
+    this.ensureCeFitScoreColumn();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -279,6 +289,7 @@ export class ApplyStore {
         excluded INTEGER NOT NULL DEFAULT 0,
         interview_preview TEXT NOT NULL DEFAULT '',
         fit_score INTEGER,
+        ce_fit_score INTEGER,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -387,6 +398,16 @@ export class ApplyStore {
     const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
     if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
     this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
+  }
+
+  /**
+   * Issue #423: dbs created before the ce_fit_score fallback carry no such
+   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   */
+  private ensureCeFitScoreColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'ce_fit_score')) return;
+    this.db.run('ALTER TABLE applications ADD COLUMN ce_fit_score INTEGER');
   }
 
   /**
@@ -558,6 +579,11 @@ export class ApplyStore {
     source: string;
     /** Issue #155: optional fit score (0-100). Null/absent = unscored. */
     fitScore?: number | null;
+    /**
+     * Issue #423: optional server cross-encoder fit (0-1). Null/absent =
+     * unscored. Fallback ordering hint only — never outranks fitScore.
+     */
+    ceFitScore?: number | null;
   }): { enqueued: boolean; reason?: string } {
     // PR-C §Dedupe: an existing SUBMITTED/UNKNOWN_SUBMIT item with the same
     // (user, ats, canonical_req_id) key blocks the add — a duplicate of a
@@ -576,8 +602,8 @@ export class ApplyStore {
       return { enqueued: false, reason: `duplicate of existing application (${dup[0].job_id})` };
     }
     this.db.run(
-      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?)
+      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score, ce_fit_score)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)
        ON CONFLICT(job_id) DO UPDATE SET
          title = excluded.title,
          company = excluded.company,
@@ -589,6 +615,7 @@ export class ApplyStore {
          error = '',
          excluded = 0,
          fit_score = excluded.fit_score,
+         ce_fit_score = excluded.ce_fit_score,
          updated_at = datetime('now')`,
       [
         job.id,
@@ -598,6 +625,9 @@ export class ApplyStore {
         job.source,
         typeof job.fitScore === 'number' && Number.isFinite(job.fitScore)
           ? Math.round(Math.max(0, Math.min(100, job.fitScore)))
+          : null,
+        typeof job.ceFitScore === 'number' && Number.isFinite(job.ceFitScore)
+          ? job.ceFitScore
           : null
       ]
     );
@@ -632,13 +662,24 @@ export class ApplyStore {
    * Issue #155: BEST-FIT FIRST — scored rows order by fit DESC; unscored
    * rows keep arrival order after them. Same set of pending jobs, only the
    * processing ORDER changes (no cap/do-not-apply/ban-avoidance impact).
+   * Issue #423: the server's ce_fit_score (0-1) is the FALLBACK for rows
+   * whose local fit is null (the no-resume case): they form their own tier
+   * ordered by ce DESC, ahead of fully-unscored rows. A row WITH a local
+   * score always outranks a ce-only row (local wins — it is personalized to
+   * the user's resume); ce only breaks ties between equal local scores.
+   * Rows with neither keep arrival order.
    */
   queued(): ApplicationRow[] {
     return this.all<RawRow>(
       `SELECT * FROM applications
        WHERE state = 'queued' AND excluded = 0
-       ORDER BY CASE WHEN fit_score IS NULL THEN 0 ELSE 1 END DESC,
+       ORDER BY CASE
+                  WHEN fit_score IS NOT NULL THEN 2
+                  WHEN ce_fit_score IS NOT NULL THEN 1
+                  ELSE 0
+                END DESC,
                 fit_score DESC,
+                ce_fit_score DESC,
                 id ASC`
     ).map(mapRow);
   }
@@ -1151,6 +1192,8 @@ export function enqueueNewApprovals(
     url: string;
     source: string;
     fit_score: number | null;
+    /** Issue #423: server cross-encoder fit (0-1), null when unscored. */
+    ce_fit_score?: number | null;
   }>
 ): void {
   for (const a of approvals) {
@@ -1161,7 +1204,8 @@ export function enqueueNewApprovals(
       company: a.company,
       url: a.url,
       source: a.source,
-      fitScore: a.fit_score
+      fitScore: a.fit_score,
+      ceFitScore: a.ce_fit_score ?? null
     });
   }
 }

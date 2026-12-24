@@ -109,6 +109,31 @@ export interface DisplayReferenceMatch {
 }
 
 /**
+ * Issue #423 fallback ordering ("local wins, server breaks ties"). The local
+ * resume fit (0-100) is the primary key; the server's ce_fit_score (0-1)
+ * orders rows only where the local fit is null (the no-resume case); rows
+ * with neither keep arrival order (stable sort). The tiers are kept strictly
+ * separate — a ce-only row never outranks a locally-scored row, and the
+ * 0-100 and 0-1 scales are never mixed in one comparison.
+ */
+function compareByFit(
+  a: { fitScore?: unknown; ceFitScore?: unknown },
+  b: { fitScore?: unknown; ceFitScore?: unknown }
+): number {
+  const aLocal = typeof a.fitScore === 'number' ? (a.fitScore as number) : null;
+  const bLocal = typeof b.fitScore === 'number' ? (b.fitScore as number) : null;
+  if (aLocal !== null && bLocal !== null) {
+    if (aLocal !== bLocal) return bLocal - aLocal;
+  } else if (aLocal !== null || bLocal !== null) {
+    return aLocal !== null ? -1 : 1;
+  }
+  const aCe = typeof a.ceFitScore === 'number' ? (a.ceFitScore as number) : null;
+  const bCe = typeof b.ceFitScore === 'number' ? (b.ceFitScore as number) : null;
+  if (aCe !== null && bCe !== null && aCe !== bCe) return bCe - aCe;
+  return 0;
+}
+
+/**
  * Detect whether an apply-intent message references a specific displayed job
  * and, if so, which rows it names. Pure detection — no queue side effects.
  *  - a named title/company substring match wins (exact rows);
@@ -150,9 +175,9 @@ export function matchDisplayedReference(
       // Not a real job row (or a hostile payload) — never bridge it.
     }
   }
-  const scoreOf = (j: { fitScore: number | null }): number =>
-    typeof j.fitScore === 'number' ? j.fitScore : -1;
-  const ranked = [...valid].sort((a, b) => scoreOf(b) - scoreOf(a));
+  // Issue #423: local fit primary; server ce_fit_score only where local fit
+  // is null; arrival order last.
+  const ranked = [...valid].sort(compareByFit);
 
   // Named reference: title and/or company substring (same rule as #382).
   const named = ranked.filter(
@@ -201,6 +226,8 @@ export interface QueueRefRow {
   title?: unknown;
   company?: unknown;
   fitScore?: unknown;
+  /** Issue #423: server cross-encoder fit (0-1), the fallback when fitScore is null. */
+  ceFitScore?: unknown;
 }
 
 export interface QueueReferenceMatch {
@@ -266,12 +293,9 @@ export function matchQueueReference(
 
   // Bare demonstrative ("apply to that one") with no named target: the top-fit
   // queued row is the antecedent (same rule as the displayed bridge).
+  // Issue #423: ce_fit_score is the fallback when the local fit is null.
   if (DEMONSTRATIVE_RE.test(lower) && typed.length > 0) {
-    const ranked = [...typed].sort(
-      (a, b) =>
-        (typeof b.fitScore === 'number' ? b.fitScore : -1) -
-        (typeof a.fitScore === 'number' ? a.fitScore : -1)
-    );
+    const ranked = [...typed].sort(compareByFit);
     return { matchedIds: [String(ranked[0].job_id)], referenced: true, unmatched: false };
   }
 
@@ -378,9 +402,9 @@ export function selectDisplayedJobsForApply(
   });
 
   // 3. Best-fit first (fit.score or the flattened fitScore; unknowns last).
-  const scoreOf = (j: { fitScore: number | null }): number =>
-    typeof j.fitScore === 'number' ? j.fitScore : -1;
-  const ranked = [...scoped].sort((a, b) => scoreOf(b) - scoreOf(a));
+  //    Issue #423: unknown-local rows fall back to the server ce_fit_score
+  //    (top-N slicing must not hand arrival order to a no-resume user).
+  const ranked = [...scoped].sort(compareByFit);
 
   // 4. Per-job reference (#385): a named title/company or a demonstrative
   //    ("that one") selects exactly the referenced rows; an unscoped apply

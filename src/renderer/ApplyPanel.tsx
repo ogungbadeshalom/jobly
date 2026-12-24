@@ -25,6 +25,9 @@ export interface ApplicationRowView {
    * unscored. Shown as a small fit% chip so the best-first ordering is
    * visible. */
   fitScore?: number | null;
+  /** Issue #423: server cross-encoder fit (0-1), the ordering fallback when
+   * fitScore is null. Not displayed — the queue panel shows the local chip. */
+  ceFitScore?: number | null;
 }
 
 export interface ReviewFieldView {
