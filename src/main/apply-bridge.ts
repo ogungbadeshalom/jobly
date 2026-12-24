@@ -191,6 +191,55 @@ export function scopePlanToJobIds<T extends { jobId: string }>(plan: T, jobIds: 
   return { ...plan, jobs: plan.jobs.filter((j) => jobIds.has(j.jobId)) };
 }
 
+/**
+ * Issue #420: an apply intent naming a job that lives in the Applications
+ * ledger must be STATE-AWARE, not a generic how-to. Pure detection over the
+ * ledger rows (any state): the same named title/company substring rule as
+ * #382/#387, with the row's queue state attached so the caller can deflect
+ * (failed/terminal), plan exactly the named queued row, or re-queue a failed
+ * row on request — and never narrate that a job is included in a run it
+ * isn't queued for.
+ */
+export interface LedgerRefRow {
+  job_id: string;
+  title: string;
+  company: string;
+  state?: string;
+  excluded?: number;
+}
+
+export interface LedgerReferenceMatch {
+  /** Ledger rows the message names (may be empty). */
+  matched: LedgerRefRow[];
+  /** True when at least one ledger row is named. */
+  referenced: boolean;
+}
+
+export function matchLedgerReference(
+  rows: unknown,
+  message: string
+): LedgerReferenceMatch {
+  if (!Array.isArray(rows)) return { matched: [], referenced: false };
+  const msg = typeof message === 'string' ? message : '';
+  const lower = msg.toLowerCase();
+  // Issue #390/#397 (mirrors matchDisplayedReference): an exclusion clause is
+  // a set of things to LEAVE OUT — never a named-reference lookup.
+  const scope = parseJobScope(msg);
+  if ((scope?.excluded.length ?? 0) > 0 || (scope?.excludedTitles.length ?? 0) > 0) {
+    return { matched: [], referenced: false };
+  }
+  const named = (rows as unknown[]).filter((raw) => {
+    const j = raw as LedgerRefRow;
+    const title = typeof j?.title === 'string' ? j.title : '';
+    const company = typeof j?.company === 'string' ? j.company : '';
+    return (
+      (title.length > 2 && lower.includes(title.toLowerCase())) ||
+      (company.length > 2 && lower.includes(company.toLowerCase()))
+    );
+  }) as LedgerRefRow[];
+  return { matched: named, referenced: named.length > 0 };
+}
+
 export function selectDisplayedJobsForApply(
   displayed: unknown,
   opts: SelectDisplayedOpts

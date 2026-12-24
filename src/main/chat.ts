@@ -39,6 +39,17 @@ export interface ApplyStartOutcome {
    * clarify which company/role to skip.
    */
   clarifyExclusion?: boolean;
+  /**
+   * Issue #420: the message named a ledger job that is NOT queued (failed or
+   * terminal) — answered with its actual state, no plan built, no inclusion
+   * claim. state: 'failed' | 'submitted' | 'interview' | 'cancelled' | …
+   */
+  ledgerJob?: { title: string; company: string; state: string };
+  /**
+   * Issue #420: a failed ledger job was re-queued via the "plan it fresh"
+   * retry path — narration says so (the plan covers exactly that job).
+   */
+  requeuedFailed?: number;
   /** Structured plan card returned to the renderer for in-chat rendering. */
   plan?: PlanCard;
 }
@@ -194,6 +205,19 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
   if (outcome.noMatchedJob) {
     return "I couldn't find that job in the search results above — nothing was planned. Name one of the displayed roles (for example \"the Frontend Engineer at Pixel Works\"), or say \"apply to the best ones\" to plan them all.";
   }
+  // Issue #420: an apply intent naming a ledger job that is NOT queued is
+  // state-aware — it says the job's actual state, never a generic how-to and
+  // never a claim the job would be worked through when it isn't queued.
+  if (outcome.ledgerJob) {
+    const { title, company, state } = outcome.ledgerJob;
+    if (state === 'failed') {
+      return `"${title}" at ${company} failed earlier — it isn't queued, so nothing would have run for it. Retry it from the Applications ledger, or say "plan it fresh" and I'll re-queue just that one. Want me to start that fresh retry now?`;
+    }
+    if (state === 'submitted' || state === 'interview') {
+      return `"${title}" at ${company} is already ${state === 'interview' ? 'in interview' : 'submitted'} in your Applications ledger — I won't re-apply to it. Want me to plan the other queued jobs?`;
+    }
+    return `"${title}" at ${company} is in your Applications ledger as "${state}" — it isn't queued, so nothing will re-apply to it. Want me to plan the other queued jobs?`;
+  }
   if (outcome.pendingConfirmation) {
     const n = outcome.queued ?? outcome.plan?.jobs.length ?? 0;
     if (n === 0 && outcome.plan?.scopeNote) return `No queued job matches that scope (${outcome.plan.scopeNote}) — nothing was planned. Check the company names and try again.`;
@@ -204,9 +228,12 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
     }
     // Issue #379: when the plan came from bridging displayed chat-search
     // results, say so — the narration must match what actually happened.
+    // Issue #420: same honesty for a failed ledger job re-queued fresh.
     const source = outcome.bridgedFromSearch
       ? `I queued ${n} job${n === 1 ? '' : 's'} from the search results above. `
-      : '';
+      : outcome.requeuedFailed
+        ? `I re-queued ${outcome.requeuedFailed} failed job${outcome.requeuedFailed === 1 ? '' : 's'} fresh. `
+        : '';
     return `${source}Here's the plan — ${n} job${n === 1 ? '' : 's'} queued, best-fit first. Click "Proceed" to start; nothing runs until you do.`;
   }
   if (!outcome.started || (outcome.queued ?? 0) === 0) {
@@ -267,6 +294,30 @@ export function handlerNarrationCorpus(): Array<{ name: string; text: string; re
     { name: 'apply blocked', text: applyStartNarration({ ok: false, blocked: ['profile'] }) },
     { name: 'apply profile-in-use', text: applyStartNarration({ ok: false, blocked: ['profile-in-use'] }) },
     { name: 'apply empty', text: applyStartNarration({ ok: true, started: false, queued: 0 }) },
+    // Issue #420: state-aware ledger deflections — state said, nothing
+    // re-applied, every branch ends in a question.
+    {
+      name: 'apply ledger failed job (#420)',
+      text: applyStartNarration({
+        ok: true,
+        started: false,
+        queued: 0,
+        ledgerJob: { title: 'FrontEnd Engineer', company: 'Robin Radar', state: 'failed' }
+      })
+    },
+    {
+      name: 'apply ledger submitted job (#420)',
+      text: applyStartNarration({
+        ok: true,
+        started: false,
+        queued: 0,
+        ledgerJob: { title: 'Data Analyst', company: 'Globex', state: 'submitted' }
+      })
+    },
+    {
+      name: 'apply re-queued failed job fresh (#420)',
+      text: applyStartNarration({ ok: true, started: false, queued: 1, pendingConfirmation: true, requeuedFailed: 1 })
+    },
     { name: 'apply clarifying', text: applyClarifyingReply() },
     // Issue #265: queue-management narrations — every manager reply must be
     // act-or-ask compliant (reports the action or asks the confirm question).
