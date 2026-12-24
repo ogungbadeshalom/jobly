@@ -6,7 +6,14 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile, resumesDir, storedResumePath } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
-import { matchDisplayedReference, matchLedgerReference, scopePlanToJobIds, selectDisplayedJobsForApply } from './apply-bridge';
+import {
+  matchDisplayedReference,
+  matchQueueReference,
+  matchLedgerReference,
+  scopePlanToJobIds,
+  selectDisplayedJobsForApply
+} from './apply-bridge';
+import { retryFailedJob } from './apply-retry';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
@@ -72,6 +79,7 @@ import {
   loadPersistedSearchError
 } from './search-error-state';
 import { installMainWindowNavGuards } from './window-guards';
+import { installRenderCrashGuards, safeSend } from './render-crash-guard';
 import {
   AgentActivityTracker,
   humanizeOperation,
@@ -158,7 +166,7 @@ function notifyRunNeedsYou(reason: string): void {
           if (!win.isDestroyed()) {
             win.show();
             win.focus();
-            win.webContents.send('apply:reattach');
+            safeSend([win], 'apply:reattach', undefined);
           }
         }
       });
@@ -208,7 +216,7 @@ const jobLogs = new ApplyJobLogBuffer(Date.now, jobLogsFilePath(app.getPath('use
 /** Route one sanitized activity event to every live window. */
 function broadcastActivity(e: ActivityEvent): void {
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('agent-activity:event', e);
+    safeSend(BrowserWindow.getAllWindows(), 'agent-activity:event', e);
   }
 }
 
@@ -365,7 +373,7 @@ async function runFreshSweepForChat(opts?: { silent?: boolean }): Promise<{
     // Snapshot the sweep result so panel reopen (jobs:latest) shows it too.
     if (freshCount > 0 && !result.error) lastJobs = clearSearchError(result.jobs);
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('jobs:results', payload);
+      safeSend(BrowserWindow.getAllWindows(), 'jobs:results', payload);
     }
   }
   return { result, freshCount };
@@ -529,7 +537,7 @@ async function initStore(): Promise<void> {
     },
     onFeedChange: (accountId) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('email:feed-updated', accountId);
+        safeSend(BrowserWindow.getAllWindows(), 'email:feed-updated', accountId);
       }
     }
   });
@@ -622,7 +630,7 @@ async function initStore(): Promise<void> {
     onReview: (payload) => {
       lastReview = payload;
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:review', payload);
+        safeSend(BrowserWindow.getAllWindows(), 'apply:review', payload);
       }
       // C-Hybrid Q4 auto-submit wrapper: submissions happen automatically
       // (reviewBeforeSubmit default OFF), but the strengthened pre-submit
@@ -674,7 +682,7 @@ async function initStore(): Promise<void> {
       blockerRegistry?.register(payload.jobId, 'needs-user', detail || 'questions need your answer');
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.isDestroyed()) {
-          win.webContents.send('apply:blocker', {
+          safeSend([win], 'apply:blocker', {
             jobId: payload.jobId,
             kind: 'needs-user',
             message: detail || 'questions need your answer'
@@ -684,11 +692,7 @@ async function initStore(): Promise<void> {
       notifyRunNeedsYou(detail || 'questions need your answer');
     },
     onStateChange: (jobId, state, row) => {
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) {
-          win.webContents.send('apply:queue', applyStore!.list());
-        }
-      }
+      safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       // Actify replication §1.4-1: append every terminal job outcome to the
       // durable JSONL ledger — evidence that survives a reload/kill.
       if (row && runOutcomesFile) {
@@ -741,7 +745,7 @@ async function initStore(): Promise<void> {
     },
     onStatus: (text) => {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('chat:status', text);
+        safeSend(BrowserWindow.getAllWindows(), 'chat:status', text);
       }
     },
     onActivity: (event) => {
@@ -767,7 +771,7 @@ async function initStore(): Promise<void> {
         jobLogs.append(event.executionId, event.type, message);
         for (const win of BrowserWindow.getAllWindows()) {
           if (!win.isDestroyed()) {
-            win.webContents.send('apply:job-log', {
+            safeSend([win], 'apply:job-log', {
               jobId: event.executionId,
               entry: { ts: stamped.timestamp, kind: event.type, message }
             });
@@ -799,16 +803,14 @@ async function initStore(): Promise<void> {
       // it goes to the modal only (no registry entry, nothing per-row).
       if (blocker.kind === 'run-paused') {
         for (const win of BrowserWindow.getAllWindows()) {
-          if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
+          safeSend(BrowserWindow.getAllWindows(), 'apply:blocker', { jobId, ...blocker });
         }
         return;
       }
       // Actify replication §1.4-2: main owns the registry — persist BEFORE
       // the broadcast so even a synchronous reload re-shows the modal.
       blockerRegistry?.register(jobId, blocker.kind, blocker.message);
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:blocker', { jobId, ...blocker });
-      }
+      safeSend(BrowserWindow.getAllWindows(), 'apply:blocker', { jobId, ...blocker });
       notifyRunNeedsYou(blocker.message);
     },
     // Issue #311: the 2Captcha key is owner-only infrastructure — it arrives
@@ -843,7 +845,7 @@ async function initStore(): Promise<void> {
       const reaped = applyStore!.reapExpiredLeases(30_000);
       for (const jobId of reaped) {
         for (const win of BrowserWindow.getAllWindows()) {
-          if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+          safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
         }
       }
     } catch { /* store closing */ }
@@ -917,6 +919,10 @@ function createWindow(): BrowserWindow {
     win.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
   installMainWindowNavGuards(win.webContents as unknown as Parameters<typeof installMainWindowNavGuards>[0]);
+  // Issue #419: log render/child process deaths in full detail (reason,
+  // exitCode, type) and auto-reload a dropped renderer instead of leaving
+  // a dead window — persisted state survives the reload.
+  installRenderCrashGuards(win as unknown as Parameters<typeof installRenderCrashGuards>[0]);
   // QA blocker #2 (v2): the apply agent runs in a separate real-Chrome
   // process via Playwright — it structurally cannot host a page in an
   // Electron main window, so no forbidden-window registration is needed.
@@ -1064,7 +1070,7 @@ function registerIpc(): void {
         blockerRegistry?.clear(jobId);
         applyStore!.removeRow(jobId);
         for (const win of BrowserWindow.getAllWindows()) {
-          if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+          safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
         }
         return { ok: true };
       } catch (err) {
@@ -1075,7 +1081,7 @@ function registerIpc(): void {
       try {
         applyStore!.setExcluded(jobId, excluded);
         for (const win of BrowserWindow.getAllWindows()) {
-          if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+          safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
         }
         return { ok: true };
       } catch (err) {
@@ -1367,6 +1373,24 @@ function registerIpc(): void {
             }
           }
         }
+        // Issue #417: a named reference must ALSO resolve against the CURRENT
+        // QUEUE — the user queued those jobs. Round 13: a real 19-job queue,
+        // resume present, no chatInitiated displayed results → the named pick
+        // fell through the displayed-only bridge and the plan became the whole
+        // queue. Resolution order: displayed results first (#385/#379), then
+        // the state-aware ledger deflection (#420), then the queue (#417).
+        // A specific reference matching NEITHER is fail-closed (clarifying
+        // question, never queue-wide).
+        let queueRefMatched: string[] | null = null;
+        if (!ref.referenced || ref.unmatched) {
+          const qref = matchQueueReference(applyStore!.list(), text);
+          if (qref.matchedIds.length > 0) {
+            queueRefMatched = qref.matchedIds;
+          } else if (!ref.referenced) {
+            ref.referenced = qref.referenced;
+            ref.unmatched = qref.unmatched;
+          }
+        }
         // Issue #379: apply intent over DISPLAYED chat-search results. A
         // chat-initiated search is display-only (#375 — never auto-enqueued),
         // so an apply intent on a fresh profile used to build an EMPTY plan
@@ -1374,7 +1398,7 @@ function registerIpc(): void {
         // bridge exactly the referenced displayed results into the queue at
         // this moment (user-initiated, not auto), then rebuild the plan.
         let bridgedFromSearch: number | undefined;
-        if (ref.referenced && ref.matched.length === 0) {
+        if (ref.referenced && ref.matched.length === 0 && queueRefMatched === null) {
           // Issue #385: a specific reference matching NO displayed job is
           // answered plainly — no plan, and never the whole set as fallback.
           return { ok: true, started: false, queued: 0, noMatchedJob: true };
@@ -1405,7 +1429,7 @@ function registerIpc(): void {
           }
           if (bridged > 0) bridgedFromSearch = bridged;
           for (const win of BrowserWindow.getAllWindows()) {
-            if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+            safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
           }
           plan = buildCurrentPlan(mode, count, scope);
           // #385: scope the plan (and the run, via plannedJobIds) to the
@@ -1439,14 +1463,25 @@ function registerIpc(): void {
               }
             }
             for (const win of BrowserWindow.getAllWindows()) {
-              if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+              safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
             }
             bridgedFromSearch = selected.length;
             plan = buildCurrentPlan(mode, count, scope);
           }
         }
+        // Issue #417: a queue-resolved named reference scopes the plan (and
+        // the run, via plannedJobIds) to the matched rows ONLY — whatever the
+        // queue size, even with a resume present.
+        if (queueRefMatched !== null) {
+          plan = scopePlanToJobIds(plan, new Set(queueRefMatched));
+          if (plan.jobs.length === 0) {
+            return { ok: true, started: false, queued: 0, noMatchedJob: true };
+          }
+        }
         plannedJobIds =
-          count || scope || ref.matched.length > 0 ? new Set(plan.jobs.map((j) => j.jobId)) : null;
+          count || scope || ref.matched.length > 0 || queueRefMatched !== null
+            ? new Set(plan.jobs.map((j) => j.jobId))
+            : null;
         // Issue #398: a new apply intent supersedes every still-pending plan —
         // otherwise multiple plan cards have live Proceed buttons and a stale
         // plan built from an earlier queue state can be started.
@@ -1754,7 +1789,7 @@ function registerIpc(): void {
         fitScore: safe.fitScore
       });
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
     } catch {
       // The approvals DB write already succeeded; a queue hiccup must not
@@ -1844,7 +1879,7 @@ function registerIpc(): void {
       // Cards + apply activity route into that conversation's timeline.
       currentRun = { runId, chatId: opts?.chatId ?? null };
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:run-chat', currentRun);
+        safeSend(BrowserWindow.getAllWindows(), 'apply:run-chat', currentRun);
       }
       fs.writeFileSync(path.join(app.getPath('userData'), 'run.json'), JSON.stringify({
         run_id: runId,
@@ -1944,7 +1979,7 @@ function registerIpc(): void {
     try {
       const row = applyStore!.setExcluded(String(jobId ?? ''), !!excluded);
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
       return { ok: true, row };
     } catch (err) {
@@ -1993,7 +2028,7 @@ function registerIpc(): void {
         applyStore!.setNote(row.job_id, res.note);
       }
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
       return { ok: true, outcome: res.outcome, note: res.note };
     } catch (err) {
@@ -2011,7 +2046,7 @@ function registerIpc(): void {
       }
       applyStore!.verifyUnknownSubmit(String(jobId ?? ''), outcome);
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
       return { ok: true };
     } catch (err) {
@@ -2038,7 +2073,7 @@ function registerIpc(): void {
       blockerRegistry?.clear(String(jobId ?? ''));
       applyStore!.removeRow(String(jobId ?? ''));
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
       return { ok: true };
     } catch (err) {
@@ -2086,7 +2121,7 @@ function registerIpc(): void {
       // binding so later apply events go global (cards leave the timeline).
       currentRun = null;
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:run-chat', null);
+        safeSend(BrowserWindow.getAllWindows(), 'apply:run-chat', null);
       }
       // Issue #260 (BUG-2): arm the hard stop BEFORE the sweep. agent.cancel()
       // below fires onStateChange, whose auto-advance (processNextQueued)
@@ -2111,15 +2146,13 @@ function registerIpc(): void {
         }
       }
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
       // Issue #367: the stop transaction is the row-lifecycle end for chat
       // activity too — the renderer finalizes still-"running" rows (a stale
       // "Searching job feeds ▸" line) on this broadcast, and late events from
       // the stopped executions never resurrect them.
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:run-stopped');
-      }
+      safeSend(BrowserWindow.getAllWindows(), 'apply:run-stopped', undefined);
       // Issue #340 (defect B): rows excluded by an EARLIER stop are not
       // "cancelled" — report them separately so {cancelled: 0} can't read as
       // "nothing happened" while the panel shows a wall of skipped rows.
@@ -2136,26 +2169,21 @@ function registerIpc(): void {
   // VISIBLE on the row — the row stays queued with a busy note and the IPC
   // result says so, never a silent ok that did nothing.
   ipcMain.handle('apply:retry', async (_e, jobId: string) => {
-    try {
-      // Issue #260: an explicit user action lifts the run-stop latch.
-      agent!.resumeRun();
-      // PR-A: an explicit retry re-arms the runtime gate.
-      applyStore!.enableAutopilot();
-      const row = applyStore!.setState(jobId, 'queued');
-      await agent!.processJob(jobId);
-      return { ok: true, row };
-    } catch (err) {
-      const message = String((err as Error).message ?? err);
-      if (isBusyInFlightError(message)) {
-        // Surface the busy state on the row itself: the singleFlight guard
-        // is held by the in-flight op — this retry did nothing yet.
-        try {
-          applyStore!.setNote(jobId, 'Another application is being processed — this one will follow.');
-        } catch { /* row vanished — nothing to annotate */ }
-        return { ok: false, busy: true, error: message };
-      }
-      return { ok: false, error: message };
-    }
+    // Issue #418: Retry's intent is ONE job. retryFailedJob installs a
+    // single-job run scope so the chain advance never queues-to-follow the
+    // other rows; the scope drains normally once the retried job finishes.
+    return retryFailedJob(jobId, {
+      resumeRun: () => agent!.resumeRun(),
+      enableAutopilot: () => applyStore!.enableAutopilot(),
+      queueRow: (id) => applyStore!.setState(id, 'queued'),
+      processJob: (id) => agent!.processJob(id),
+      getScope: () => plannedJobIds,
+      setScope: (s) => {
+        plannedJobIds = s;
+      },
+      setNote: (id, note) => applyStore!.setNote(id, note),
+      isBusyInFlightError
+    });
   });
 
   // Issue #123: user resolved a blocker modal (solved the CAPTCHA in the
@@ -2192,9 +2220,7 @@ function registerIpc(): void {
     // v8 QA D3: the remembered-answers panel only re-fetches on its refresh
     // trigger — a chat-driven save left it stale. Broadcast so every window
     // (panel or chat-driven save) refreshes its list.
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('apply:learned');
-    }
+    safeSend(BrowserWindow.getAllWindows(), 'apply:learned', undefined);
     return { ok: true };
   });
 
@@ -2202,9 +2228,7 @@ function registerIpc(): void {
   // registration survives, and it broadcasts so the panel refetches.
   ipcMain.handle('apply:learned-delete', (_e, id: number) => {
     learned!.delete(id);
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('apply:learned');
-    }
+    safeSend(BrowserWindow.getAllWindows(), 'apply:learned', undefined);
     return { ok: true };
   });
 
@@ -2395,7 +2419,7 @@ function registerIpc(): void {
     });
     if (result.flipped.length > 0) {
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
     }
     return { ok: !result.error, ...result };
@@ -2471,7 +2495,7 @@ function registerIpc(): void {
       // Issue #297: the encrypted 2Captcha key is user data — wipe it too.
       captchaCreds!.clearKey();
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }
       return { ok: true, cancelled: result.cancelled };
     } catch (err) {
@@ -2584,7 +2608,7 @@ app.whenReady().then(async () => {
     if (hint?.run_id && resumedRows.some((r) => r.run_id === hint.run_id || r.state === 'paused')) {
       currentRun = { runId: hint.run_id, chatId: (hint as { chat_id?: number | null }).chat_id ?? null };
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('apply:run-chat', currentRun);
+        safeSend(BrowserWindow.getAllWindows(), 'apply:run-chat', currentRun);
       }
     }
   }
@@ -2642,9 +2666,7 @@ function initUpdater(): void {
       currentVersion: app.getVersion(),
       broadcast: (channel, payload) => {
         if (channel === 'update:state') updateState = payload as UpdateState;
-        for (const win of BrowserWindow.getAllWindows()) {
-          if (!win.isDestroyed()) win.webContents.send(channel, payload);
-        }
+        safeSend(BrowserWindow.getAllWindows(), channel, payload);
       }
     });
     // User choice: install-on-quit follows the settings preference live

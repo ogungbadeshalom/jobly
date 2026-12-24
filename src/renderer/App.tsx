@@ -663,6 +663,9 @@ export default function App(): React.ReactElement {
 
   const retryApplication = async (jobId: string) => {
     await window.jobly.retryApplication(jobId);
+    // Issue #418: Retry's run scope is the retried row ONLY — the run modal
+    // shows "1 of 1" for that job, never the whole queue as queued-to-follow.
+    setPlanScope(new Set([jobId]));
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
