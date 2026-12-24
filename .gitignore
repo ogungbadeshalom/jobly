@@ -24,3 +24,4 @@ dist-fresh/
 .qa-screens-r3/
 .qa-screens-r3b/
 .qa-userdata-r3/
+.vitest-reports/
