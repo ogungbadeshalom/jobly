@@ -181,7 +181,8 @@ describe('#419 run survival — safeSend', () => {
 
 describe('#419 main process wiring', () => {
   it('createWindow installs the render crash guards', () => {
-    expect(mainSrc).toContain('installRenderCrashGuards(win);');
+    // createWindow casts the BrowserWindow to the structural WindowLike.
+    expect(mainSrc).toMatch(/installRenderCrashGuards\(win\b/);
   });
 
   it('apply run broadcasts go through safeSend, not raw webContents.send', () => {
