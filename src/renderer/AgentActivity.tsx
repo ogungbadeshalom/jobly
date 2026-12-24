@@ -106,20 +106,33 @@ export default function AgentActivity({
 
   if (events.length === 0) return null;
 
-  const failedEvent = visible.find((e) => e.status === 'failed');
+  // Issue #411: the status line is PER-TURN. The events pool spans every turn
+  // of the conversation (one executionId per turn: `chat-<conversationId>-…`),
+  // so a failure scoped to the whole pool would keep every later turn stuck on
+  // "Failed: …" even when it completed fine. Scope the status to the CURRENT
+  // turn: the latest top-level execution (nested sub-executions — parented
+  // rows — belong to their parent turn and are included via parentExecutionId).
+  const currentExecutionId =
+    visible.findLast((e) => !e.parentExecutionId)?.executionId ?? visible[visible.length - 1].executionId;
+  const turnEvents = visible.filter(
+    (e) => e.executionId === currentExecutionId || e.parentExecutionId === currentExecutionId
+  );
+
+  const failedEvent = turnEvents.findLast((e) => e.status === 'failed');
   const anyRunning = visible.some((e) => e.status === 'running');
   const current =
     visible.findLast((e) => e.status === 'running') ?? visible[visible.length - 1];
 
-  // Status line content per state. Terminal = every row completed/failed and
-  // the stream is not live; anything else (running, pending, unknown) shows
-  // the current step in plain words.
-  const terminal = !anyRunning && !running && visible.every((e) => e.status === 'completed');
+  // Status line content per state. Terminal = every row of the CURRENT turn
+  // completed and the stream is not live; anything else (running, pending,
+  // unknown) shows the current step in plain words.
+  const terminal =
+    !anyRunning && !running && turnEvents.length > 0 && turnEvents.every((e) => e.status === 'completed');
   let statusText: string;
   if (failedEvent) {
     statusText = `Failed: ${failedEvent.detail ?? failedEvent.humanReadable}`;
   } else if (terminal) {
-    const total = executionDuration(visible);
+    const total = executionDuration(turnEvents);
     const ms = total ?? 0;
     statusText = `Done in ${formatDuration(ms)?.replace(/\.0s$/, 's') ?? `${ms}ms`}`;
   } else {
