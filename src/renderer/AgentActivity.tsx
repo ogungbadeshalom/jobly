@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * Collapsed single-line Agent Activity status (redesign):
@@ -103,6 +103,21 @@ export default function AgentActivity({
     }
     return out;
   }, [events]);
+
+  // Issue #412: auto-collapse ONCE when the execution transitions from live
+  // (running / streaming) to a successful terminal state ("Done"), so the
+  // transcript stays scannable. Only the terminal transition collapses — a
+  // manual expand AFTER completion is never forced back closed, and an
+  // in-progress turn's expand state is never touched. Failed turns stay
+  // expanded so the error remains visible.
+  const wasLive = useRef(false);
+  useEffect(() => {
+    const live = running || visible.some((e) => e.status === 'running');
+    const failed = visible.some((e) => e.status === 'failed');
+    const allDone = visible.length > 0 && visible.every((e) => e.status === 'completed');
+    if (wasLive.current && !live && allDone && !failed) setExpanded(false);
+    wasLive.current = live;
+  }, [running, visible]);
 
   if (events.length === 0) return null;
 

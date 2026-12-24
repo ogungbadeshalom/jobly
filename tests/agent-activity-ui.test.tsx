@@ -150,13 +150,21 @@ describe('AgentActivity (collapsed single-line redesign)', () => {
       expect(toggle.textContent).toContain('Submitting the application');
     });
 
-    it('expansion persists across step changes once the user has expanded', () => {
+    it('expansion persists across step changes while the run is in progress (issue #412: it auto-collapses only at the terminal transition)', () => {
       const { rerender } = render(<AgentActivity events={runningEvents()} running />);
       const toggle = screen.getByRole('button', { name: /Filling in the application form/ });
       fireEvent.click(toggle);
-      rerender(<AgentActivity events={doneEvents()} running={false} />);
+      rerender(
+        <AgentActivity
+          events={[
+            ...runningEvents().slice(0, 1),
+            ev({ operation: 'submitApplication', humanReadable: 'Submitting the application', status: 'running', timestamp: 7000 })
+          ]}
+          running
+        />
+      );
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(screen.getByText('Filling in the application form')).toBeTruthy();
+      expect(screen.getAllByText('Submitting the application').length).toBeGreaterThan(0);
     });
   });
 
