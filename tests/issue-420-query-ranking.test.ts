@@ -69,11 +69,10 @@ describe('#420 query-term ranking: the query noun outweighs resume fit', () => {
     expect(top3.some((t) => /frontend/i.test(t))).toBe(true);
     const firstBackendOrAi = titles.findIndex((t) => /machine learning|ai research|backend/i.test(t));
     const firstFrontend = titles.findIndex((t) => /frontend/i.test(t));
+    // the query noun outweighs resume fit: a frontend role is presented first
     expect(firstFrontend).toBeLessThan(firstBackendOrAi);
-    // and no backend/AI role sits above every frontend role
-    const lastFrontend = titles.map((t) => /frontend/i.test(t)).lastIndexOf(true);
-    expect(firstBackendOrAi).toBeGreaterThan(0); // frontend roles occupy the very top
-    expect(lastFrontend).toBeGreaterThan(firstBackendOrAi);
+    // and the whole top-3 is frontend — no backend/AI role sits above them
+    expect(titles.slice(0, 3).every((t) => /frontend/i.test(t))).toBe(true);
   });
 
   it('title overlap is weighted highest (unit)', () => {
