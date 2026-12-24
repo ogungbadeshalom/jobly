@@ -1304,9 +1304,7 @@ function registerIpc(): void {
                 }
               }
               if (requeued.length > 0) {
-                for (const win of BrowserWindow.getAllWindows()) {
-                  if (!win.isDestroyed()) win.webContents.send('apply:queue', applyStore!.list());
-                }
+                safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
                 plan = buildCurrentPlan(mode, count, scope);
                 plan = scopePlanToJobIds(plan, new Set(requeued));
                 if (plan.jobs.length > 0) {
