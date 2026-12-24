@@ -172,6 +172,90 @@ describe('AgentActivity (collapsed single-line redesign)', () => {
     expect(container.textContent).toContain('Step 399');
   });
 
+  describe('per-turn status lifecycle (issue #411)', () => {
+    // Turn N: the chat pipeline emitted a composingReply row that failed
+    // (gateway error). Turn N+1: a successful deterministic pipeline turn in a
+    // NEW executionId (each turn gets `chat-<conversationId>-<ts>`).
+    const failedTurnN = () => [
+      ev({
+        executionId: 'chat-conv-1-1000',
+        operation: 'composingReply',
+        humanReadable: 'Composing reply',
+        status: 'failed',
+        timestamp: 1000,
+        durationMs: 300,
+        detail: 'AI gateway unreachable'
+      })
+    ];
+    const successfulTurnN1 = () => [
+      ev({
+        executionId: 'chat-conv-1-5000',
+        operation: 'understandMessage',
+        humanReadable: 'Understanding your message',
+        status: 'completed',
+        timestamp: 5000,
+        durationMs: 50
+      }),
+      ev({
+        executionId: 'chat-conv-1-5000',
+        operation: 'composingReply',
+        humanReadable: 'Composing reply',
+        status: 'completed',
+        timestamp: 5100,
+        durationMs: 900
+      })
+    ];
+
+    it('turn N with a gateway error is labeled Failed while it is the latest turn', () => {
+      render(<AgentActivity events={failedTurnN()} running={false} />);
+      const toggle = screen.getByRole('button', { name: /Failed: AI gateway unreachable/ });
+      expect(toggle.querySelector('.activity-status-dot-failed')).toBeTruthy();
+    });
+
+    it('a successful pipeline turn N+1 shows Done, not Failed, despite the earlier failed turn', () => {
+      const { rerender } = render(<AgentActivity events={failedTurnN()} running={false} />);
+      rerender(<AgentActivity events={[...failedTurnN(), ...successfulTurnN1()]} running={false} />);
+      const toggle = screen.getByRole('button', { name: /Done in / });
+      expect(toggle.textContent).not.toContain('Failed');
+      expect(toggle.querySelector('.activity-status-dot-failed')).toBeNull();
+      expect(toggle.querySelector('.activity-status-dot-done')).toBeTruthy();
+    });
+
+    it('the failed turn N+2 LLM status stays independent: a later running turn shows its step, not the old failure', () => {
+      const { rerender } = render(
+        <AgentActivity events={[...failedTurnN(), ...successfulTurnN1()]} running={false} />
+      );
+      // turn N+2 starts streaming in another new executionId
+      rerender(
+        <AgentActivity
+          events={[
+            ...failedTurnN(),
+            ...successfulTurnN1(),
+            ev({
+              executionId: 'chat-conv-1-9000',
+              operation: 'composingReply',
+              humanReadable: 'Composing reply',
+              status: 'running',
+              timestamp: 9000
+            })
+          ]}
+          running
+        />
+      );
+      const toggle = screen.getByRole('button', { name: /Composing reply/ });
+      expect(toggle.textContent).not.toContain('Failed');
+      expect(toggle.querySelector('.activity-status-dot-running')).toBeTruthy();
+    });
+
+    it('the expanded detail tree still shows history, including the old failed row', () => {
+      const { rerender } = render(<AgentActivity events={failedTurnN()} running={false} />);
+      rerender(<AgentActivity events={[...failedTurnN(), ...successfulTurnN1()]} running={false} />);
+      fireEvent.click(screen.getByRole('button', { name: /Done in / }));
+      expect(screen.getByText('AI gateway unreachable')).toBeTruthy();
+      expect(screen.getByText('Understanding your message')).toBeTruthy();
+    });
+  });
+
   it('indents nested events under their parent in the expanded tree', () => {
     const events = [
       ev({ status: 'completed', durationMs: 1000 }),
