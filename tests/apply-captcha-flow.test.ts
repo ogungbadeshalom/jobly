@@ -10,7 +10,10 @@ import type { BrowserContext, Page } from 'playwright-core';
 /**
  * Issue #297 — auto-solve flow in the agent:
  * - key configured + solve succeeds → no blocker, token injected, run continues
- * - no key / solve failure → existing pauseForBlocker('captcha') path unchanged
+ * - no key / solve failure / no extractable widget → NO blocker, NO pause:
+ *   the flow continues automatically (owner directive, r17 round — the
+ *   submission either passes an invisible recaptcha or the row fails with
+ *   the real site error; the captcha-detected line stays in the job log)
  * - key never appears in activity details (redaction hard rule)
  */
 
@@ -144,22 +147,20 @@ describe('issue #297 — auto-solve flow', () => {
     store.close();
   });
 
-  it('with no key configured: falls back to the existing captcha pause', async () => {
+  it('with no key configured: NO blocker — the flow continues to review on its own', async () => {
     const store = await tmpStore();
     store.enqueue(JOB);
     const fx = makeFixture(CAPTCHA_HTML);
     const agent = makeAgent(store, fx, { captchaApiKey: () => null });
-    const done = agent.processJob(JOB.id);
-    await waitForBlocker(fx);
-    expect(fx.blockers).toHaveLength(1);
-    expect(fx.blockers[0].kind).toBe('captcha');
-    agent.continueJob(JOB.id);
-    await done;
+    await agent.processJob(JOB.id);
+    expect(fx.blockers).toHaveLength(0);
+    // Telemetry stays: the captcha-detected line is in the job log.
+    expect(fx.activities.some((a) => /captcha/i.test(a.operation))).toBe(true);
     expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
     store.close();
   });
 
-  it('with a key but a failed solve: falls back to the captcha pause (message notes it)', async () => {
+  it('with a key but a failed solve: NO blocker — the flow continues to review on its own', async () => {
     registerCaptchaSecret(KEY);
     const store = await tmpStore();
     store.enqueue(JOB);
@@ -171,14 +172,10 @@ describe('issue #297 — auto-solve flow', () => {
     const agent = makeAgent(store, fx, {
       captchaSolverOptions: { pollIntervalMs: 1, deadlineMs: 5_000 }
     });
-    const done = agent.processJob(JOB.id);
-    await waitForBlocker(fx);
-    expect(fx.blockers).toHaveLength(1);
-    expect(fx.blockers[0].kind).toBe('captcha');
-    // Fallback message may mention failure, but never the key.
-    expect(JSON.stringify(fx.blockers)).not.toContain(KEY);
-    agent.continueJob(JOB.id);
-    await done;
+    await agent.processJob(JOB.id);
+    expect(fx.blockers).toHaveLength(0);
+    // The key never leaks anywhere.
+    expect(JSON.stringify(fx.blockers) + JSON.stringify(fx.activities)).not.toContain(KEY);
     expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
     store.close();
   });
@@ -195,10 +192,7 @@ describe('issue #297 — auto-solve flow', () => {
     const agent = makeAgent(store, fx, {
       captchaSolverOptions: { pollIntervalMs: 1, deadlineMs: 5_000 }
     });
-    const done = agent.processJob(JOB.id);
-    await waitForBlocker(fx);
-    agent.continueJob(JOB.id);
-    await done;
+    await agent.processJob(JOB.id);
     expect(JSON.stringify(fx.activities)).not.toContain(KEY);
     store.close();
   });

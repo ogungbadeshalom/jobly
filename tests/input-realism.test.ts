@@ -120,7 +120,7 @@ describe('PR-G fillOne realism tiers', () => {
     const realism: RealismDeps = { rng: seededRng(), delay: async () => {} };
     const res = await fillOne(page, 'job_application[email]', 'me@example.com', realism);
     expect(res.ok).toBe(true);
-    expect(calls.fill).toEqual([]); // never an instant value set
+    expect(calls.fill).toEqual(['']); // clear-first only — never an instant value set
     expect(calls.seq).toHaveLength(1);
     expect(calls.seq[0].value).toBe('me@example.com');
     expect(calls.seq[0].delay).toBeGreaterThanOrEqual(TYPE_JITTER_MIN_MS);
@@ -133,10 +133,11 @@ describe('PR-G fillOne realism tiers', () => {
       const res = await fillOne(page as never, id, 'x', { rng: seededRng(), delay: async () => {} });
       expect(res.ok).toBe(true);
       expect(calls.seq).toHaveLength(1);
+      expect(calls.fill).toEqual(['']);
     }
   });
 
-  it('(b) long textarea content goes through keyboard.insertText (humans paste) — never per-char', async () => {
+  it('(b) long textarea content is TYPED per-character (owner directive, r17) — never pasted', async () => {
     const inserted: string[] = [];
     const { page, calls } = fakeFieldPage({
       tag: 'textarea',
@@ -147,38 +148,42 @@ describe('PR-G fillOne realism tiers', () => {
       delay: async () => {}
     });
     expect(res.ok).toBe(true);
-    expect(inserted).toEqual(['a long story'.repeat(50)]);
-    expect(calls.fill).toEqual([]);
-    expect(calls.seq).toEqual([]); // no per-character typing
+    expect(inserted).toEqual([]); // no paste-class insertText
+    expect(calls.fill).toEqual(['']); // cleared first, nothing else
+    expect(calls.seq).toHaveLength(1); // per-character typing
+    expect(calls.seq[0].value).toBe('a long story'.repeat(50));
   });
 
-  it('a textarea without a keyboard handle falls back to fill (never fails the field)', async () => {
+  it('a textarea without a page keyboard handle still TYPED via pressSequentially', async () => {
     const { page, calls } = fakeFieldPage({ tag: 'textarea' });
     const res = await fillOne(page as never, 'cover_letter', 'text', {
       rng: seededRng(),
       delay: async () => {}
     });
     expect(res.ok).toBe(true);
-    expect(calls.fill).toEqual(['text']);
+    expect(calls.fill).toEqual(['']);
+    expect(calls.seq.map((s) => s.value)).toEqual(['text']);
   });
 
-  it('non-identity short fields keep the plain fill (no realism cost)', async () => {
+  it('non-identity short fields are TYPED (owner directive) — no instant fill', async () => {
     const { page, calls } = fakeFieldPage({ tag: 'input', type: 'text' });
     const res = await fillOne(page as never, 'job_application[portfolio_url]', 'https://x.dev', {
       rng: seededRng(),
       delay: async () => {}
     });
     expect(res.ok).toBe(true);
-    expect(calls.fill).toEqual(['https://x.dev']);
-    expect(calls.seq).toEqual([]);
+    expect(calls.fill).toEqual(['']); // clear-first only
+    expect(calls.seq.map((s) => s.value)).toEqual(['https://x.dev']);
   });
 
-  it('realism is optional — omitting it keeps the legacy fill behavior', async () => {
+  it('realism is optional — without it typing uses a fixed 25ms cadence', async () => {
     const { page, calls } = fakeFieldPage({ tag: 'input', type: 'email' });
     const res = await fillOne(page as never, 'email', 'me@example.com');
     expect(res.ok).toBe(true);
-    expect(calls.fill).toEqual(['me@example.com']);
-    expect(calls.seq).toEqual([]);
+    expect(calls.fill).toEqual(['']);
+    expect(calls.seq).toHaveLength(1);
+    expect(calls.seq[0].value).toBe('me@example.com');
+    expect(calls.seq[0].delay).toBe(25);
   });
 });
 

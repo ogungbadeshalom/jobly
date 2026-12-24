@@ -28,7 +28,8 @@ ALLOWED_OPS = frozenset({
     'health', 'open', 'navigate', 'evaluate', 'waitForLoadState',
     'waitForTimeout', 'screenshot', 'frames', 'closePage', 'locator',
     'locatorCount', 'locatorFirst', 'locatorNth', 'locatorLocator',
-    'locatorClick', 'locatorFill', 'locatorPress', 'locatorSelectOption',
+    'locatorClick', 'locatorFill', 'locatorPress', 'locatorPressSequentially',
+    'locatorSelectOption',
     'locatorSetInputFiles', 'locatorGetAttribute', 'locatorAllTextContents',
     'locatorEvaluate', 'locatorEvaluateAll', 'shutdown',
 })
@@ -141,6 +142,10 @@ class Sidecar:
         if op == 'locatorFill':
             await loc.fill(args['value'])
             return None
+        if op == 'locatorPressSequentially':
+            # Per-character typing (owner directive, r17): human-class input.
+            await loc.press_sequentially(args['value'], delay=args.get('delay') or 0)
+            return None
         if op == 'locatorPress':
             await loc.press(args['key'])
             return None
@@ -220,12 +225,6 @@ async def amain():
     finally:
         asyncio.run_coroutine_threadsafe(sidecar.shutdown(), loop).result()
         loop.call_soon_threadsafe(loop.stop)
-
-
-def send(msg):
-    out = json.dumps(msg, default=str)
-    sys.stdout.write(out + '\n')
-    sys.stdout.flush()
 
 
 async def send(msg):
