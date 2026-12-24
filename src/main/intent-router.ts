@@ -418,7 +418,11 @@ const APPLY_PATTERNS: RegExp[] = [
   // Cross-sentence compound commands ("Find the best roles. Apply to them.")
   // and "apply to/for the best…" with the noun in an earlier clause: an apply
   // verb anywhere in a message that also names job nouns anywhere.
-  /\bapply(ing)?\b[\s\S]*\b(jobs?|positions?|roles?|openings?|match(es)?|ones?|top|best)\b/i,
+  // Issue #410: quantifier references ("apply to all of them", "apply to
+  // those") — the displayed-results set is the antecedent, same as "the best
+  // ones" (#379). Without them/these/thoses here the turn routed null and the
+  // user was sent in a circle.
+  /\bapply(ing)?\b[\s\S]*\b(jobs?|positions?|roles?|openings?|match(es)?|ones?|top|best|them|these|those)\b/i,
   /\b(find|search|show|get)\b[^.?!]*\b(jobs?|positions?|roles?|openings?)\b[\s\S]*\bapply(ing)?\b/i,
   /\bfill\b[^.?!]*\bapplication/i
 ];
@@ -432,7 +436,11 @@ const APPLY_PATTERNS: RegExp[] = [
 // started a run.
 const APPLY_NEGATION_PATTERNS: RegExp[] = [
   /\b(do\s*not|don'?t|stop|no)\b[^.?!]*\b(apply(ing)?|fill(ing)?)\b/i,
-  /\b(apply(ing)?|fill(ing)?)\b[^.?!]*\b(not|never|no more|stop)\b/i
+  /\b(apply(ing)?|fill(ing)?)\b[^.?!]*\b(not|never|no more|stop)\b/i,
+  // Issue #410: the queue-verb bridge shares the negation guard — "don't
+  // queue them" is a refusal, never a plan.
+  /\b(do\s*not|don'?t|stop|no)\b[^.?!]*\bqueue(ing)?\b/i,
+  /\bqueue(ing)?\b[^.?!]*\b(not|never|no more|stop)\b/i
 ];
 
 /**
@@ -515,6 +523,22 @@ const FRESH_PATTERNS: RegExp[] = [
   /\banything\s+new\b/i
 ];
 
+// Issue #410: quantifier-reference QUEUE phrasings — "queue all of them",
+// "queue them", "queue all the frontend jobs", "queue the ones you like".
+// These reference the DISPLAYED results (or the queue) and mean "add them to
+// the apply plan", exactly like "apply to the best ones" (#379). They used to
+// route null (no queue-add intent existed) while the LLM kept suggesting
+// them. Checked AFTER the queue-management patterns: a management verb aimed
+// at queue state ("wipe the queue", "remove the failed ones") must never
+// become an apply bridge — only a quantifier-reference object marks these as
+// plan-building requests.
+const QUEUE_REF_PATTERNS: RegExp[] = [
+  /\bqueue(?:ing)?\s+(?:up\s+)?(?:all(?:\s+of)?\s+)?(?:them|these|those|everything)\b/i,
+  /\bqueue(?:ing)?\s+(?:up\s+)?(?:them|these|those|everything)\s+all\b/i,
+  /\bqueue(?:ing)?\s+(?:up\s+)?all\b[^.?!]{0,30}?\b(jobs?|roles?|positions?|openings?|listings?|matches?|of\s+them)\b/i,
+  /\bqueue(?:ing)?\s+(?:up\s+)?(?:the\s+)?ones?\b/i
+].map((s) => new RegExp(s, 'i'));
+
 /**
  * True when the message matches an explicit confirmation phrase. Only
  * meaningful while a destructive queue action is armed (the caller checks the
@@ -558,6 +582,12 @@ export function detectJobIntent(message: string): JobIntent {
   if (QUEUE_REMOVE_FAILED_PATTERNS.some((p) => p.test(message))) return 'queue-remove-failed';
   if (QUEUE_INCLUDE_PATTERNS.some((p) => p.test(message))) return 'queue-include';
   if (!negatedApply) {
+    // Issue #410: quantifier-reference queue phrasings ("queue all of them",
+    // "queue them", "queue all the frontend jobs") bridge the displayed
+    // results into a plan — the same user-initiated confirm "apply to the
+    // best ones" (#379) is. Checked before FRESH/MATCH/APPLY/SEARCH, after
+    // the queue-management intents above.
+    if (QUEUE_REF_PATTERNS.some((p) => p.test(message))) return 'apply';
     // Issue #273: fresh asks are more specific than plain search — "find me
     // new matches" names freshness, not keywords. Checked before MATCH (the
     // "new matches" noun overlaps) and before SEARCH.
