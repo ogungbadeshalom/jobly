@@ -39,6 +39,19 @@ export interface FreshSweepResult {
 /** Sweep window: jobs added in the last N days (JobPond's own default). */
 export const FRESH_SWEEP_DAYS = 7;
 
+/**
+ * Issue #423: the server's ce_fit_score (0-1) is the ordering FALLBACK for
+ * rows whose local fit is null (the no-resume case). Stable sort: rows with
+ * a ce score order by ce desc; rows without one keep arrival order after
+ * them. When a local fit exists the local score wins — this helper only
+ * pre-orders the array, and rankJobs' stable sort makes ce the tiebreak
+ * between equal local scores; ce never overrides a local score.
+ */
+const ceOrderKey = (job: { ce_fit_score?: unknown }): number =>
+  typeof job.ce_fit_score === 'number' ? job.ce_fit_score : -1;
+const byCeFallback = (a: { ce_fit_score?: unknown }, b: { ce_fit_score?: unknown }): number =>
+  ceOrderKey(b) - ceOrderKey(a);
+
 export interface FreshSweepDeps {
   baseUrl: string;
   resume: ParsedResumeLite | null;
@@ -65,9 +78,19 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
 
   if (!resume) {
     // No resume: present unscored (fit: null) — same contract as search-route.
-    return { jobs: fresh.map((j) => ({ ...j, fit: null })), seenSkipped: seen.length, allIds, noResume: true };
+    // Issue #423: with no local fit the server's ce_fit_score orders the
+    // sweep results (instead of arrival order).
+    return {
+      jobs: fresh.map((j) => ({ ...j, fit: null })).sort(byCeFallback),
+      seenSkipped: seen.length,
+      allIds,
+      noResume: true
+    };
   }
 
-  const ranked = rankJobs(resume, fresh.map((j) => ({ ...j, fit: undefined })) as never);
+  // Issue #423: pre-order by ce so the STABLE local ranking breaks ties
+  // between equal local scores with the server's cross-encoder fit — local
+  // always wins; ce never overrides a local score.
+  const ranked = rankJobs(resume, fresh.map((j) => ({ ...j, fit: undefined })).sort(byCeFallback) as never);
   return { jobs: ranked, seenSkipped: seen.length, allIds };
 }

@@ -24,6 +24,13 @@ export function validateApprovalJob(job: unknown): {
   url: string;
   source: string;
   fitScore: number | null;
+  /**
+   * Issue #423: the server's cross-encoder fit (0-1, null when unscored),
+   * accepted in both payload shapes (ce_fit_score raw / ceFitScore
+   * flattened). FALLBACK ranking hint only — never a substitute for the
+   * local fit score.
+   */
+  ceFitScore: number | null;
   matchedKeywords: string[];
 } {
   if (!job || typeof job !== 'object') {
@@ -50,6 +57,11 @@ export function validateApprovalJob(job: unknown): {
   const rawKeywords = fit
     ? fit.matchedKeywords
     : (j.matchedKeywords as unknown);
+  // Issue #423: server cross-encoder fit — same dual-shape handling as
+  // fitScore (raw ce_fit_score / flattened ceFitScore). Carried through at
+  // its native 0-1 scale (never rescaled or rounded): it is a fallback
+  // ordering hint, kept strictly separate from the 0-100 local fit.
+  const rawCe = typeof j.ceFitScore === 'number' ? j.ceFitScore : j.ce_fit_score;
   return {
     id: j.id as string,
     title: j.title as string,
@@ -61,6 +73,8 @@ export function validateApprovalJob(job: unknown): {
         ? (j.source as string)
         : 'unknown',
     fitScore: typeof rawScore === 'number' && Number.isFinite(rawScore) ? Math.round(rawScore) : null,
+    ceFitScore:
+      typeof rawCe === 'number' && Number.isFinite(rawCe) ? rawCe : null,
     matchedKeywords:
       Array.isArray(rawKeywords)
         ? rawKeywords.filter((k): k is string => typeof k === 'string')
@@ -77,6 +91,8 @@ export interface ApprovalRow {
   url: string;
   source: string;
   fit_score: number | null;
+  /** Issue #423: server cross-encoder fit (0-1), null when unscored. */
+  ce_fit_score: number | null;
   matched_keywords: string;
   created_at: string;
 }
@@ -125,10 +141,22 @@ export class ApprovalStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         fit_score INTEGER,
+        ce_fit_score INTEGER,
         matched_keywords TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
+    this.ensureCeFitScoreColumn();
+  }
+
+  /**
+   * Issue #423: dbs created before the ce_fit_score fallback carry no such
+   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   */
+  private ensureCeFitScoreColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('approvals')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'ce_fit_score')) return;
+    this.db.run('ALTER TABLE approvals ADD COLUMN ce_fit_score INTEGER');
   }
 
   private flush(): void {
@@ -159,8 +187,8 @@ export class ApprovalStore {
   }): void {
     const safe = validateApprovalJob(job);
     this.db.run(
-      `INSERT INTO approvals (job_id, title, company, location, url, source, fit_score, matched_keywords)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO approvals (job_id, title, company, location, url, source, fit_score, ce_fit_score, matched_keywords)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(job_id) DO NOTHING`,
       [
         safe.id,
@@ -170,6 +198,7 @@ export class ApprovalStore {
         safe.url,
         safe.source,
         safe.fitScore,
+        safe.ceFitScore,
         JSON.stringify(safe.matchedKeywords)
       ]
     );

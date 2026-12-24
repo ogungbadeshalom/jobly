@@ -10,11 +10,15 @@
  * JobPond HTTP client.
  *
  * Dec 2026 live contract (probed against http://167.233.41.251:3120):
- *   GET /pool/fresh?limit=&days=&source=  -> { days, count, jobs: [...] }
+ *   GET /pool/fresh?limit=&days=&source=&applyable=1  -> { days, count, jobs: [...] }
  *     - `source` filters exactly, e.g. "stapply:workday", "greenhouse:anthropic"
+ *     - `applyable=1` (issue #423) returns only direct-ATS jobs — LinkedIn
+ *       login-wall listings are excluded server-side
  *     - unfiltered results are ordered by `first_seen` desc
  *     - when the daemon profile.json is set, jobs are sorted by `fit_score` desc
  *     - `fit_score` is 0–1, or null when the job is unscored
+ *     - every row also carries `applyable` (0/1) and `ce_fit_score` (server
+ *       cross-encoder fit 0–1, null when unscored) — issue #423
  *   GET /pool/search?q=<keywords>&limit=<n>  -> { q, mode, days, count, jobs: [...] }
  *     - keyword/semantic search; keep for keyword-driven flows
  *   POST /pool/mark  body { url, status: 'applied'|'skipped'|'expired' }
@@ -54,6 +58,10 @@ export async function fetchFreshJobs(baseUrl, params = {}, fetchImpl = globalThi
   if (typeof params.source === 'string' && params.source.length > 0) {
     query.set('source', params.source);
   }
+  // Issue #423: ask the VPS for direct-ATS jobs only (Greenhouse/Lever/Ashby/
+  // …) — `applyable=1` excludes LinkedIn login-wall listings server-side, so
+  // every row handed to the apply flows is actually applyable.
+  query.set('applyable', '1');
   const payload = await jobPondRequest(baseUrl, '/pool/fresh', query, fetchImpl);
   return validatePage(payload.jobs, payload.contract_version);
 }
@@ -112,6 +120,9 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
   }
   if (params.limit != null) query.set('limit', String(Number(params.limit)));
 
+  // Issue #423: same applyable=1 filter as /pool/fresh — keyword searches
+  // must never surface a login-wall listing either.
+  query.set('applyable', '1');
   const payload = await jobPondRequest(baseUrl, '/pool/search', query, fetchImpl);
   return validatePage(payload.jobs, payload.contract_version);
 }
@@ -370,6 +381,13 @@ function normalizeJob(job) {
   // Server fit_score is a ranking hint only (0–1, null when unscored); local
   // fit-scoring is the real rank. Pass it through untouched.
   const fit_score = typeof job.fit_score === 'number' ? job.fit_score : null;
+  // Issue #423: `applyable` (1 = direct-ATS row, 0 = not) and `ce_fit_score`
+  // (server cross-encoder fit 0–1, null when unscored) ride along untouched
+  // alongside fit_score. ce_fit_score is a FALLBACK ranking hint only — it
+  // orders rows whose LOCAL fit is null and never overrides a local score
+  // (the #423 owner spec, applied at the ordering call sites).
+  const applyable = job.applyable === 1 ? 1 : job.applyable === 0 ? 0 : null;
+  const ce_fit_score = typeof job.ce_fit_score === 'number' ? job.ce_fit_score : null;
   const rawTitle = typeof job.title === 'string' ? job.title : '';
   const title = rawTitle;
   // VPS titles look like "Company: Role" and the company field holds an HTML
@@ -396,6 +414,8 @@ function normalizeJob(job) {
     source: job.source,
     description: job.description,
     fit_score,
+    applyable,
+    ce_fit_score,
   };
 }
 
@@ -424,5 +444,9 @@ function validateJob(job) {
       typeof job.source === 'string' && job.source.length > 0 ? job.source : 'unknown',
     description: typeof job.description === 'string' ? job.description : '',
     fit_score: typeof job.fit_score === 'number' ? job.fit_score : null,
+    // Issue #423: same contract as fit_score — server ranking hints, carried
+    // through validation untouched (null when absent/non-numeric).
+    applyable: job.applyable === 1 ? 1 : job.applyable === 0 ? 0 : null,
+    ce_fit_score: typeof job.ce_fit_score === 'number' ? job.ce_fit_score : null,
   };
 }

@@ -8,6 +8,18 @@ export interface Job {
   description: string;
   /** Server-side ranking hint (0–1, null when unscored). Never a substitute for local scoring. */
   fit_score: number | null;
+  /**
+   * Issue #423: 1 = direct-ATS row (Greenhouse/Lever/Ashby/…), 0 = not;
+   * null when the server omits the field. The client always requests
+   * applyable=1, so null/0 rows are forward-compatibility only.
+   */
+  applyable: 0 | 1 | null;
+  /**
+   * Issue #423: server cross-encoder fit (0–1, null when unscored).
+   * FALLBACK ranking hint only — orders rows whose local fit is null; never
+   * overrides a local score (owner spec).
+   */
+  ce_fit_score: number | null;
 }
 export interface SearchParams {
   keywords?: string[];

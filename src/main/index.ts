@@ -1416,7 +1416,8 @@ function registerIpc(): void {
                   company: safe.company,
                   url: safe.url,
                   source: safe.source,
-                  fitScore: safe.fitScore
+                  fitScore: safe.fitScore,
+                  ceFitScore: safe.ceFitScore
                 });
                 bridged++;
               } catch {
@@ -1453,7 +1454,8 @@ function registerIpc(): void {
                   company: safe.company,
                   url: safe.url,
                   source: safe.source,
-                  fitScore: safe.fitScore
+                  fitScore: safe.fitScore,
+                  ceFitScore: safe.ceFitScore
                 });
               } catch {
                 // approvals.db already has it; the rebuild below re-reads the
@@ -1784,7 +1786,8 @@ function registerIpc(): void {
         company: safe.company,
         url: safe.url,
         source: safe.source,
-        fitScore: safe.fitScore
+        fitScore: safe.fitScore,
+        ceFitScore: safe.ceFitScore
       });
       for (const win of BrowserWindow.getAllWindows()) {
         safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());

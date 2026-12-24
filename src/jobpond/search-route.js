@@ -23,6 +23,18 @@ export const SEARCH_SOURCES = [
 ];
 
 /**
+ * Issue #423: the server's ce_fit_score (0-1) is the ordering FALLBACK for
+ * rows whose local fit is null (the no-resume case). Stable sort: rows with
+ * a ce score order by ce desc; rows without one keep arrival order after
+ * them. When a local fit exists the local score wins — this helper only
+ * pre-orders the array, and every downstream sort (rankJobs /
+ * rankJobsByQuery) is stable, so ce merely breaks ties between equal local
+ * scores and never overrides a local score.
+ */
+const ceOrderKey = (job) => (typeof job.ce_fit_score === 'number' ? job.ce_fit_score : -1);
+const byCeFallback = (a, b) => ceOrderKey(b) - ceOrderKey(a);
+
+/**
  * Route a job search to the right JobPond endpoint and rank the result.
  *
  * @param {string} baseUrl JobPond base URL
@@ -76,9 +88,16 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
   const byQuery = queryTerms.length > 0;
   if (!parsedResume) {
     // No resume parsed yet: return jobs unscored rather than failing.
-    const unscored = jobs.map((job) => ({ ...job, fit: null }));
+    // Issue #423: with no local fit the server's ce_fit_score orders the
+    // results (instead of arrival order). rankJobsByQuery stays the primary
+    // key for keyword searches and sorts stably, so the ce order survives
+    // within equal query relevance.
+    const unscored = jobs.map((job) => ({ ...job, fit: null })).sort(byCeFallback);
     return { jobs: byQuery ? rankJobsByQuery(queryTerms, unscored) : unscored, quarantined, contract_version };
   }
-  const ranked = rankJobs(parsedResume, jobs);
+  // Issue #423: pre-order by ce so the STABLE local ranking breaks ties
+  // between equal local scores with the server's cross-encoder fit — local
+  // always wins; ce never overrides a local score.
+  const ranked = rankJobs(parsedResume, [...jobs].sort(byCeFallback));
   return { jobs: byQuery ? rankJobsByQuery(queryTerms, ranked) : ranked, quarantined, contract_version };
 }
