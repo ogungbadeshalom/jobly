@@ -25,6 +25,7 @@ import {
 import { ApplyJournal } from './apply-journal';
 import { ApplyScheduler } from './apply-scheduler';
 import { classifyTaxonomy } from './failure-taxonomy';
+import { summarizeAppState, LastJobsSnapshot } from './app-state';
 import { LearnedAnswerStore } from './learned-answers';
 import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
@@ -1629,21 +1630,7 @@ function registerIpc(): void {
           state?: string;
           excluded?: number | boolean;
         }>;
-        const queueCounts: Record<string, number> = {};
-        for (const r of rows) {
-          const s = r.state ?? 'unknown';
-          queueCounts[s] = (queueCounts[s] ?? 0) + 1;
-        }
-        const excludedCount = rows.filter((r) => r.excluded).length;
-        const snap = lastJobs as { jobs?: unknown[]; error?: string } | null;
-        const lastSearch = snap
-          ? snap.error
-            ? { error: String(snap.error) }
-            : { resultCount: Array.isArray(snap.jobs) ? snap.jobs.length : undefined }
-          : null;
-        const runActive = rows.some(
-          (r) => r.state === 'filling' || r.state === 'awaiting-review'
-        );
+        const appState = summarizeAppState(rows, lastJobs as LastJobsSnapshot | null);
         const recentNarrations = (
           store!.loadMessages(conversationId) as Array<{ role: string; content: string }>
         )
@@ -1652,7 +1639,7 @@ function registerIpc(): void {
           .map((m) => m.content);
         return {
           careerRoles: settings!.getPreference('careerRoles') ?? [],
-          appState: { queueCounts, excludedCount, lastSearch, runActive, recentNarrations }
+          appState: { ...appState, recentNarrations }
         };
       })()
     });
