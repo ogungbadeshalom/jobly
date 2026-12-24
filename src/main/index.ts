@@ -6,7 +6,8 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile, resumesDir, storedResumePath } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
-import { matchDisplayedReference, scopePlanToJobIds, selectDisplayedJobsForApply } from './apply-bridge';
+import { matchDisplayedReference, matchQueueReference, scopePlanToJobIds, selectDisplayedJobsForApply } from './apply-bridge';
+import { retryFailedJob } from './apply-retry';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
@@ -1259,6 +1260,23 @@ function registerIpc(): void {
           displayed?.chatInitiated && Array.isArray(displayed.jobs)
             ? matchDisplayedReference(displayed.jobs, text)
             : { matched: [], referenced: false, unmatched: false };
+        // Issue #417: a named reference must ALSO resolve against the CURRENT
+        // QUEUE — the user queued those jobs. Round 13: a real 19-job queue,
+        // resume present, no chatInitiated displayed results → the named pick
+        // fell through the displayed-only bridge and the plan became the whole
+        // queue. Resolution order: displayed results first (#385/#379), then
+        // the queue. A specific reference matching NEITHER is fail-closed
+        // (clarifying question, never queue-wide).
+        let queueRefMatched: string[] | null = null;
+        if (!ref.referenced || ref.unmatched) {
+          const qref = matchQueueReference(applyStore!.list(), text);
+          if (qref.matchedIds.length > 0) {
+            queueRefMatched = qref.matchedIds;
+          } else if (!ref.referenced) {
+            ref.referenced = qref.referenced;
+            ref.unmatched = qref.unmatched;
+          }
+        }
         // Issue #379: apply intent over DISPLAYED chat-search results. A
         // chat-initiated search is display-only (#375 — never auto-enqueued),
         // so an apply intent on a fresh profile used to build an EMPTY plan
@@ -1266,7 +1284,7 @@ function registerIpc(): void {
         // bridge exactly the referenced displayed results into the queue at
         // this moment (user-initiated, not auto), then rebuild the plan.
         let bridgedFromSearch: number | undefined;
-        if (ref.referenced && ref.matched.length === 0) {
+        if (ref.referenced && ref.matched.length === 0 && queueRefMatched === null) {
           // Issue #385: a specific reference matching NO displayed job is
           // answered plainly — no plan, and never the whole set as fallback.
           return { ok: true, started: false, queued: 0, noMatchedJob: true };
@@ -1337,8 +1355,19 @@ function registerIpc(): void {
             plan = buildCurrentPlan(mode, count, scope);
           }
         }
+        // Issue #417: a queue-resolved named reference scopes the plan (and
+        // the run, via plannedJobIds) to the matched rows ONLY — whatever the
+        // queue size, even with a resume present.
+        if (queueRefMatched !== null) {
+          plan = scopePlanToJobIds(plan, new Set(queueRefMatched));
+          if (plan.jobs.length === 0) {
+            return { ok: true, started: false, queued: 0, noMatchedJob: true };
+          }
+        }
         plannedJobIds =
-          count || scope || ref.matched.length > 0 ? new Set(plan.jobs.map((j) => j.jobId)) : null;
+          count || scope || ref.matched.length > 0 || queueRefMatched !== null
+            ? new Set(plan.jobs.map((j) => j.jobId))
+            : null;
         // Issue #398: a new apply intent supersedes every still-pending plan —
         // otherwise multiple plan cards have live Proceed buttons and a stale
         // plan built from an earlier queue state can be started.
@@ -2028,26 +2057,21 @@ function registerIpc(): void {
   // VISIBLE on the row — the row stays queued with a busy note and the IPC
   // result says so, never a silent ok that did nothing.
   ipcMain.handle('apply:retry', async (_e, jobId: string) => {
-    try {
-      // Issue #260: an explicit user action lifts the run-stop latch.
-      agent!.resumeRun();
-      // PR-A: an explicit retry re-arms the runtime gate.
-      applyStore!.enableAutopilot();
-      const row = applyStore!.setState(jobId, 'queued');
-      await agent!.processJob(jobId);
-      return { ok: true, row };
-    } catch (err) {
-      const message = String((err as Error).message ?? err);
-      if (isBusyInFlightError(message)) {
-        // Surface the busy state on the row itself: the singleFlight guard
-        // is held by the in-flight op — this retry did nothing yet.
-        try {
-          applyStore!.setNote(jobId, 'Another application is being processed — this one will follow.');
-        } catch { /* row vanished — nothing to annotate */ }
-        return { ok: false, busy: true, error: message };
-      }
-      return { ok: false, error: message };
-    }
+    // Issue #418: Retry's intent is ONE job. retryFailedJob installs a
+    // single-job run scope so the chain advance never queues-to-follow the
+    // other rows; the scope drains normally once the retried job finishes.
+    return retryFailedJob(jobId, {
+      resumeRun: () => agent!.resumeRun(),
+      enableAutopilot: () => applyStore!.enableAutopilot(),
+      queueRow: (id) => applyStore!.setState(id, 'queued'),
+      processJob: (id) => agent!.processJob(id),
+      getScope: () => plannedJobIds,
+      setScope: (s) => {
+        plannedJobIds = s;
+      },
+      setNote: (id, note) => applyStore!.setNote(id, note),
+      isBusyInFlightError
+    });
   });
 
   // Issue #123: user resolved a blocker modal (solved the CAPTCHA in the

@@ -183,11 +183,110 @@ export function matchDisplayedReference(
 }
 
 /**
+ * Issue #417: the same specific-reference detection as matchDisplayedReference,
+ * resolved against the CURRENT apply queue instead of displayed chat results.
+ * Round 13: a real 19-job queue + resume present, no chatInitiated displayed
+ * results → the named pick ("the FrontEnd Developer at Robin Radar") fell
+ * through the displayed-only bridge and planned the WHOLE queue. The queue is
+ * the authoritative place a named target can live: the user queued it.
+ *
+ * Pure detection — returns the matched job ids; the caller scopes the plan.
+ * Shares the #390/#397 exclusion guard: an exclusion clause is a set-minus
+ * scope, never a named lookup. The "only … nothing else" quantifier
+ * HARD-SCOPES: with it present and no resolvable target, the message is
+ * unmatched (fail-closed clarification), never queue-wide.
+ */
+export interface QueueRefRow {
+  job_id?: unknown;
+  title?: unknown;
+  company?: unknown;
+  fitScore?: unknown;
+}
+
+export interface QueueReferenceMatch {
+  matchedIds: string[];
+  /** True when the message references a SPECIFIC queued job. */
+  referenced: boolean;
+  /** True when that reference matched NO queue row — clarify, never queue-wide. */
+  unmatched: boolean;
+}
+
+export function matchQueueReference(
+  rows: unknown,
+  message: string
+): QueueReferenceMatch {
+  if (!Array.isArray(rows)) return { matchedIds: [], referenced: false, unmatched: false };
+  const text = typeof message === 'string' ? message : '';
+  const lower = text.toLowerCase();
+
+  // #390/#397 guard (shared with matchDisplayedReference): exclusion clauses
+  // are never a named-reference lookup.
+  if (
+    (parseJobScope(text)?.excluded.length ?? 0) > 0 ||
+    (parseJobScope(text)?.excludedTitles.length ?? 0) > 0
+  ) {
+    return { matchedIds: [], referenced: false, unmatched: false };
+  }
+
+  const typed = rows as QueueRefRow[];
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const titleMatches = (r: QueueRefRow): boolean => {
+    const t = str(r.title);
+    return t.length > 2 && lower.includes(t.toLowerCase());
+  };
+  const companyMatches = (r: QueueRefRow): boolean => {
+    const c = str(r.company);
+    return c.length > 2 && lower.includes(c.toLowerCase());
+  };
+
+  // Named reference: rows matching the named title and/or company. When the
+  // message names BOTH, prefer rows matching both (company + title) — a
+  // message like "the FrontEnd Developer at Robin Radar" must not widen to
+  // every similarly-titled row.
+  const both = typed.filter((r) => titleMatches(r) && companyMatches(r));
+  const named = both.length > 0 ? both : typed.filter((r) => titleMatches(r) || companyMatches(r));
+  if (named.length > 0) {
+    return { matchedIds: named.map((r) => String(r.job_id)), referenced: true, unmatched: false };
+  }
+
+  // A capitalized candidate that matches no queue row is a specific reference
+  // that matched nothing (#385 semantics, queue side) — fail closed.
+  const candidates = properNounCandidates(text);
+  const mentionsAny = candidates.some((c) => {
+    const lc = c.toLowerCase();
+    return typed.some(
+      (r) =>
+        (str(r.company) && (str(r.company).toLowerCase().includes(lc) || lc.includes(str(r.company).toLowerCase()))) ||
+        (str(r.title) && (str(r.title).toLowerCase().includes(lc) || lc.includes(str(r.title).toLowerCase())))
+    );
+  });
+  if (candidates.length > 0 && !mentionsAny) {
+    return { matchedIds: [], referenced: true, unmatched: true };
+  }
+
+  // Bare demonstrative ("apply to that one") with no named target: the top-fit
+  // queued row is the antecedent (same rule as the displayed bridge).
+  if (DEMONSTRATIVE_RE.test(lower) && typed.length > 0) {
+    const ranked = [...typed].sort(
+      (a, b) =>
+        (typeof b.fitScore === 'number' ? b.fitScore : -1) -
+        (typeof a.fitScore === 'number' ? a.fitScore : -1)
+    );
+    return { matchedIds: [String(ranked[0].job_id)], referenced: true, unmatched: false };
+  }
+
+  return { matchedIds: [], referenced: false, unmatched: false };
+}
+
+/**
  * Issue #385: scope a plan card to a set of referenced job ids. Returns a NEW
  * plan (the prior card is never mutated) whose jobs are only the referenced
  * ones — a single-job apply intent must replace, not reuse, the full plan.
  */
-export function scopePlanToJobIds<T extends { jobId: string }>(plan: T, jobIds: Set<string>): T {
+export function scopePlanToJobIds<T extends { jobs: Array<{ jobId: string }> }>(
+  plan: T,
+  jobIds: Set<string>
+): T {
   return { ...plan, jobs: plan.jobs.filter((j) => jobIds.has(j.jobId)) };
 }
 
