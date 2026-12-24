@@ -383,16 +383,7 @@ export class ApplyStore {
   /**
    * Issue #155: dbs created before fit-ranked queueing carry no fit_score
    * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
-   */
-  private ensureFitScoreColumn(): void {
-    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
-    if (cols.length === 0 || cols.some((c) => c.name === 'fit_score')) return;
-    this.db.run('ALTER TABLE applications ADD COLUMN fit_score INTEGER');
-  }
-
-  /**
-   * Issue #155: dbs created before fit-ranked queueing carry no fit_score
-   * column. SQLite can ADD COLUMN — simple in-place add, no-op when present.
+   * (#428: this existed twice — the duplicate copy is removed.)
    */
   private ensureFitScoreColumn(): void {
     const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
