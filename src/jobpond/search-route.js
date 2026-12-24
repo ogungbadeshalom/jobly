@@ -36,7 +36,7 @@ export const SEARCH_SOURCES = [
  */
 export async function runJobPondSearch(baseUrl, params = {}, deps) {
   const { searchJobs, fetchFreshJobs, fetchFreshJobsBySource } = await import('./client.js');
-  const { rankJobs } = await import('./fit-score.js');
+  const { rankJobs, rankJobsByQuery } = await import('./fit-score.js');
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const parsedResume = deps.getResume();
   const keywords = Array.isArray(params.keywords)
@@ -68,9 +68,17 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
   // object keeps the pre-PR `{ jobs }` shape callers consume.
   const quarantined = jobs.quarantined ?? [];
   const contract_version = jobs.contract_version ?? null;
+  // Issue #420: a keyword search is about THE QUERY, not only the resume.
+  // After the resume re-rank, the displayed order is re-sorted so the query's
+  // own terms (title/role token overlap weighted highest) are the primary
+  // key; the resume fit breaks ties. Keyword-less flows keep pure best-fit.
+  const queryTerms = keywords.map((k) => k.trim()).filter((k) => k.length > 0);
+  const byQuery = queryTerms.length > 0;
   if (!parsedResume) {
     // No resume parsed yet: return jobs unscored rather than failing.
-    return { jobs: jobs.map((job) => ({ ...job, fit: null })), quarantined, contract_version };
+    const unscored = jobs.map((job) => ({ ...job, fit: null }));
+    return { jobs: byQuery ? rankJobsByQuery(queryTerms, unscored) : unscored, quarantined, contract_version };
   }
-  return { jobs: rankJobs(parsedResume, jobs), quarantined, contract_version };
+  const ranked = rankJobs(parsedResume, jobs);
+  return { jobs: byQuery ? rankJobsByQuery(queryTerms, ranked) : ranked, quarantined, contract_version };
 }

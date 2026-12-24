@@ -241,3 +241,57 @@ export function rankJobs(parsedResume, jobs) {
     .map((job) => ({ ...job, fit: scoreJob(parsedResume, job) }))
     .sort((a, b) => b.fit.score - a.fit.score);
 }
+
+/**
+ * Issue #420: "find me frontend jobs" ranked backend/AI roles top-3 while
+ * the actual frontend roles landed ~16-18 — "best-fit first" only weighs the
+ * RESUME, never the query's own noun. For a keyword search the displayed
+ * order must primarily reflect the query: the query's tokens scored against
+ * each job, with TITLE/ROLE overlap weighted highest, then company, then a
+ * weak description hit.
+ *
+ * Returns null when the query has no usable tokens (keyword-less flows keep
+ * the pure resume ordering).
+ *
+ * @param {string[] | string} queryTerms the search keywords
+ * @param {{title?: string, company?: string, description?: string}} job
+ * @returns {number | null} 0 when the query tokens match nothing
+ */
+export function queryRelevanceScore(queryTerms, job) {
+  const text = Array.isArray(queryTerms) ? queryTerms.join(' ') : String(queryTerms ?? '');
+  const qTokens = extractKeywords(text);
+  if (qTokens.length === 0) return null;
+  const title = job && typeof job.title === 'string' ? job.title.toLowerCase() : '';
+  const company = job && typeof job.company === 'string' ? job.company.toLowerCase() : '';
+  const description = job && typeof job.description === 'string' ? job.description.toLowerCase() : '';
+  let score = 0;
+  for (const t of qTokens) {
+    if (title && title.includes(t)) score += 10;
+    else if (company && company.includes(t)) score += 4;
+    else if (description && description.includes(t)) score += 2;
+  }
+  return score;
+}
+
+/**
+ * Issue #420: order keyword-search results for presentation. The query
+ * relevance (title/role token overlap weighted highest) is the PRIMARY sort
+ * key; the resume fit score only breaks ties, so within an equally relevant
+ * set "best-fit first" still holds. Jobs matching no query token keep their
+ * resume-fit order among themselves.
+ *
+ * @param {string[] | string} queryTerms
+ * @returns {Array<job & {queryRelevance: number | null}>}
+ */
+export function rankJobsByQuery(queryTerms, jobs) {
+  if (!Array.isArray(jobs)) {
+    throw new Error('rankJobsByQuery: jobs must be an array');
+  }
+  const fitOf = (j) => (j && j.fit && typeof j.fit.score === 'number' ? j.fit.score : -1);
+  return jobs
+    .map((job) => ({ ...job, queryRelevance: queryRelevanceScore(queryTerms, job) }))
+    .sort(
+      (a, b) =>
+        (b.queryRelevance ?? -1) - (a.queryRelevance ?? -1) || fitOf(b) - fitOf(a)
+    );
+}

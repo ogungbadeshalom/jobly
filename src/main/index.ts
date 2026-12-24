@@ -6,7 +6,13 @@ import { handleChatSend } from './chat';
 import { ResumeStore } from './resume-store';
 import { parseResumeFile, resumesDir, storedResumePath } from './resume-file';
 import { ApprovalStore, validateApprovalJob } from './approvals';
-import { matchDisplayedReference, matchQueueReference, scopePlanToJobIds, selectDisplayedJobsForApply } from './apply-bridge';
+import {
+  matchDisplayedReference,
+  matchQueueReference,
+  matchLedgerReference,
+  scopePlanToJobIds,
+  selectDisplayedJobsForApply
+} from './apply-bridge';
 import { retryFailedJob } from './apply-retry';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
 import { OutstandingBlockerRegistry } from './apply-blockers';
@@ -1259,13 +1265,120 @@ function registerIpc(): void {
           displayed?.chatInitiated && Array.isArray(displayed.jobs)
             ? matchDisplayedReference(displayed.jobs, text)
             : { matched: [], referenced: false, unmatched: false };
+        // Issue #420: an apply intent naming a job that lives in the
+        // Applications ledger must be STATE-AWARE. When no displayed result
+        // matched, look at the ledger itself: a FAILED job is deflected with
+        // its actual state (retry from the ledger / "plan it fresh"), a
+        // terminal job (submitted/interview/cancelled) is not re-applied, and
+        // a QUEUED named row is planned as exactly that row (#387's named
+        // pick, ledger edition). Narration never asserts the job is included
+        // in a run it isn't queued for.
+        if (ref.matched.length === 0) {
+          const ledgerRef = matchLedgerReference(
+            applyStore!.list() as Array<{
+              job_id: string;
+              title: string;
+              company: string;
+              state: string;
+              excluded?: number;
+            }>,
+            text
+          );
+          if (ledgerRef.matched.length > 0) {
+            const wantsFreshRetry = /\bplan\s+(?:it|that|this|them|those|one)?\s*fresh\b|\bre-?queue\b/i.test(text);
+            const namedFailed = ledgerRef.matched.filter((r) => r.state === 'failed');
+            const namedPlanRows = ledgerRef.matched.filter(
+              (r) => r.state === 'queued' && !r.excluded
+            );
+            // "plan it fresh": the legal retry path (failed -> queued) for
+            // just the named row(s), then a plan scoped to them — never the
+            // whole queue.
+            if (wantsFreshRetry && namedFailed.length > 0) {
+              const requeued: string[] = [];
+              for (const r of namedFailed) {
+                try {
+                  applyStore!.setState(r.job_id, 'queued');
+                  requeued.push(r.job_id);
+                } catch {
+                  // illegal transition (row vanished / already queued) — skip
+                }
+              }
+              if (requeued.length > 0) {
+                safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
+                plan = buildCurrentPlan(mode, count, scope);
+                plan = scopePlanToJobIds(plan, new Set(requeued));
+                if (plan.jobs.length > 0) {
+                  plannedJobIds = new Set(plan.jobs.map((j) => j.jobId));
+                  supersedePendingPlans(plans, plan.id);
+                  plans.set(plan.id, plan);
+                  if (waitsForProceed(mode)) {
+                    return {
+                      ok: true,
+                      started: false,
+                      queued: plan.jobs.length,
+                      pendingConfirmation: true,
+                      plan,
+                      requeuedFailed: plan.jobs.length
+                    };
+                  }
+                  const outcome = await startApplyRun({
+                    profileId: lastRunProfile ?? DEFAULT_PROFILE_ID,
+                    chatId: conversationId
+                  });
+                  if (outcome.ok && outcome.started) plan.status = 'started';
+                  plans.set(plan.id, plan);
+                  return { ...outcome, plan, requeuedFailed: plan.jobs.length };
+                }
+              }
+            }
+            if (namedPlanRows.length > 0) {
+              plan = buildCurrentPlan(mode, count, scope);
+              plan = scopePlanToJobIds(plan, new Set(namedPlanRows.map((r) => r.job_id)));
+              if (plan.jobs.length > 0) {
+                plannedJobIds = new Set(plan.jobs.map((j) => j.jobId));
+                supersedePendingPlans(plans, plan.id);
+                plans.set(plan.id, plan);
+                if (waitsForProceed(mode)) {
+                  return {
+                    ok: true,
+                    started: false,
+                    queued: plan.jobs.length,
+                    pendingConfirmation: true,
+                    plan
+                  };
+                }
+                const outcome = await startApplyRun({
+                  profileId: lastRunProfile ?? DEFAULT_PROFILE_ID,
+                  chatId: conversationId
+                });
+                if (outcome.ok && outcome.started) plan.status = 'started';
+                plans.set(plan.id, plan);
+                return { ...outcome, plan };
+              }
+            }
+            // Named rows exist but none is queueable: deflect with the actual
+            // state — never the generic how-to, never an inclusion claim.
+            // A named QUEUED-but-excluded row falls through to the existing
+            // scope/queue narration instead of a contradictory state line.
+            const blocker = ledgerRef.matched.find((r) => r.state !== 'queued');
+            if (blocker) {
+              return {
+                ok: true,
+                started: false,
+                queued: 0,
+                ledgerJob: { title: blocker.title, company: blocker.company, state: blocker.state ?? 'unknown' }
+              };
+            }
+          }
+        }
         // Issue #417: a named reference must ALSO resolve against the CURRENT
         // QUEUE — the user queued those jobs. Round 13: a real 19-job queue,
         // resume present, no chatInitiated displayed results → the named pick
         // fell through the displayed-only bridge and the plan became the whole
         // queue. Resolution order: displayed results first (#385/#379), then
-        // the queue. A specific reference matching NEITHER is fail-closed
-        // (clarifying question, never queue-wide).
+        // the state-aware ledger deflection (#420), then the queue (#417).
+        // A specific reference matching NEITHER is fail-closed (clarifying
+        // question, never queue-wide).
         let queueRefMatched: string[] | null = null;
         if (!ref.referenced || ref.unmatched) {
           const qref = matchQueueReference(applyStore!.list(), text);
