@@ -38,7 +38,9 @@ describe('issue #283 D4 — jobs:approve queues the job immediately', () => {
   });
 
   it("broadcasts 'apply:queue' so every surface reflects the new rows at once", () => {
-    expect(handler).toContain("send('apply:queue'");
+    // #419: broadcasts go through safeSend (crash-safe) instead of raw
+    // win.webContents.send — pin the channel, not the transport literal.
+    expect(handler).toMatch(/safeSend\([\s\S]{0,80}'apply:queue'/);
     expect(handler).toContain('applyStore!.list()');
   });
 });

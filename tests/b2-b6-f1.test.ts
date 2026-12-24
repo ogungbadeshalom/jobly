@@ -16,7 +16,9 @@ const htmlSrc = readFileSync(join(__dirname, '..', 'src', 'renderer', 'index.htm
 
 describe('B2 — apply:learned reaches the renderer', () => {
   it('main broadcasts apply:learned after saves', () => {
-    expect(mainSrc).toContain("send('apply:learned'");
+    // #419: broadcasts go through safeSend (crash-safe) — pin the channel,
+    // not the raw webContents.send transport.
+    expect(mainSrc).toMatch(/safeSend\([\s\S]{0,80}'apply:learned'/);
   });
   it('preload exposes onLearnedSaved on the window.jobly bridge', () => {
     expect(preloadSrc).toContain("ipcRenderer.on('apply:learned'");
@@ -34,7 +36,7 @@ describe('B3 — only ONE apply:learned-delete registration', () => {
     expect(count).toBe(1);
     // the surviving one still broadcasts so the panel refetches after delete
     expect(mainSrc).toMatch(
-      /ipcMain\.handle\('apply:learned-delete'[\s\S]{0,600}?send\('apply:learned'/
+      /ipcMain\.handle\('apply:learned-delete'[\s\S]{0,600}?safeSend\([\s\S]{0,80}'apply:learned'/
     );
   });
 });
