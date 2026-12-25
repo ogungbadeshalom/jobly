@@ -24,6 +24,8 @@ export interface DriverLocator {
   click(opts?: { timeout?: number }): Promise<unknown>;
   fill(value: string): Promise<unknown>;
   press(key: string): Promise<unknown>;
+  /** Per-character typing (owner directive, r17: human-class input). */
+  pressSequentially(value: string, opts?: { delay?: number }): Promise<unknown>;
   type?(value: string): Promise<unknown>;
   selectOption(value: string): Promise<unknown>;
   setInputFiles(files: string | string[]): Promise<unknown>;
@@ -77,12 +79,13 @@ export interface Driver {
 
 // ─── Driver registry (Phase 2) ──────────────────────────────────────────────
 //
-// A closed set of driver ids behind the Driver interface. `cdp` (the CDP-attach
-// TS driver) is PRIMARY; `browser-use` is OPTIONAL and RESTRICTED-mode only —
-// see src/main/drivers/browser-use-driver.ts. Selection: JOBBY_APPLY_DRIVER
-// env var (jobly.env works the same way), default `cdp`. An unknown id logs a
-// warning and falls back to `cdp`; a browser-use selection whose capability
-// probe fails also falls back to `cdp` cleanly.
+// A closed set of driver ids behind the Driver interface. Owner directive
+// (r17 round): `browser-use` is the MAIN driver (the default selection);
+// `cdp` (the CDP-attach TS driver) is the automatic fallback whenever the
+// browser-use capability probe fails (missing sidecar etc.) — see
+// src/main/drivers/browser-use-driver.ts. Selection: JOBBY_APPLY_DRIVER
+// env var (jobly.env works the same way), default `browser-use`. An unknown
+// id logs a warning and falls back to `cdp`.
 
 import { createCdpDriver } from './drivers/cdp-driver';
 import { createBrowserUseDriver } from './drivers/browser-use-driver';
@@ -105,11 +108,12 @@ export function registerDriver(id: string, factory: DriverFactory): void {
 /** Drivers that need a capability probe before use (the OPTIONAL ones). */
 const PROBED_DRIVER_IDS = ['browser-use'] as const;
 
-/** Resolve the requested driver id: env var, default `cdp`, unknown → cdp.
- * A registry-registered id (test seam / future driver) resolves as itself. */
+/** Resolve the requested driver id: env var, default `browser-use` (owner
+ * directive, r17), unknown → cdp. A registry-registered id (test seam /
+ * future driver) resolves as itself. */
 export function resolveDriverId(env: NodeJS.ProcessEnv = process.env): string {
   const requested = env.JOBBY_APPLY_DRIVER?.trim();
-  if (!requested) return 'cdp';
+  if (!requested) return 'browser-use';
   if ((DRIVER_IDS as readonly string[]).includes(requested)) return requested;
   if (requested in registry) return requested;
   console.warn(
@@ -190,7 +194,6 @@ import { collectFields } from './form-collect';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
-  isIdentityField,
   jitterMs,
   fillWorkdayCombobox,
   TYPE_JITTER_MIN_MS,
@@ -456,30 +459,19 @@ export async function fillOne(
       // File inputs need a real path; attached natively via setInputFiles.
       return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
     }
-    // PR-G realism tiers (only when deps are wired):
-    //  - long textareas → page-scoped insertText via the page keyboard handle (humans paste; per-char
-    //    pacing on long text wrecks runtime for zero realism gain)
-    //  - identity fields (name/email/phone) → pressSequentially with 25–70ms
-    //    jitter — page-scoped Playwright input (CDP in-browser dispatch), the
-    //    same class of input the leak guard's page-scoped exception covers
-    //  - everything else keeps locator.fill
-    if (realism) {
-      const kb = (page as { keyboard?: { insertText(v: string): Promise<void> } }).keyboard;
-      if (tag === 'textarea' && kb) {
-        await kb.insertText(value);
-        return { ok: true };
-      }
-      const identity = isIdentityField(id);
-      if (identity && typeof (locator as { pressSequentially?: unknown }).pressSequentially === 'function') {
-        const jitter = jitterMs(realism.rng, TYPE_JITTER_MIN_MS, TYPE_JITTER_MAX_MS);
-        await (locator as { pressSequentially(v: string, o: { delay: number }): Promise<unknown> }).pressSequentially(
-          value,
-          { delay: jitter }
-        );
-        return { ok: true };
-      }
-    }
-    await locator.fill(value);
+    // Owner directive (r17 round): TYPE every value into human-entered
+    // fields — clear first, then per-character pressSequentially. No instant
+    // value-set (locator.fill with content) and no paste-class insertText:
+    // every character goes through real key events the way a human types.
+    // Jitter uses the realism rng when wired, else a fixed 25ms cadence.
+    // SELECT and file inputs are handled above.
+    const delay = realism
+      ? jitterMs(realism.rng, TYPE_JITTER_MIN_MS, TYPE_JITTER_MAX_MS)
+      : 25;
+    await locator.fill('');
+    await (locator as {
+      pressSequentially(v: string, o: { delay: number }): Promise<unknown>;
+    }).pressSequentially(value, { delay });
     return { ok: true };
   };
 

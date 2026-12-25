@@ -58,6 +58,7 @@ function fakePage(fields: unknown[], fills: { id: string; value: string }[]): Pa
         count: async () => 1,
         first: () => el,
         fill: async (v: string) => { if (m) fills.push({ id: m[1], value: v }); },
+        pressSequentially: async (v: string) => { if (m) fills.push({ id: m[1], value: v }); },
         click: async () => {},
         evaluate: async () => 'input',
         getAttribute: async () => 'text',

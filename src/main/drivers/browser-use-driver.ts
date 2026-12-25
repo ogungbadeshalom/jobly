@@ -141,6 +141,8 @@ class BrowserUseSidecarPage implements DriverPage {
       click: (opts2?: { timeout?: number }) => rpc('locatorClick', { timeout: opts2?.timeout }),
       fill: (value: string) => rpc('locatorFill', { value }),
       press: (key: string) => rpc('locatorPress', { key }),
+      pressSequentially: (value: string, opts?: { delay?: number }) =>
+        rpc('locatorPressSequentially', { value, delay: opts?.delay }),
       selectOption: (value: string) => rpc('locatorSelectOption', { value }),
       setInputFiles: (files: string | string[]) =>
         rpc('locatorSetInputFiles', { files }),
@@ -182,6 +184,8 @@ class BrowserUseSidecarPage implements DriverPage {
       click: (opts2?: { timeout?: number }) => rpc('locatorClick', { timeout: opts2?.timeout }),
       fill: (value: string) => rpc('locatorFill', { value }),
       press: (key: string) => rpc('locatorPress', { key }),
+      pressSequentially: (value: string, opts?: { delay?: number }) =>
+        rpc('locatorPressSequentially', { value, delay: opts?.delay }),
       selectOption: (value: string) => rpc('locatorSelectOption', { value }),
       setInputFiles: (files: string | string[]) => rpc('locatorSetInputFiles', { files }),
       getAttribute: (name: string) => rpc('locatorGetAttribute', { name }) as Promise<string | null>,
@@ -339,7 +343,10 @@ export async function probeSidecar(
       reason: `sidecar binary not found (looked at ${opts.cmd}) — build it with browser-use-sidecar/build-sidecar.py`
     };
   }
-  const timeoutMs = opts.timeoutMs ?? 5_000;
+  // 30s default: the one-file PyInstaller exe UNPACKS on first launch (~12s
+  // observed on this machine) before it can answer the health ping — a short
+  // window made selection silently fall back to CDP on every cold start.
+  const timeoutMs = opts.timeoutMs ?? 30_000;
   return await new Promise((resolve) => {
     let settled = false;
     const done = (r: { available: boolean; version?: string; reason?: string }) => {

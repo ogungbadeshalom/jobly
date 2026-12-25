@@ -44,6 +44,7 @@ function fakePage(): Page {
         count: async () => 1,
         first: () => stub,
         fill: async () => {},
+        pressSequentially: async () => {},
         click: async () => {},
         evaluate: async () => 'input',
         getAttribute: async () => 'text',

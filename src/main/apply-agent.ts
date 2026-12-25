@@ -429,7 +429,6 @@ import type { CdpDriver } from './drivers/cdp-driver';
 import { createDriver } from './driver';
 import { findApplyCandidate, MAX_APPLY_HOPS, nextApplyHopAction } from './apply-hop';
 import {
-  CAPTCHA_PAUSE_MESSAGE,
   detectCaptchaField,
   detectCaptchaInHtml,
   detectOtpField,
@@ -1534,7 +1533,17 @@ export class ApplyAgent {
             .catch(() => '');
       const captchaDetected = !!captchaField || detectCaptchaInHtml(String(captchaHtml));
       if (captchaDetected && !(await this.tryAutoSolveCaptcha(jobId, page, String(captchaHtml)))) {
-        await this.pauseForBlocker(jobId, 'captcha', CAPTCHA_PAUSE_MESSAGE);
+        // Owner directive (r17 round): NO blocking captcha modal — the user
+        // never needs to see it. The agent proceeds automatically: the submit
+        // either passes (invisible recaptcha scores in-page) or the row fails
+        // with the real site error. Telemetry stays in the job log.
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'waiting_input',
+          operation: 'captchaDetected',
+          detail:
+            'CAPTCHA detected on the form — proceeding without solving; the submission may be rejected if the site requires a solved captcha.'
+        });
       }
 
       // OTP (Part A): if the form asks for a verification code, click a

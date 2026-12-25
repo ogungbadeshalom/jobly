@@ -45,6 +45,9 @@ function fakePage(fills: string[]): Page {
         count: async () => 1,
         first: () => stub,
         fill: async (value: string) => {
+          if (value !== '') fills.push(`${selector}=${value}`);
+        },
+        pressSequentially: async (value: string) => {
           fills.push(`${selector}=${value}`);
         },
         click: async () => {},

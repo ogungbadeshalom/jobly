@@ -20,6 +20,7 @@ interface FakeFrame {
     evaluate: (fn: (el: unknown) => unknown) => Promise<unknown>;
     getAttribute: (attr: string) => Promise<string | null>;
     fill: (v: string) => Promise<void>;
+    pressSequentially: (v: string, o?: { delay?: number }) => Promise<void>;
     selectOption: (v: string) => Promise<void>;
     allTextContents: () => Promise<string[]>;
   };
@@ -30,6 +31,7 @@ function fakeFrame(opts: {
   formResult?: unknown;
   hasTarget?: boolean;
   filled?: string[];
+  typed?: string[];
 }): FakeFrame {
   const locator = (sel: string) => {
     const el = {
@@ -39,6 +41,9 @@ function fakeFrame(opts: {
       getAttribute: async () => (opts.hasTarget ? 'text' : null),
       fill: async (v: string) => {
         opts.filled?.push(`${sel}=${v}`);
+      },
+      pressSequentially: async (v: string) => {
+        opts.typed?.push(`${sel}=${v}`);
       },
       selectOption: async () => {},
       allTextContents: async () => []
@@ -84,26 +89,31 @@ describe('issue #104 — frame-aware scrape and fill', () => {
     if (result.ok) expect(result.fields.map((f) => f.id)).toEqual(['email']);
   });
 
-  it('fillOne fills through the child frame when the main frame lacks the field', async () => {
+  it('fillOne types through the child frame when the main frame lacks the field (clear-first, then press per char)', async () => {
     const filled: string[] = [];
+    const typed: string[] = [];
     const main = fakeFrame({ url: 'https://x.icims.com/jobs/1/login' });
     const child = fakeFrame({
       url: 'https://x.icims.com/jobs/1/login?in_iframe=1',
       hasTarget: true,
-      filled
+      filled,
+      typed
     });
     const page = fakeMultiFramePage(main, child);
     const res = await fillOne(page as never, 'email', 'a@b.c');
     expect(res.ok).toBe(true);
-    expect(filled).toEqual(['[name="email"], #email=a@b.c']);
+    expect(filled).toEqual(['[name="email"], #email=']); // clear-first
+    expect(typed).toEqual(['[name="email"], #email=a@b.c']);
   });
 
-  it('fillOne still fills on a plain single-frame page (regression)', async () => {
+  it('fillOne still types on a plain single-frame page (regression)', async () => {
     const filled: string[] = [];
-    const page = fakeFrame({ url: 'https://example.com/apply', hasTarget: true, filled });
+    const typed: string[] = [];
+    const page = fakeFrame({ url: 'https://example.com/apply', hasTarget: true, filled, typed });
     // no frames() method at all — legacy fake pages look like this
     const res = await fillOne(page as never, 'email', 'a@b.c');
     expect(res.ok).toBe(true);
-    expect(filled.length).toBe(1);
+    expect(filled.length).toBe(1); // the clear
+    expect(typed.length).toBe(1); // the typed value
   });
 });

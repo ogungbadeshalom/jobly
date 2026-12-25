@@ -10,9 +10,12 @@ import {
 import type { Driver } from '../src/main/driver';
 
 /**
- * C-Hybrid Phase 2 — driver registry + browser-use OPTIONAL driver.
- * The CDP driver stays PRIMARY; browser-use is restricted-mode only (NO
- * LLM loop — the closed vocabulary is immutable, docs/control-plane-safety-design.md).
+ * C-Hybrid Phase 2 — driver registry + browser-use driver.
+ * Owner directive (r17 round): browser-use is the MAIN driver — the default
+ * selection — with the CDP driver as the automatic fallback whenever the
+ * browser-use capability probe fails (missing sidecar etc.). browser-use is
+ * restricted-mode only (NO LLM loop — the closed vocabulary is immutable,
+ * docs/control-plane-safety-design.md).
  */
 
 const fakeDriver = (): Driver => ({
@@ -23,12 +26,26 @@ const fakeDriver = (): Driver => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe('driver registry', () => {
-  it('resolves cdp by default and falls back to cdp for unknown ids', () => {
-    expect(resolveDriverId({})).toBe('cdp');
+  it('resolves browser-use by default (owner directive, r17) and falls back to cdp for unknown ids', () => {
+    expect(resolveDriverId({})).toBe('browser-use');
     expect(resolveDriverId({ JOBBY_APPLY_DRIVER: 'cdp' })).toBe('cdp');
     expect(resolveDriverId({ JOBBY_APPLY_DRIVER: 'browser-use' })).toBe('browser-use');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(resolveDriverId({ JOBBY_APPLY_DRIVER: 'selenium' })).toBe('cdp');
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('createDriver with NO env selects browser-use and falls back to cdp when the probe fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cdpFactory = vi.fn(fakeDriver);
+    registerDriver('cdp', cdpFactory);
+    const { id, fallbackFrom } = await createDriver({
+      env: {},
+      probe: async () => ({ available: false, reason: 'no sidecar (test)' })
+    });
+    expect(id).toBe('cdp');
+    expect(fallbackFrom).toBe('browser-use');
+    expect(cdpFactory).toHaveBeenCalled();
     expect(warn).toHaveBeenCalled();
   });
 

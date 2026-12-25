@@ -68,6 +68,9 @@ function makeFixture(fields: Array<{ id: string; label: string; nameAttr: string
         fill: async (v: string) => {
           filled.push({ id: _selector, value: v });
         },
+        pressSequentially: async (v: string) => {
+          filled.push({ id: _selector, value: v });
+        },
         click: async () => {
           clickedTexts.push(_selector);
         },
@@ -199,8 +202,8 @@ describe('issue #123 — OTP blocker wiring in ApplyAgent', () => {
   });
 });
 
-describe('issue #123 — CAPTCHA blocker wiring in ApplyAgent', () => {
-  it('pauses with the captcha message when page HTML contains a captcha widget', async () => {
+describe('issue #123 — CAPTCHA wiring in ApplyAgent (r17: no blocking modal)', () => {
+  it('logs captcha detection when page HTML contains a captcha widget — NO blocker, flow continues', async () => {
     const store = await tmpStore();
     await enqueue(store);
     const fx = makeFixture(
@@ -208,20 +211,14 @@ describe('issue #123 — CAPTCHA blocker wiring in ApplyAgent', () => {
       '<div class="g-recaptcha" data-sitekey="abc"></div>'
     );
     const agent = makeAgent(store, fx);
-    const done = agent.processJob(JOB.id);
-    for (let i = 0; i < 100 && fx.blockers.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    expect(fx.blockers).toHaveLength(1);
-    expect(fx.blockers[0].kind).toBe('captcha');
-    expect(fx.blockers[0].message).toMatch(/CAPTCHA detected/);
-    agent.continueJob(JOB.id);
-    await done;
+    await agent.processJob(JOB.id);
+    expect(fx.blockers).toHaveLength(0);
+    expect(fx.activities.some((a) => /captcha/i.test(a.operation))).toBe(true);
     expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
     store.close();
   });
 
-  it('pauses when a captcha response FIELD is scraped (iCIMS h-captcha textarea)', async () => {
+  it('logs captcha detection when a captcha response FIELD is scraped (iCIMS h-captcha textarea) — NO blocker', async () => {
     const store = await tmpStore();
     await enqueue(store);
     const fx = makeFixture(
@@ -232,13 +229,9 @@ describe('issue #123 — CAPTCHA blocker wiring in ApplyAgent', () => {
       '<form></form>'
     );
     const agent = makeAgent(store, fx);
-    const done = agent.processJob(JOB.id);
-    for (let i = 0; i < 100 && fx.blockers.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    expect(fx.blockers.map((b) => b.kind)).toContain('captcha');
-    agent.continueJob(JOB.id);
-    await done;
+    await agent.processJob(JOB.id);
+    expect(fx.blockers).toHaveLength(0);
+    expect(fx.activities.some((a) => /captcha/i.test(a.operation))).toBe(true);
     store.close();
   });
 
