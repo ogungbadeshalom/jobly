@@ -1,0 +1,230 @@
+import { describe, it, expect } from 'vitest';
+import { JSDOM } from 'jsdom';
+import {
+  MANAGED_WIDGET_SCRIPT,
+  MANAGED_WIDGET_SYNC_SCRIPT,
+  driveManagedWidget
+} from '../src/main/managed-widget';
+import { fillOne } from '../src/main/driver';
+import { fillWithReadback, type LadderState } from '../src/main/dom-readback';
+
+/**
+ * r18 (#434 gap 3): Ashby's location question is a MANAGED widget — the
+ * scrape keys it by the hidden companion input (`_systemfield_location`),
+ * while the visible control is a nameless `input[role=combobox]` autocomplete
+ * in the same field container. Driving the hidden input does nothing (r18:
+ * needs-human on every Ashby form with a location question), and Playwright
+ * refuses to fill a hidden control outright.
+ *
+ * The contract: when the field a scrape id resolves to is a hidden/zero-size
+ * companion, find the visible widget in its field container, drive it like a
+ * human (click → clear → per-char type → Enter), and mirror the value into
+ * the hidden companion (native setter + input/change/blur) so the app
+ * binding — and the readback — see the value.
+ */
+
+const LOCATION_HTML = `
+  <html><body>
+    <div class="ashby-application-form-field-entry">
+      <label for="8187262b-5430-4273-81f0-8f78214e8cd8">Where are you based?</label>
+      <div class="_inputContainer_">
+        <input name="_systemfield_location" type="hidden" value="">
+        <input role="combobox" class="_input_ ashby-application-form-input-autocomplete"
+               placeholder="Start typing...">
+      </div>
+    </div>
+  </body></html>`;
+
+const runScript = (script: (a: never) => unknown, html: string, arg: unknown): unknown => {
+  const dom = new JSDOM(html);
+  const f = new Function(
+    'document',
+    'window',
+    `"use strict"; return (${script.toString()})(${JSON.stringify(arg ?? null)});`
+  );
+  return f(dom.window.document, dom.window);
+};
+
+describe('managed-widget detection (in-page script, jsdom)', () => {
+  it('marks the visible combobox companion of a hidden input', () => {
+    const dom = new JSDOM(LOCATION_HTML);
+    const f = new Function(
+      'document',
+      'window',
+      `return (${MANAGED_WIDGET_SCRIPT.toString()})(${JSON.stringify({
+        kind: 'managedMark',
+        sel: '[name="_systemfield_location"]'
+      })});`
+    );
+    const r = f(dom.window.document, dom.window) as { marked: boolean };
+    expect(r.marked).toBe(true);
+    // The mark lands on the VISIBLE combobox in the SAME document.
+    expect(
+      dom.window.document.querySelector('[data-jobly-managed-target="1"]')
+    ).not.toBeNull();
+    expect(
+      dom.window.document
+        .querySelector('[data-jobly-managed-target="1"]')
+        ?.getAttribute('role')
+    ).toBe('combobox');
+  });
+
+  it('does not mark a visible control (normal fill path stays)', () => {
+    const html = `<html><body><input name="email" type="email"></body></html>`;
+    const r = runScript(MANAGED_WIDGET_SCRIPT, html, { sel: '[name="email"]' }) as {
+      marked: boolean;
+    };
+    expect(r.marked).toBe(false);
+  });
+
+  it('does not mark when the hidden companion has no visible sibling', () => {
+    const html = `<html><body><input name="solitary" type="hidden"></body></html>`;
+    const r = runScript(MANAGED_WIDGET_SCRIPT, html, { sel: '[name="solitary"]' }) as {
+      marked: boolean;
+    };
+    expect(r.marked).toBe(false);
+  });
+});
+
+describe('driveManagedWidget (fake page, behavior)', () => {
+  function fakePage() {
+    const calls: string[] = [];
+    const hidden = { value: '' };
+    const page = {
+      evaluate: async (fn: unknown, arg: unknown) => {
+        const a = arg as { kind: string; value?: string };
+        if (a.kind === 'managedMark') return { marked: true };
+        if (a.kind === 'managedSync') {
+          hidden.value = a.value as string;
+          return true;
+        }
+        return null;
+      },
+      locator: (sel: string) => ({
+        count: async () => (sel.includes('jobly-managed-target') ? 1 : 0),
+        first: () => ({
+          click: async () => void calls.push(`click ${sel}`),
+          fill: async (v: string) => void calls.push(`fill ${sel}=${v}`),
+          pressSequentially: async (v: string) => void calls.push(`type ${sel}=${v}`),
+          press: async (k: string) => void calls.push(`press ${sel}=${k}`)
+        })
+      }),
+      hidden,
+      calls
+    };
+    return page;
+  }
+
+  it('clicks, clears, per-char types, presses Enter, and syncs the hidden companion', async () => {
+    const page = fakePage();
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
+    expect(ok).toBe(true);
+    expect(page.calls).toEqual([
+      'click [data-jobly-managed-target="1"]',
+      'fill [data-jobly-managed-target="1"]=', // clear-first
+      'type [data-jobly-managed-target="1"]=Amsterdam',
+      'press [data-jobly-managed-target="1"]=Enter'
+    ]);
+    expect(page.hidden.value).toBe('Amsterdam');
+  });
+
+  it('returns false when nothing is marked (never drives blind)', async () => {
+    const page = fakePage();
+    (page as { evaluate: unknown }).evaluate = async () => ({ marked: false });
+    const ok = await driveManagedWidget(page as never, 'email', 'x');
+    expect(ok).toBe(false);
+    expect(page.calls).toEqual([]);
+  });
+});
+
+describe('wiring: the ladder and fillOne route managed widgets through the drive', () => {
+  it('fillWithReadback lands the value via the managed drive when the hidden fill throws', async () => {
+    const hidden = { value: '' };
+    const state: LadderState = { screenshots: [] };
+    const page = {
+      // Playwright-honest: locator construction is LAZY (never throws); the
+      // HIDDEN companion throws only when its fill is actually attempted —
+      // exactly what a real page does on locator.fill(hiddenInput).
+      locator: (s: string) => {
+        const isHiddenCompanion = s.includes('_systemfield_location');
+        return {
+          count: async () => 1,
+          first: () => ({
+            click: async () => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
+            },
+            fill: async (v: string) => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
+              void v;
+            },
+            pressSequentially: async (v: string) => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
+              void v;
+            },
+            press: async () => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
+            }
+          })
+        };
+      },
+      evaluate: async (fn: unknown, arg: unknown) => {
+        const a = arg as { kind: string; sel: string; value?: string };
+        if (a.kind === 'managedMark') return { marked: true };
+        if (a.kind === 'managedSync') {
+          hidden.value = a.value as string;
+          return true;
+        }
+        if (a.kind === 'readback') {
+          return {
+            found: true,
+            value: hidden.value,
+            selectedLabel: null,
+            ariaInvalid: false,
+            valid: true,
+            alertText: null,
+            identity: 'input#_systemfield_location',
+            occludedBy: null
+          };
+        }
+        return null;
+      }
+    };
+    const res = await fillWithReadback(
+      page as never,
+      '_systemfield_location',
+      'Amsterdam',
+      state
+    );
+    expect(res.ok).toBe(true);
+    expect(hidden.value).toBe('Amsterdam');
+    expect(state.nativeSets).toEqual([]); // the managed drive, not the setter rung
+  });
+
+  it('fillOne drives the managed widget when the id resolves to a hidden companion', async () => {
+    const page = {
+      evaluate: async (fn: unknown, arg: unknown) => {
+        const a = arg as { kind: string };
+        if (a.kind === 'managedMark') return { marked: true };
+        if (a.kind === 'managedSync') return true;
+        return null;
+      },
+      locator: (sel: string) => ({
+        // The hidden companion EXISTS (that is what the scrape keyed) — and
+        // the marked widget resolves too. first() returns a FULL locator
+        // (count included) the way Playwright's does.
+        count: async () => 1,
+        first: () => ({
+          count: async () => 1,
+          click: async () => {},
+          fill: async () => {},
+          pressSequentially: async () => {},
+          press: async () => {},
+          evaluate: async () => 'input',
+          getAttribute: async () => null
+        })
+      })
+    };
+    const res = await fillOne(page as never, '_systemfield_location', 'Amsterdam');
+    expect(res.ok).toBe(true);
+  });
+});

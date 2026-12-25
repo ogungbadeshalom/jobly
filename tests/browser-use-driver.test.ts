@@ -138,6 +138,50 @@ describe('browser-use sidecar driver', () => {
     await d.close();
   });
 
+  // ── r18 re-drive context loss (#434 evidence): after a sidecar restart the
+  // pre-restart page handle must report itself CLOSED (its pageId would
+  // otherwise be re-handed-out by the fresh sidecar and silently point at a
+  // different page), and each page must report ITS OWN url — the old
+  // driver-global currentUrl let one page's url mask another's, which is how
+  // the submit re-drive's URL guard passed while the fills hit nothing.
+  it('a page handle from before a sidecar restart reports itself closed', async () => {
+    const d = await mockDriver();
+    const stale = await d.newPage();
+    await stale.goto('https://example.com/form');
+    await expect(
+      (d as unknown as { requestForTest: (op: string) => Promise<unknown> }).requestForTest('crash')
+    ).rejects.toThrow(/crashed|exited/i);
+    // The next op respawns the sidecar (fresh generation).
+    const fresh = await d.newPage();
+    await fresh.goto('https://example.com/after');
+    // The stale handle must NOT pretend to be alive — the agent's pageForJob
+    // keys its rebuild decision on isClosed().
+    expect(stale.isClosed()).toBe(true);
+    // And ops through the stale handle must refuse, never silently reach the
+    // fresh sidecar's re-used pageId.
+    await expect(stale.evaluate('(doc) => document.title', null)).rejects.toThrow(
+      /previous sidecar generation|closed/i
+    );
+    expect(fresh.isClosed()).toBe(false);
+    await d.close();
+  });
+
+  it('each page reports its OWN url — pages never cross-contaminate', async () => {
+    const d = await mockDriver();
+    const a = await d.newPage();
+    const b = await d.newPage();
+    await a.goto('https://example.com/form-a');
+    await b.goto('https://example.com/form-b');
+    // The old driver-global currentUrl made a.url() return form-b here —
+    // exactly the r18 re-drive signature (URL guard passes, fills hit nothing).
+    expect(a.url()).toBe('https://example.com/form-a');
+    expect(b.url()).toBe('https://example.com/form-b');
+    // A page that never navigated reports its initial about:blank.
+    const c = await d.newPage();
+    expect(c.url()).toBe('about:blank');
+    await d.close();
+  });
+
   it('source scan: TS driver + sidecar never open an LLM loop (closed vocabulary)', () => {
     const ts = readFileSync(
       join(__dirname, '..', 'src', 'main', 'drivers', 'browser-use-driver.ts'),

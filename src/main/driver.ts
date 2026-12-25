@@ -191,6 +191,8 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
+import { fieldSelector } from './field-selector';
+import { driveManagedWidget } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -422,8 +424,14 @@ export async function fillOne(
   realism?: RealismDeps
 ): Promise<{ ok: boolean; reason?: string }> {
   const fillInScope = async (page: DP): Promise<{ ok: boolean; reason?: string }> => {
-    const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
+    // Issue #434: the shared attribute-form selector (field-selector.ts) —
+    // the old `#<id>` half was invalid CSS for digit-leading ids (Ashby's
+    // UUID question handles) and threw the whole locator.
+    const locator = page.locator(fieldSelector(id)).first();
     if ((await locator.count()) === 0) return { ok: false };
+    // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
+    // can't be filled directly — drive the visible widget instead.
+    if (await driveManagedWidget(page, id, value)) return { ok: true };
     // PR-G: Workday comboboxes take the click→type→listbox→Enter recipe —
     // never a selectOption-style fill. Non-combobox fields fall through.
     if (realism) {
@@ -434,7 +442,9 @@ export async function fillOne(
     }
     const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
     if (tag === 'select') {
-      const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
+      const select = page
+        .locator(`select[name="${cssEscape(id)}"], select[id="${cssEscape(id)}"]`)
+        .first();
       const options = await select.locator('option').allTextContents();
       const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
       let chosen: string | null = null;
@@ -458,6 +468,60 @@ export async function fillOne(
     if (tag === 'input' && (await locator.getAttribute('type')) === 'file') {
       // File inputs need a real path; attached natively via setInputFiles.
       return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
+    }
+    if (tag === 'input' && (await locator.getAttribute('type')) === 'radio') {
+      // Owner directive (r18 round): choice questions are answered by CLICKING
+      // the matching selectable — radios render one per option with the
+      // option text in the wrapping label and value="on" everywhere, so the
+      // answer matches by LABEL text. Never type into a radio.
+      // r18 #434 gap 4: the click is VERIFIED (the radio reports checked) and
+      // retried with backoff — one of three live choice groups flaked (the
+      // click did not register on the first try).
+      const attemptClick = (): Promise<{ clicked: boolean; checked: boolean } | null> =>
+        page
+          .evaluate(
+            ((arg: { qid: string; answer: string }) => {
+              const qidEsc = arg.qid.replace(/"/g, '\\"');
+              const radios = [
+                ...document.querySelectorAll('input[type=radio][name="' + qidEsc + '"]')
+              ];
+              for (const r of radios) {
+                const labelText = (
+                  r.closest('label')?.innerText ||
+                  (r.id ? document.querySelector('label[for="' + r.id + '"]')?.innerText : '') ||
+                  r.value ||
+                  ''
+                )
+                  .trim()
+                  .toLowerCase();
+                if (labelText === arg.answer.trim().toLowerCase()) {
+                  const input = r as HTMLInputElement;
+                  input.click();
+                  return { clicked: true, checked: input.checked };
+                }
+              }
+              return { clicked: false, checked: false };
+            }) as unknown,
+            { qid: id, answer: value } as never
+          )
+          .catch(() => null);
+      const RETRIES = 3;
+      const BACKOFF_MS = [250, 500, 1000];
+      for (let i = 0; i < RETRIES; i++) {
+        const r = await attemptClick();
+        if (r && !r.clicked) {
+          // No option matched the answer — retrying cannot match what is not
+          // there; fail fast with the honest reason.
+          return { ok: false, reason: 'no matching option for choice answer' };
+        }
+        if (r && r.checked) return { ok: true };
+        if (i < RETRIES - 1) {
+          const ms = BACKOFF_MS[i] ?? 1000;
+          if (realism) await realism.delay(ms);
+          else await new Promise((res) => setTimeout(res, ms));
+        }
+      }
+      return { ok: false, reason: 'choice click did not register after retries' };
     }
     // Owner directive (r17 round): TYPE every value into human-entered
     // fields — clear first, then per-character pressSequentially. No instant
@@ -547,17 +611,30 @@ export async function attachResume(
 /** Click the form's submit button. */
 export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: string }> {
   const form = page.locator('form');
-  if ((await form.count()) === 0) return { ok: false, error: 'no form' };
-  // No .first() on the form handle: locator('form') already resolves to the
-  // first match, and strict-mode off means the inner locator click targets
-  // the first submit button. Some test doubles return null from .first(),
-  // or expose a single flat locator with no nested .locator() — in that case
-  // the submit button IS the form locator itself.
-  const btn =
-    typeof (form as unknown as { locator?: unknown }).locator === 'function'
-      ? form.locator('[type=submit], button')
-      : form;
-  if ((await btn.count()) === 0) return { ok: false, error: 'no submit button' };
-  await btn.click();
+  if ((await form.count()) > 0) {
+    // No .first() on the form handle: locator('form') already resolves to the
+    // first match, and strict-mode off means the inner locator click targets
+    // the first submit button. Some test doubles return null from .first(),
+    // or expose a single flat locator with no nested .locator() — in that case
+    // the submit button IS the form locator itself.
+    const btn =
+      typeof (form as unknown as { locator?: unknown }).locator === 'function'
+        ? form.locator('[type=submit], button')
+        : form;
+    if ((await btn.count()) > 0) {
+      await btn.click();
+      return { ok: true };
+    }
+    return { ok: false, error: 'no submit button' };
+  }
+  // r18 re-drive (#434): Ashby renders its application form WITHOUT a <form>
+  // element at all (div[role=tabpanel] + button[type=submit]) — a formless
+  // page is not a reason to give up. Fall back to the document-level submit
+  // control; the page the user reviewed is the one this runs on.
+  const docBtn = page
+    .locator('[type=submit], button[type=submit], input[type=submit], button')
+    .first();
+  if ((await docBtn.count()) === 0) return { ok: false, error: 'no submit button' };
+  await docBtn.click();
   return { ok: true };
 }

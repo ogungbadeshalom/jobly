@@ -11,6 +11,9 @@
  * run so a bad run doesn't produce 200 PNGs.
  */
 
+import { fieldSelector } from './field-selector';
+import { driveManagedWidget } from './managed-widget';
+
 /** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
 export const MAX_LADDER_SCREENSHOTS = 3;
 
@@ -39,8 +42,12 @@ interface ReadbackPayload {
   occludedBy?: string | null;
 }
 
-/** In-page script: read back field state + occlusion at its center. */
-const READBACK_SCRIPT = (sel: string): ReadbackPayload | { found: false } => {
+/** In-page script: read back field state + occlusion at its center. Takes
+ * the {kind, sel} ARG OBJECT page.evaluate passes — the old (sel: string)
+ * signature received the object and querySelector threw in-page, rejecting
+ * EVERY readback (r18's "fill failed; fill failed" with values landed). */
+const READBACK_SCRIPT = (a: { kind: string; sel: string }): ReadbackPayload | { found: false } => {
+  const sel = a.sel;
   const el = document.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
   if (!el) return { found: false };
   let occludedBy: string | null = null;
@@ -145,11 +152,12 @@ export async function fillWithReadback(
   value: string,
   state: LadderState
 ): Promise<ReadbackResult> {
-  // `id` is used verbatim as the selector — it is the field key the rest of
-  // the apply pipeline (collectFields/resolveField, reviewAnswers) speaks in,
-  // and the readback script queries the SAME selector so lookup can't drift
-  // between the fill path and the verify path.
-  const sel = id;
+  // Issue #434: the shared attribute-form selector (field-selector.ts) — the
+  // SAME selector fillOne builds, so the fill path and this verify path can
+  // never drift. The old bare-id form was a tag-name lookup that matched
+  // nothing (and was invalid for digit-leading UUIDs), which is why review
+  // answers could never land on Ashby's essay fields.
+  const sel = fieldSelector(id);
   const locator = page.locator(sel).first();
   // Per-run diagnostic record (native-setter usage + last landed values);
   // nativeSets starts empty so "no rungs needed" is observable.
@@ -160,13 +168,27 @@ export async function fillWithReadback(
     const rb = (await page.evaluate(READBACK_SCRIPT, { kind: 'readback', sel })) as ReadbackPayload;
     return rb ?? { found: false };
   };
+  // Declared BEFORE the managed-widget drive — the drive's readback verdict
+  // and every ladder rung share them.
+  let rb: ReadbackPayload;
+  let v: ReadbackResult;
+
+  // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
+  // can't take a locator.fill — drive the visible widget first; if the drive
+  // ran, the readback verdict decides, and a failed drive falls through to
+  // the ladder (whose failure the caller reports honestly).
+  if (await driveManagedWidget(page as never, id, value)) {
+    rb = await readback();
+    v = verdict(rb, value);
+    if (v.ok) return v;
+  }
 
   // Rung 0: normal fill + readback verify.
   if ((await locator.count()) > 0) {
     await locator.fill(value);
   }
-  let rb = await readback();
-  let v = verdict(rb, value);
+  rb = await readback();
+  v = verdict(rb, value);
   if (v.ok) return v;
 
   // Occlusion is not a retry problem — nothing typed can fix an overlay.

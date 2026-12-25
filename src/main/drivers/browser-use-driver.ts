@@ -68,7 +68,16 @@ class BrowserUseSidecarPage implements DriverPage {
     private readonly request: (op: string, args?: Record<string, unknown>) => Promise<unknown>,
     private readonly pageId: number,
     private readonly urlFn: () => string,
-    private readonly closedFn: () => boolean
+    private readonly closedFn: () => boolean,
+    /** r18 re-drive (#434): the sidecar generation this page was born in.
+     * A sidecar restart re-hands-out pageIds, so a pre-restart handle must
+     * report itself closed and refuse ops — it would otherwise silently
+     * reach a DIFFERENT page, which is exactly the submit re-drive context
+     * loss measured live. */
+    private readonly generationFn: () => number,
+    private readonly generation: number,
+    /** This page's OWN url — per page, never the driver-global last-seen. */
+    private ownUrl: string
   ) {}
 
   goto(url: string, opts?: { waitUntil?: string; timeout?: number }): Promise<unknown> {
@@ -77,13 +86,20 @@ class BrowserUseSidecarPage implements DriverPage {
       url,
       waitUntil: opts?.waitUntil,
       timeout: opts?.timeout
+    }).then((r) => {
+      // Attribute the navigate result to THIS page (per-page url truth).
+      const u = (r as { url?: unknown })?.url;
+      if (typeof u === 'string') this.ownUrl = u;
+      return r;
     });
   }
   url(): string {
-    return this.urlFn();
+    return this.ownUrl || this.urlFn();
   }
   isClosed(): boolean {
-    return this.closedFn();
+    // Closed when the driver died OR the sidecar was restarted since this
+    // handle was created (its pageId no longer means what it meant).
+    return this.closedFn() || this.generationFn() !== this.generation;
   }
   close(): Promise<unknown> {
     return this.request('closePage', { pageId: this.pageId });
@@ -211,6 +227,9 @@ class BrowserUseDriver implements Driver {
   private currentUrl = '';
   private dead = false;
   private pageIds = new Set<number>();
+  /** r18 re-drive (#434): bumped on every sidecar spawn so pre-restart page
+   * handles can detect they no longer own a live page. */
+  private generation = 0;
   /** Test seam: the raw op channel (the crash-restart test uses it). */
   readonly requestForTest = (op: string, args?: Record<string, unknown>): Promise<unknown> =>
     this.request(op, args);
@@ -221,6 +240,10 @@ class BrowserUseDriver implements Driver {
     // rejected; a fresh process serves the next op. Pages from the dead
     // process are gone — drop their ids so open() hands out fresh ones.
     this.pageIds.clear();
+    // r18 re-drive (#434): every spawn bumps the generation — pre-restart
+    // page handles report isClosed() and refuse ops (their pageIds would
+    // otherwise be re-handed-out and silently point at a different page).
+    this.generation++;
     const exe = sidecarPath();
     if (!fs.existsSync(exe)) {
       throw new Error(
@@ -291,11 +314,27 @@ class BrowserUseDriver implements Driver {
   async newPage(): Promise<DriverPage> {
     const { pageId } = (await this.request('open')) as { pageId: number };
     this.pageIds.add(pageId);
+    // r18 re-drive (#434): pin this handle to the sidecar generation it was
+    // born in. The guarded wrapper refuses ops from a stale handle — a
+    // restart re-hands-out pageIds, so an unguarded op would silently reach
+    // a DIFFERENT page (the submit re-drive context loss measured live).
+    const gen = this.generation;
+    const guarded = (op: string, args?: Record<string, unknown>): Promise<unknown> => {
+      if (this.generation !== gen) {
+        return Promise.reject(
+          new Error('page handle is from a previous sidecar generation — re-open the page')
+        );
+      }
+      return this.request(op, args);
+    };
     return new BrowserUseSidecarPage(
-      (op, args) => this.request(op, args),
+      guarded,
       pageId,
       () => this.currentUrl,
-      () => this.dead
+      () => this.dead,
+      () => this.generation,
+      gen,
+      'about:blank'
     );
   }
 
