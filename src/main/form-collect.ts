@@ -10,6 +10,15 @@
  * form-scoped results) but falling back to document-wide collection when none
  * does. It runs inside page.evaluate in production and directly against a
  * jsdom document in tests — pure DOM, no Playwright types.
+ *
+ * Issue #431 — non-application forms. Job boards embed newsletter/subscribe/
+ * search/login <form>s that scrape perfectly (one email input) but are NOT
+ * applications — the r16 live run filled arbeitnow's newsletter box with the
+ * user's email because the first <form> "won". collectFields now classifies
+ * each <form> and only ever returns an APPLICATION form; when a page carries
+ * both a widget form and the application form, the application form wins; a
+ * page whose ONLY forms are widgets is rejected outright (ok:false + error)
+ * so the apply agent keeps following the Apply CTA instead.
  */
 
 /** Field shape mirrors field-mapping's FormField (structurally compatible). */
@@ -32,7 +41,13 @@ export interface CollectResult {
   ok: boolean;
   fields: CollectedField[];
   submitText: string;
+  /** Issue #431: present when ok:false because every <form> was a widget. */
+  error?: string;
 }
+
+/** The verdict collectFields returns for a widget-only page. */
+export const NON_APPLICATION_FORM_ERROR =
+  'non-application form on page (newsletter/subscribe/search/login widget)';
 
 /**
  * In-page field collector. No <form> requirement: when a form exists its
@@ -46,58 +61,125 @@ export function collectFields(doc: Document): CollectResult {
   /** CSS escape, inlined for page.evaluate serialization. */
   const cssEscape = (value: string): string =>
     value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
-  const form = doc.querySelector('form');
-  const scope: ParentNode = form ?? doc;
+
   // Consent/cookie widgets (OneTrust etc.) are NOT application fields — they
   // masked ADP's real apply form during live verification (issue #109).
   const CONSENT = /onetrust|ot-group-id|ot-allow|ot-do-not|cookieconsent/i;
-  const controls = Array.from(scope.querySelectorAll('input, textarea, select')).filter(
-    (el) => !CONSENT.test(el.id) && !CONSENT.test(el.getAttribute('name') ?? '')
-  );
-  const fields: CollectedField[] = [];
-  for (const el of controls) {
-    const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
-    const input = el as HTMLInputElement;
-    if (typeAttr === 'hidden' || typeAttr === 'submit' || typeAttr === 'button') continue;
-    let type = 'text';
-    if (el.tagName === 'TEXTAREA') type = 'textarea';
-    else if (el.tagName === 'SELECT') type = 'select';
-    else if (typeAttr === 'checkbox' || typeAttr === 'radio') type = 'checkbox';
-    else if (typeAttr === 'file') type = 'file';
-    else if (typeAttr === 'email') type = 'email';
-    else if (typeAttr === 'tel') type = 'tel';
-    else if (typeAttr === 'url') type = 'url';
-    const labelFor = el.id
-      ? doc.querySelector('label[for="' + cssEscape(el.id) + '"]')
-      : null;
-    const label = labelFor
-      ? (labelFor.textContent || '').trim()
-      : el.closest('label')
-        ? (el.closest('label')!.textContent || '').trim()
-        : '';
-    fields.push({
-      id: input.name || el.id || 'field_' + fields.length,
-      label,
-      nameAttr: el.getAttribute('name') || '',
-      type,
-      required: input.required || !!el.getAttribute('aria-required'),
-      // Issue #123: OTP-detection hints — captured only when present so an
-      // absent attribute never masquerades as an empty-string match.
-      placeholder: el.getAttribute('placeholder') || undefined,
-      ariaLabel: el.getAttribute('aria-label') || undefined,
-      inputMode: el.getAttribute('inputmode') || undefined,
-      maxLength: el.getAttribute('maxlength') || undefined,
-      options:
-        el.tagName === 'SELECT'
-          ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
-          : undefined
+  // Issue #431: identity markers for non-application widget forms, tested
+  // against action/id/class/name/aria-label/role. Word-bounded so
+  // "application-form" or "research" can never match.
+  const NON_APP_IDENTITY =
+    /\bnewsletter\b|\bsubscrib|\bsubscription\b|\bmailing\b|\bsign[-_ ]?(up|in)\b|\blog[-_ ]?(in|out)\b|\blogin\b|\bsignin\b|\bsearch\b|\bsearching\b/i;
+  // Issue #431: small-widget submit labels. Only decisive on forms with ≤2
+  // fillable controls — a real application form's submit never says these.
+  const WIDGET_SUBMIT = /^(subscribe|sign up|log in|sign in|search|join|go|ok)\b/i;
+  const FILLABLE_TYPES = ['hidden', 'submit', 'button'];
+
+  const fillableControls = (form: HTMLFormElement): Element[] =>
+    Array.from(form.querySelectorAll('input, textarea, select')).filter((el) => {
+      const t = (el.getAttribute('type') || 'text').toLowerCase();
+      return !FILLABLE_TYPES.includes(t) && !CONSENT.test(el.id) && !CONSENT.test(el.getAttribute('name') ?? '');
     });
-  }
-  return {
-    ok: fields.length > 0,
-    fields,
-    submitText:
-      ((form ?? doc).querySelector('[type=submit], button') as HTMLElement | null)
-        ?.textContent || ''
+
+  /** Issue #431: does this <form> look like a newsletter/search/login widget? */
+  const isNonApplicationForm = (form: HTMLFormElement): boolean => {
+    const identity = [
+      form.getAttribute('action') ?? '',
+      form.id ?? '',
+      typeof form.className === 'string' ? form.className : '',
+      form.getAttribute('name') ?? '',
+      form.getAttribute('aria-label') ?? '',
+      form.getAttribute('role') ?? ''
+    ].join(' ');
+    if (NON_APP_IDENTITY.test(identity)) return true;
+    const fillable = fillableControls(form);
+    const submitText = (
+      (form.querySelector('[type=submit], button') as HTMLElement | null)?.textContent ?? ''
+    ).trim();
+    if (fillable.length <= 2 && WIDGET_SUBMIT.test(submitText)) return true;
+    // Small forms get content scrutiny: a search box (q/keyword placeholders)
+    // or a "receive an email every week" subscribe box is never an application.
+    if (fillable.length <= 3) {
+      const hints = fillable
+        .map((el) =>
+          `${el.getAttribute('name') ?? ''} ${el.id} ${el.getAttribute('placeholder') ?? ''} ${
+            el.getAttribute('aria-label') ?? ''
+          }`.toLowerCase()
+        )
+        .join(' ');
+      if (/\bq\b|\bquery\b|\bsearch\b|\bkeyword/.test(hints)) return true;
+      const text = (form.textContent ?? '').toLowerCase();
+      if (/receive an email|newsletter|subscribe/.test(text)) return true;
+    }
+    return false;
   };
+
+  /** Collect the fields of one scope (a form, or the whole document). */
+  const collectFromScope = (scope: ParentNode): CollectedField[] => {
+    const controls = Array.from(scope.querySelectorAll('input, textarea, select')).filter(
+      (el) => !CONSENT.test(el.id) && !CONSENT.test(el.getAttribute('name') ?? '')
+    );
+    const fields: CollectedField[] = [];
+    for (const el of controls) {
+      const typeAttr = (el.getAttribute('type') || 'text').toLowerCase();
+      const input = el as HTMLInputElement;
+      if (typeAttr === 'hidden' || typeAttr === 'submit' || typeAttr === 'button') continue;
+      let type = 'text';
+      if (el.tagName === 'TEXTAREA') type = 'textarea';
+      else if (el.tagName === 'SELECT') type = 'select';
+      else if (typeAttr === 'checkbox' || typeAttr === 'radio') type = 'checkbox';
+      else if (typeAttr === 'file') type = 'file';
+      else if (typeAttr === 'email') type = 'email';
+      else if (typeAttr === 'tel') type = 'tel';
+      else if (typeAttr === 'url') type = 'url';
+      const labelFor = el.id
+        ? doc.querySelector('label[for="' + cssEscape(el.id) + '"]')
+        : null;
+      const label = labelFor
+        ? (labelFor.textContent || '').trim()
+        : el.closest('label')
+          ? (el.closest('label')!.textContent || '').trim()
+          : '';
+      fields.push({
+        id: input.name || el.id || 'field_' + fields.length,
+        label,
+        nameAttr: el.getAttribute('name') || '',
+        type,
+        required: input.required || !!el.getAttribute('aria-required'),
+        // Issue #123: OTP-detection hints — captured only when present so an
+        // absent attribute never masquerades as an empty-string match.
+        placeholder: el.getAttribute('placeholder') || undefined,
+        ariaLabel: el.getAttribute('aria-label') || undefined,
+        inputMode: el.getAttribute('inputmode') || undefined,
+        maxLength: el.getAttribute('maxlength') || undefined,
+        options:
+          el.tagName === 'SELECT'
+            ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
+            : undefined
+      });
+    }
+    return fields;
+  };
+
+  const submitTextOf = (scope: ParentNode): string =>
+    ((scope.querySelector('[type=submit], button') as HTMLElement | null)?.textContent || '');
+
+  // Issue #431: enumerate every <form>; the first APPLICATION form wins.
+  const forms = Array.from(doc.querySelectorAll('form')) as HTMLFormElement[];
+  for (const form of forms) {
+    if (isNonApplicationForm(form)) continue;
+    const fields = collectFromScope(form);
+    if (fields.length > 0) {
+      return { ok: true, fields, submitText: submitTextOf(form) };
+    }
+  }
+  if (forms.length > 0) {
+    // Every <form> on the page is a widget — presenting any of them as "the
+    // application form" is exactly the r16 wrong-form bug. Reject so the
+    // agent keeps hopping (follows the Apply CTA) instead of filling them.
+    return { ok: false, fields: [], submitText: '', error: NON_APPLICATION_FORM_ERROR };
+  }
+  // Formless fallback (Workday): document-wide collection, unchanged.
+  const fields = collectFromScope(doc);
+  return { ok: fields.length > 0, fields, submitText: submitTextOf(doc) };
 }

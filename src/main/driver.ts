@@ -338,7 +338,7 @@ export async function findApplyCandidateOnPage(
 ): Promise<{ text: string; href: string; selector: string } | null> {
   const probeOne = async (scope: DP) => {
     try {
-      return await scope.evaluate(() => {
+      const hit = await scope.evaluate(() => {
         const sel =
           'a, button, input[type="button"], input[type="submit"], [role="button"]';
         const els = Array.from(document.querySelectorAll(sel));
@@ -375,6 +375,14 @@ export async function findApplyCandidateOnPage(
         }
         return hrefHit ?? textHit ?? attrHit;
       });
+      // Issue #431: only a well-formed candidate object counts — a double that
+      // answers with something else (e.g. an HTML string) is "no candidate",
+      // never a clickable control.
+      return hit &&
+        typeof hit === 'object' &&
+        typeof (hit as { selector?: unknown }).selector === 'string'
+        ? (hit as { text: string; href: string; selector: string })
+        : null;
     } catch {
       return null;
     }

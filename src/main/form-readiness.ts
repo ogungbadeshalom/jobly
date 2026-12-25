@@ -23,6 +23,12 @@ const BASE_POLL_INTERVAL_MS = 150;
 export interface FormProbe {
   form: boolean;
   fields: number;
+  /**
+   * Issue #431: the page is definitively NOT an application form (a
+   * newsletter/subscribe/search/login widget). waitForFormReady fails fast
+   * with the given reason instead of polling to the deadline.
+   */
+  reject?: { reason: string };
 }
 
 /** Minimal page surface waitForFormReady needs (Playwright Page satisfies it). */
@@ -120,9 +126,16 @@ export async function waitForFormReady(
     outer !== undefined ? Math.min(clock() + timeoutMs, outer) : clock() + timeoutMs;
   let interval = BASE_POLL_INTERVAL_MS;
 
+  let rejected: string | null = null;
   const probeOnce = async (): Promise<number> => {
     try {
       const probe = await runProbe(selectors);
+      if (probe && probe.reject) {
+        // Issue #431: the probe has ruled the page out entirely — polling
+        // longer cannot turn a newsletter form into an application form.
+        rejected = probe.reject.reason;
+        return 0;
+      }
       return probe && probe.form && probe.fields > 0 ? probe.fields : 0;
     } catch {
       return 0; // navigation/context errors — keep polling until the deadline
@@ -132,6 +145,7 @@ export async function waitForFormReady(
   let fields = 0;
   while (true) {
     fields = await probeOnce();
+    if (rejected !== null) return { ok: false, error: rejected };
     if (fields > 0) return { ok: true, fields };
     if (clock() >= deadline) break;
     await sleep(interval);
@@ -153,13 +167,19 @@ export async function waitForFormReady(
     await sleep(Math.min(delay, remaining));
     if (clock() >= outer!) break;
     fields = await probeOnce();
+    if (rejected !== null) return { ok: false, error: rejected };
     if (fields > 0) return { ok: true, fields };
   }
   return { ok: false, error: 'no form found on page' };
 }
 
 /** Clear, user-facing failure copy for a form that never appears. */
-export function userFacingFormFailure(_error: string): string {
+export function userFacingFormFailure(error: string): string {
+  // Issue #431: the page HAD a form — just not an application form. The copy
+  // must say what was found so the operator understands the skip.
+  if (/non-application form/i.test(error ?? '')) {
+    return 'This page has no application form — only a newsletter/search widget was found, and nothing was filled. Skip this job or open the listing to apply manually.';
+  }
   return "This application page didn't load a form — try again or skip.";
 }
 

@@ -93,3 +93,39 @@ export function findApplyCandidate(doc: {
 function cssPathEscape(value: string): string {
   return value.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
 }
+
+/**
+ * Issue #431 — the per-hop decision of the APPLY-HOP loop, extracted pure so
+ * the wrong-form rule is testable. The rule: a plausible Apply control
+ * OUTRANKS whatever form the page scrapes (job boards embed newsletter/
+ * search/login forms that scrape fine but are not applications — r16 filled
+ * arbeitnow's newsletter box instead of following Apply Now). A form is
+ * accepted only when no Apply-type control exists, or when the same control
+ * was already clicked and the page did not advance (an anchor-style Apply
+ * that reveals the form it points at).
+ *
+ * @param input.form      the current page's scrape verdict (null = not probed)
+ * @param input.candidate the Apply control found on the page (null = none)
+ * @param input.seenKeys  candidate keys already clicked this page-sequence
+ */
+export type ApplyHopDecision =
+  | { action: 'click'; key: string }
+  | { action: 'accept' }
+  | { action: 'stop' };
+
+export function nextApplyHopAction(input: {
+  form: { ok: boolean } | null;
+  candidate: { key: string } | null;
+  seenKeys: Set<string>;
+}): ApplyHopDecision {
+  const { form, candidate, seenKeys } = input;
+  if (!candidate) {
+    return form?.ok ? { action: 'accept' } : { action: 'stop' };
+  }
+  if (seenKeys.has(candidate.key)) {
+    // Already clicked this exact control and the page still shows it — the
+    // page did not advance. Accept the present form (or give up hopping).
+    return form?.ok ? { action: 'accept' } : { action: 'stop' };
+  }
+  return { action: 'click', key: candidate.key };
+}
