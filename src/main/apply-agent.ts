@@ -341,6 +341,25 @@ export async function killApplyBrowser(agent: ApplyAgent, chromePid?: number): P
 const FIELD_DELAY_MS = 100;
 
 /**
+ * Issue #432 (e2e-qa r16): the review gate's form screenshot. A PNG capture
+ * can fail on real pages (r16's review showed an empty .apply-screenshot —
+ * nothing on the review panel identified what the blank required fields
+ * asked). Retry as JPEG before giving up; null means the review renders
+ * fields-only. Never throws — the screenshot is evidence, not a gate.
+ */
+export async function captureReviewScreenshot(page: DriverPage): Promise<string | null> {
+  const png = await page
+    .screenshot({ type: 'png' })
+    .then((buf) => `data:image/png;base64,${buf.toString('base64')}`)
+    .catch(() => null);
+  if (png) return png;
+  return await page
+    .screenshot({ type: 'jpeg' })
+    .then((buf) => `data:image/jpeg;base64,${buf.toString('base64')}`)
+    .catch(() => null);
+}
+
+/**
  * v12 QA blocker D1: per-navigation deadline. On an auth wall (LinkedIn) the
  * goto can hang indefinitely; without a deadline the row sits in `filling`
  * forever and the recovery sweep keeps resurrecting it. Exported for tests.
@@ -1619,10 +1638,17 @@ export class ApplyAgent {
         });
       }
 
-      const screenshot = await page
-        .screenshot({ type: 'png' })
-        .then((buf) => `data:image/png;base64,${buf.toString('base64')}`)
-        .catch(() => null);
+      const screenshot = await captureReviewScreenshot(page);
+      if (!screenshot) {
+        // Issue #432: a missing review screenshot must never be silent — the
+        // reviewer is about to approve a REAL submission and needs evidence.
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'formScreenshot',
+          detail: 'form screenshot unavailable — review the field list instead'
+        });
+      }
       // Issue #187: aggregate the required questions nothing could answer —
       // every tier's fills count as answered; the misses are the review's
       // "unanswered required" list.
@@ -1637,7 +1663,9 @@ export class ApplyAgent {
         })),
         unmapped: finalUnmapped.map((f) => ({
           id: f.id,
-          label: greenhouseLabel(f) || f.id
+          label: greenhouseLabel(f) || f.id,
+          // Issue #432: option values belong on the choices, not the label.
+          options: f.options
         })),
         screenshot,
         unansweredRequired,
