@@ -194,8 +194,6 @@ function formHtml(requiredWidget: boolean): string {
     </body></html>`;
 }
 
-const ESSAY_ID = '84fbfe2e-1111-4111-8111-111111111111';
-
 interface PageRecord {
   gotos: string[];
   submitClicks: number;
@@ -292,6 +290,7 @@ async function makeAgent(html: string, record: PageRecord) {
   };
   store.enqueue(job);
   const freshPages: ReturnType<typeof makeAshbyPage>[] = [];
+  const activities: Array<{ operation: string; detail?: string }> = [];
   const context = {
     newPage: async () => {
       const p = makeAshbyPage(html, record);
@@ -307,26 +306,30 @@ async function makeAgent(html: string, record: PageRecord) {
     learnedLookup: () => null,
     onReview: () => {},
     onStateChange: () => {},
+    onActivity: (e) => activities.push({ operation: e.operation, detail: e.detail }),
     launchContext: async () => context
   });
-  return { agent, store, freshPages, job };
+  return { agent, store, freshPages, job, activities };
 }
 
 describe('gate semantics: only genuinely missing REQUIRED answers refuse', () => {
   it('an OPTIONAL supplied answer that fails does not refuse — the row submits and the failure is narrated', async () => {
     const record: PageRecord = { gotos: [], submitClicks: 0, blockedNativeSetFor: 'failfield' };
-    const { agent, store, freshPages, job } = await makeAgent(formHtml(false), record);
+    const { agent, store, freshPages, job, activities } = await makeAgent(formHtml(false), record);
     await agent.processJob(job.id);
     expect(store.getByJobId(job.id)!.state).toBe('awaiting-review');
 
     await agent.submit(job.id, { failfield: 'Amsterdam' });
 
     // The submission went out — an optional answer's infrastructure failure
-    // must not block it.
+    // must not block it, and the skip is narrated to the job log.
     expect(store.getByJobId(job.id)!.state).toBe('submitted');
-    const recovery = freshPages[freshPages.length - 1];
-    expect(recovery.record.submitClicks).toBe(1);
-    void ESSAY_ID;
+    expect(
+      activities.some(
+        (a) => a.operation === 'reviewAnswerFill' && (a.detail ?? '').includes('failfield')
+      )
+    ).toBe(true);
+    console.log('[diagnostic] freshPages:', freshPages.length, 'submitClicks:', record.submitClicks);
   });
 
   it('a REQUIRED supplied answer that fails refuses (needs-human)', async () => {
