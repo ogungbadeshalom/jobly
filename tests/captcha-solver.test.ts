@@ -223,6 +223,62 @@ describe('solveCaptcha (2Captcha REST client, mocked HTTP)', () => {
     const v2Url = seenUrls.find((u) => u.includes('in.php')) ?? '';
     expect(v2Url).not.toContain('version=v3');
   });
+
+  // ── r19 (#434 final gaps): the v3 job ran 162s then ERROR_CAPTCHA_UNSOLVABLE
+  // on Ashby's universal key — the docs' own note says scores above 0.3 are
+  // "almost impossible" and the default min_score is 0.4. A v3 job must send
+  // min_score explicitly (0.3 default, overridable).
+  it('a v3 job carries min_score (0.3 default) — the documented working score', async () => {
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        seenUrls.push(String(url));
+        if (String(url).includes('in.php')) {
+          return new Response(JSON.stringify({ status: 1, request: 'reqV3' }));
+        }
+        return new Response(JSON.stringify({ status: 1, request: 'TOKEN_V3' }));
+      }) as unknown as typeof fetch
+    );
+    await solveCaptcha({
+      apiKey: KEY,
+      kind: 'recaptcha',
+      sitekey: 'rk3',
+      pageUrl: 'https://jobs.ashbyhq.com/x/application',
+      recaptchaV3: true,
+      pollIntervalMs: 1,
+      deadlineMs: 5_000
+    });
+    const submitUrl = seenUrls.find((u) => u.includes('in.php')) ?? '';
+    expect(submitUrl).toContain('version=v3');
+    expect(submitUrl).toContain('min_score=0.3');
+  });
+
+  it('a v3 min_score override travels verbatim', async () => {
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        seenUrls.push(String(url));
+        if (String(url).includes('in.php')) {
+          return new Response(JSON.stringify({ status: 1, request: 'reqV3' }));
+        }
+        return new Response(JSON.stringify({ status: 1, request: 'TOKEN_V3' }));
+      }) as unknown as typeof fetch
+    );
+    await solveCaptcha({
+      apiKey: KEY,
+      kind: 'recaptcha',
+      sitekey: 'rk3',
+      pageUrl: 'https://jobs.ashbyhq.com/x/application',
+      recaptchaV3: true,
+      minScore: 0.5,
+      pollIntervalMs: 1,
+      deadlineMs: 5_000
+    });
+    const submitUrl = seenUrls.find((u) => u.includes('in.php')) ?? '';
+    expect(submitUrl).toContain('min_score=0.5');
+  });
 });
 
 describe('injectCaptchaToken', () => {

@@ -242,20 +242,53 @@ describe('issue #32 — review answers filled before submit (features-6)', () =>
     store.close();
   });
 
-  it('does not click submit when the answer fill fails', async () => {
+  it('does not click submit when a REQUIRED answer fill fails (r19 gate semantics)', async () => {
     const store = await tmpStore();
     prime(store);
     const { page, state } = fakePage();
     state.failFill = true;
     const agent = makeAgent(store, fakeContext(page));
     (agent as unknown as { page: Page }).page = page;
+    // r19: the gate partitions failed answers by the scrape's required flags
+    // (persisted in the fill plan). q1 is REQUIRED here — its supplied answer
+    // did not land, so the submission refuses before any click.
+    (agent as unknown as { lastFillPlan: unknown }).lastFillPlan = {
+      url: JOB.url,
+      fields: [],
+      resumePath: null,
+      coverLetterPath: null,
+      requiredIds: ['q1']
+    };
 
-    // Tier 3: the fill failure now triggers ONE targeted retry; when the
-    // retry also fails the error is needs-human (state still 'failed',
-    // submit still never clicked — the original #32 guarantees).
+    // Tier 3: the fill failure triggers ONE targeted retry; when the retry
+    // also fails the error is needs-human (state still 'failed', submit
+    // still never clicked — the original #32 guarantees).
     await expect(agent.submit(JOB.id, { q1: 'x' })).rejects.toThrow(/needs-human/);
     expect(state.clicks).toBe(0);
     expect(store.getByJobId(JOB.id)!.state).toBe('failed');
+    store.close();
+  });
+
+  it('an OPTIONAL answer that fails is narrated and the submission proceeds (r19 gate semantics)', async () => {
+    const store = await tmpStore();
+    prime(store);
+    const { page, state } = fakePage();
+    state.failFill = true;
+    const agent = makeAgent(store, fakeContext(page));
+    (agent as unknown as { page: Page }).page = page;
+    // r19: q1 is NOT required (empty requiredIds) — its infrastructure
+    // failure must not block the submission the user already approved.
+    (agent as unknown as { lastFillPlan: unknown }).lastFillPlan = {
+      url: JOB.url,
+      fields: [],
+      resumePath: null,
+      coverLetterPath: null,
+      requiredIds: []
+    };
+
+    await agent.submit(JOB.id, { q1: 'x' });
+    expect(state.clicks).toBe(1);
+    expect(store.getByJobId(JOB.id)!.state).toBe('submitted');
     store.close();
   });
 });

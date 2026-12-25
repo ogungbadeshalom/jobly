@@ -94,6 +94,10 @@ export interface SolveOptions {
   recaptchaV3?: boolean;
   /** v3 action (2Captcha default: verify). */
   action?: string;
+  /** r19: v3 minimum score. 2Captcha's default is 0.4, but the docs note
+   * scores above 0.3 are "almost impossible" — Ashby's universal key came
+   * back ERROR_CAPTCHA_UNSOLVABLE at the default after ~162s. Default 0.3. */
+  minScore?: number;
   /** Bounded deadline (240s default since r18). */
   deadlineMs?: number;
   pollIntervalMs?: number;
@@ -139,6 +143,9 @@ export async function solveCaptcha(opts: SolveOptions): Promise<string> {
   if (opts.kind === 'recaptcha' && opts.recaptchaV3) {
     params.set('version', 'v3');
     params.set('action', opts.action?.trim() || 'verify');
+    // r19: ERROR_CAPTCHA_UNSOLVABLE at the 0.4 default — the docs note
+    // scores above 0.3 are "almost impossible"; send the working score.
+    params.set('min_score', String(opts.minScore ?? 0.3));
   }
   const submitRes = (await (await fetchImpl(`https://2captcha.com/in.php?${params.toString()}`)).json()) as {
     status: number;

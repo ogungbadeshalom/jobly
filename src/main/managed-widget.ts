@@ -39,8 +39,12 @@ export interface ManagedWidgetPage {
   };
 }
 
-/** In-page: mark the visible widget companion of the id's control. */
-export const MANAGED_WIDGET_SCRIPT = (a: { kind: string; sel: string }): { marked: boolean } => {
+/** In-page: mark the visible widget companion of the scraped field id. The id
+ * may be an ORPHAN question handle (Ashby's location: the scraped id is the
+ * label's for-uuid and NO element carries it) — resolve via label[for] then.
+ * Clears any previous mark first so the readback's marked-widget fallback can
+ * never read a stale widget. */
+export const MANAGED_WIDGET_SCRIPT = (a: { kind: string; id: string }): { marked: boolean } => {
   const isHiddenEl = (c: Element): boolean => {
     const t = (c.getAttribute('type') || '').toLowerCase();
     if (t === 'hidden' || c.hasAttribute('hidden')) return true;
@@ -54,11 +58,21 @@ export const MANAGED_WIDGET_SCRIPT = (a: { kind: string; sel: string }): { marke
     }
     return false;
   };
-  const el = document.querySelector(a.sel) as HTMLElement | null;
-  if (!el) return { marked: false };
-  // Hidden = type/attribute/computed-style — never a rect probe (zero rects
-  // are ambiguous between jsdom test documents and real display:none).
-  if (!isHiddenEl(el)) return { marked: false }; // a visible control — normal fill path
+  // At most one marked widget at a time — the readback's fallback reads it.
+  document
+    .querySelectorAll('[data-jobly-managed-target]')
+    .forEach((stale) => stale.removeAttribute('data-jobly-managed-target'));
+  const idEsc = a.id.replace(/"/g, '\\"');
+  const sel = '[name="' + idEsc + '"], [id="' + idEsc + '"]';
+  let el = document.querySelector(sel) as HTMLElement | null;
+  if (!el) {
+    // Orphan question handle: the id lives only on the question's <label for>.
+    const label = document.querySelector('label[for="' + idEsc + '"]') as HTMLElement | null;
+    if (!label) return { marked: false };
+    el = label; // the container climb starts from the label
+  } else if (!isHiddenEl(el)) {
+    return { marked: false }; // a visible control — normal fill path
+  }
   let cur: ParentNode | null = el.parentElement;
   for (let hops = 0; cur && hops < 6; hops++) {
     const container = cur as Element;
@@ -121,7 +135,7 @@ export async function driveManagedWidget(
   try {
     const r = (await page.evaluate(MANAGED_WIDGET_SCRIPT, {
       kind: 'managedMark',
-      sel: fieldSelector(id)
+      id
     })) as { marked?: boolean } | null;
     marked = r?.marked === true;
   } catch {
@@ -143,4 +157,74 @@ export async function driveManagedWidget(
   } catch {
     return false;
   }
+}
+
+/** In-page: click the radio whose OPTION label matches the answer; report
+ * whether a match was clicked AND whether it actually registered (checked) —
+ * r18 measured one of three live choice groups flaking on the first click. */
+export const RADIO_CLICK_SCRIPT = (a: {
+  kind: string;
+  qid: string;
+  answer: string;
+}): { clicked: boolean; checked: boolean } => {
+  const qidEsc = a.qid.replace(/"/g, '\\"');
+  const radios = [
+    ...document.querySelectorAll('input[type=radio][name="' + qidEsc + '"]')
+  ];
+  for (const r of radios) {
+    const labelText = (
+      r.closest('label')?.innerText ||
+      (r.id ? document.querySelector('label[for="' + r.id + '"]')?.innerText : '') ||
+      r.value ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    if (labelText === a.answer.trim().toLowerCase()) {
+      const input = r as HTMLInputElement;
+      input.click();
+      return { clicked: true, checked: input.checked };
+    }
+  }
+  return { clicked: false, checked: false };
+};
+
+/**
+ * r19 (#434): answer a choice group by CLICKING the matching radio — the
+ * label-match route — verifying via `checked` and retrying with backoff.
+ * Returns 'ok' when a radio was clicked AND reports checked; 'no-match' when
+ * no option label matched the answer (retrying cannot match what is not
+ * there); 'unregistered' when the click never registered after the retries.
+ * `delay` is the backoff seam (realism's injected clock in production
+ * callers; a real sleep otherwise).
+ */
+export async function driveRadioChoice(
+  page: ManagedWidgetPage,
+  id: string,
+  value: string,
+  delay?: (ms: number) => Promise<void>
+): Promise<'ok' | 'no-match' | 'unregistered'> {
+  const RETRIES = 3;
+  const BACKOFF_MS = [250, 500, 1000];
+  const sleep = delay ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let i = 0; i < RETRIES; i++) {
+    let r: { clicked: boolean; checked: boolean } | null = null;
+    try {
+      r = (await page.evaluate(RADIO_CLICK_SCRIPT, {
+        kind: 'radioClick',
+        qid: id,
+        answer: value
+      })) as { clicked: boolean; checked: boolean } | null;
+    } catch {
+      return 'no-match'; // no radio group resolved / evaluate refused
+    }
+    if (r && !r.clicked) {
+      // No option matched the answer — retrying cannot match what is not
+      // there; the caller fails with the honest reason.
+      return 'no-match';
+    }
+    if (r && r.checked) return 'ok';
+    if (i < RETRIES - 1) await sleep(BACKOFF_MS[i] ?? 1000);
+  }
+  return 'unregistered';
 }

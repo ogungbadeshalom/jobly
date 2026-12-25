@@ -192,7 +192,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget } from './managed-widget';
+import { driveManagedWidget, driveRadioChoice } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -474,52 +474,18 @@ export async function fillOne(
       // the matching selectable — radios render one per option with the
       // option text in the wrapping label and value="on" everywhere, so the
       // answer matches by LABEL text. Never type into a radio.
-      // r18 #434 gap 4: the click is VERIFIED (the radio reports checked) and
-      // retried with backoff — one of three live choice groups flaked (the
-      // click did not register on the first try).
-      const attemptClick = (): Promise<{ clicked: boolean; checked: boolean } | null> =>
-        page
-          .evaluate(
-            ((arg: { qid: string; answer: string }) => {
-              const qidEsc = arg.qid.replace(/"/g, '\\"');
-              const radios = [
-                ...document.querySelectorAll('input[type=radio][name="' + qidEsc + '"]')
-              ];
-              for (const r of radios) {
-                const labelText = (
-                  r.closest('label')?.innerText ||
-                  (r.id ? document.querySelector('label[for="' + r.id + '"]')?.innerText : '') ||
-                  r.value ||
-                  ''
-                )
-                  .trim()
-                  .toLowerCase();
-                if (labelText === arg.answer.trim().toLowerCase()) {
-                  const input = r as HTMLInputElement;
-                  input.click();
-                  return { clicked: true, checked: input.checked };
-                }
-              }
-              return { clicked: false, checked: false };
-            }) as unknown,
-            { qid: id, answer: value } as never
-          )
-          .catch(() => null);
-      const RETRIES = 3;
-      const BACKOFF_MS = [250, 500, 1000];
-      for (let i = 0; i < RETRIES; i++) {
-        const r = await attemptClick();
-        if (r && !r.clicked) {
-          // No option matched the answer — retrying cannot match what is not
-          // there; fail fast with the honest reason.
-          return { ok: false, reason: 'no matching option for choice answer' };
-        }
-        if (r && r.checked) return { ok: true };
-        if (i < RETRIES - 1) {
-          const ms = BACKOFF_MS[i] ?? 1000;
-          if (realism) await realism.delay(ms);
-          else await new Promise((res) => setTimeout(res, ms));
-        }
+      // r18 #434 gap 4 + r19: the shared drive verifies via `checked` and
+      // retries with backoff (the label-match route also serves the submit
+      // re-drive's answer-fill through the same function).
+      const route = await driveRadioChoice(
+        page,
+        id,
+        value,
+        realism ? (ms: number) => realism.delay(ms) : undefined
+      );
+      if (route === 'ok') return { ok: true };
+      if (route === 'no-match') {
+        return { ok: false, reason: 'no matching option for choice answer' };
       }
       return { ok: false, reason: 'choice click did not register after retries' };
     }
