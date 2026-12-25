@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fillWithReadback, MAX_LADDER_SCREENSHOTS, type LadderState } from '../src/main/dom-readback';
+import { fieldSelector } from '../src/main/field-selector';
 import { planTier3Retry } from '../src/main/apply-agent';
 
 /**
@@ -99,13 +100,17 @@ function fakePage(fields: Record<string, FakeField>): FakePage {
   return state;
 }
 
-const sel = 'email';
+// Issue #434: the production code resolves a field id through fieldSelector;
+// the fake page is keyed by that same selector so the ladder's fill and
+// readback lookups both hit the key.
+const sel = fieldSelector('email');
+const emailId = 'email';
 
 describe('PR-F readback ladder', () => {
   it('(a) fill "succeeds" but a controlled input drops the value → native-setter rung recovers', async () => {
     const page = fakePage({ [sel]: { value: '', resetsOnInput: true } });
     const state: LadderState = { screenshots: [] };
-    const res = await fillWithReadback(page as never, sel, 'me@example.com', state);
+    const res = await fillWithReadback(page as never, emailId, 'me@example.com', state);
     expect(res.ok).toBe(true);
     expect(state.fields[sel].committedValue).toBe('me@example.com');
     expect(state.nativeSets).toContain(sel);
@@ -114,7 +119,7 @@ describe('PR-F readback ladder', () => {
   it('(b) occluded field → distinct "field covered by" reason, ladder skipped', async () => {
     const page = fakePage({ [sel]: { value: '', occluder: '.overlay' } });
     const state: LadderState = { screenshots: [] };
-    const res = await fillWithReadback(page as never, sel, 'me@example.com', state);
+    const res = await fillWithReadback(page as never, emailId, 'me@example.com', state);
     expect(res.ok).toBe(false);
     expect(res.reason).toBe('field covered by .overlay');
     expect(state.nativeSets).toEqual([]);
@@ -132,9 +137,9 @@ describe('PR-F readback ladder', () => {
         return false; // nativeSet never lands
       };
     const state: LadderState = { screenshots: [] };
-    const res = await fillWithReadback(page as never, sel, 'me@example.com', state);
+    const res = await fillWithReadback(page as never, emailId, 'me@example.com', state);
     expect(res.ok).toBe(false);
-    const plan = planTier3Retry([{ id: sel, ok: false, reason: res.reason }], 2);
+    const plan = planTier3Retry([{ id: emailId, ok: false, reason: res.reason }], 2);
     expect(plan.needsHuman).toBe(true);
   });
 
@@ -143,7 +148,7 @@ describe('PR-F readback ladder', () => {
       [sel]: { value: 'x', committedValue: 'x', ariaInvalid: true, alertText: 'Enter a valid email' }
     });
     const state: LadderState = { screenshots: [] };
-    const res = await fillWithReadback(page as never, sel, 'x', state);
+    const res = await fillWithReadback(page as never, emailId, 'x', state);
     expect(res.ok).toBe(false);
     expect(res.reason).toContain('aria-invalid');
   });
@@ -166,7 +171,7 @@ describe('PR-F readback ladder', () => {
   it('fill verified when value lands with no validation complaint', async () => {
     const page = fakePage({ [sel]: { value: 'me@example.com' } });
     const state: LadderState = { screenshots: [] };
-    const res = await fillWithReadback(page as never, sel, 'me@example.com', state);
+    const res = await fillWithReadback(page as never, emailId, 'me@example.com', state);
     expect(res.ok).toBe(true);
     expect(state.nativeSets).toEqual([]); // no ladder rungs needed
   });

@@ -187,6 +187,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
+import { fieldSelector } from './field-selector';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -411,7 +412,10 @@ export async function fillOne(
   realism?: RealismDeps
 ): Promise<{ ok: boolean; reason?: string }> {
   const fillInScope = async (page: DP): Promise<{ ok: boolean; reason?: string }> => {
-    const locator = page.locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`).first();
+    // Issue #434: the shared attribute-form selector (field-selector.ts) —
+    // the old `#<id>` half was invalid CSS for digit-leading ids (Ashby's
+    // UUID question handles) and threw the whole locator.
+    const locator = page.locator(fieldSelector(id)).first();
     if ((await locator.count()) === 0) return { ok: false };
     // PR-G: Workday comboboxes take the click→type→listbox→Enter recipe —
     // never a selectOption-style fill. Non-combobox fields fall through.
@@ -423,7 +427,9 @@ export async function fillOne(
     }
     const tag = await locator.evaluate((el) => el.tagName.toLowerCase()).catch(() => '');
     if (tag === 'select') {
-      const select = page.locator(`select[name="${cssEscape(id)}"], select#${cssEscape(id)}`).first();
+      const select = page
+        .locator(`select[name="${cssEscape(id)}"], select[id="${cssEscape(id)}"]`)
+        .first();
       const options = await select.locator('option').allTextContents();
       const values = await select.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
       let chosen: string | null = null;

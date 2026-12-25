@@ -95,7 +95,9 @@ describe('issue #104 — frame-aware scrape and fill', () => {
     const page = fakeMultiFramePage(main, child);
     const res = await fillOne(page as never, 'email', 'a@b.c');
     expect(res.ok).toBe(true);
-    expect(filled).toEqual(['[name="email"], #email=a@b.c']);
+    // Issue #434: attribute-form selector — valid for ANY id (the old #email
+    // half was invalid CSS for digit-leading ids like Ashby's UUID handles).
+    expect(filled).toEqual(['[name="email"], [id="email"]=a@b.c']);
   });
 
   it('fillOne still fills on a plain single-frame page (regression)', async () => {
