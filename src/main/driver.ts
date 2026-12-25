@@ -192,6 +192,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { fieldSelector } from './field-selector';
+import { driveManagedWidget } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -428,6 +429,9 @@ export async function fillOne(
     // UUID question handles) and threw the whole locator.
     const locator = page.locator(fieldSelector(id)).first();
     if ((await locator.count()) === 0) return { ok: false };
+    // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
+    // can't be filled directly — drive the visible widget instead.
+    if (await driveManagedWidget(page, id, value)) return { ok: true };
     // PR-G: Workday comboboxes take the click→type→listbox→Enter recipe —
     // never a selectOption-style fill. Non-combobox fields fall through.
     if (realism) {

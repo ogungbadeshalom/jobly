@@ -12,6 +12,7 @@
  */
 
 import { fieldSelector } from './field-selector';
+import { driveManagedWidget } from './managed-widget';
 
 /** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
 export const MAX_LADDER_SCREENSHOTS = 3;
@@ -163,6 +164,16 @@ export async function fillWithReadback(
     const rb = (await page.evaluate(READBACK_SCRIPT, { kind: 'readback', sel })) as ReadbackPayload;
     return rb ?? { found: false };
   };
+
+  // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
+  // can't take a locator.fill — drive the visible widget first; if the drive
+  // ran, the readback verdict decides, and a failed drive falls through to
+  // the ladder (whose failure the caller reports honestly).
+  if (await driveManagedWidget(page as never, id, value)) {
+    rb = await readback();
+    v = verdict(rb, value);
+    if (v.ok) return v;
+  }
 
   // Rung 0: normal fill + readback verify.
   if ((await locator.count()) > 0) {
