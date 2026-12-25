@@ -12,6 +12,13 @@
  */
 
 export const DEFAULT_FORM_WAIT_TIMEOUT_MS = 30_000;
+/**
+ * r18 (#434): Ashby renders its application form WITHOUT a <form> element —
+ * a formless page counts as ready once it shows at least this many controls
+ * (a real application form has several; newsletter/search widgets have 1-2,
+ * and the #431 widget classifier rejects those pages outright anyway).
+ */
+export const FORMLESS_READY_FIELDS = 3;
 /** Poll cadence: starts fast, backs off to this ceiling. */
 const MAX_POLL_INTERVAL_MS = 750;
 const BASE_POLL_INTERVAL_MS = 150;
@@ -136,7 +143,11 @@ export async function waitForFormReady(
         rejected = probe.reject.reason;
         return 0;
       }
-      return probe && probe.form && probe.fields > 0 ? probe.fields : 0;
+      return probe &&
+        (probe.form || probe.fields >= FORMLESS_READY_FIELDS) &&
+        probe.fields > 0
+        ? probe.fields
+        : 0;
     } catch {
       return 0; // navigation/context errors — keep polling until the deadline
     }

@@ -1989,6 +1989,22 @@ export class ApplyAgent {
     // clicked form is rebuilt from the reviewed payload on a page the agent
     // navigated itself, never on a stranger page.
     if (!page || page.isClosed() || !agentWindowMatchesJob(page.url(), row.url)) {
+      // Recovery requires the recorded fill plan — without it the form cannot
+      // be rebuilt from the reviewed payload, and the #23 refusal stands.
+      if (!this.lastFillPlan || this.lastFillPlan.url !== row.url) {
+        const closed = !page || page.isClosed();
+        applyStore.setState(
+          jobId,
+          'failed',
+          closed ? 'agent page closed — retry to reload the form' : 'agent window navigated away — retry to reload the form'
+        );
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        throw new Error(
+          closed
+            ? `agent page is no longer open for ${jobId} — refusing to submit`
+            : `agent window is no longer on ${row.url} — refusing to submit`
+        );
+      }
       try {
         page = await this.recoverSubmitPage(jobId, row.url);
       } catch (err) {
