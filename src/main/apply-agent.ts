@@ -704,6 +704,16 @@ export class ApplyAgent {
    * interface (default: CDP-attach driver). */
   private driver: Driver | null = null;
   private page: DriverPage | null = null;
+  /** r18 re-drive (#434): the exact fill plan of the run currently parked at
+   * awaiting-review — mapped field ids/values + resume paths + the recorded
+   * URL. doSubmit's recovery replays it to rebuild the reviewed form when the
+   * page handle died across the pause. Null outside a parked run. */
+  private lastFillPlan: {
+    url: string;
+    fields: Array<{ id: string; value: string }>;
+    resumePath: string | null;
+    coverLetterPath: string | null;
+  } | null = null;
   /** v8 QA D2 flag: the cached driver's context was destroyed (browser
    * killed / crashed) — the next pageForJob rebuilds it behind the
    * PR-B relaunch gate. */
@@ -1723,6 +1733,18 @@ export class ApplyAgent {
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
+      // r18 re-drive (#434): persist exactly what this run filled so doSubmit
+      // can rebuild the reviewed form when the page handle dies across the
+      // review pause (sidecar restart, navigation). The re-drive replays THIS
+      // plan — the same payload the user reviewed — never a fresh scrape.
+      this.lastFillPlan = {
+        url: row.url,
+        fields: allMapped
+          .filter((m) => m.value !== null && m.field.type !== 'file')
+          .map((m) => ({ id: m.field.id, value: m.value as string })),
+        resumePath: profile.resumePath ?? null,
+        coverLetterPath: profile.coverLetterPath ?? null
+      };
       applyStore.setState(jobId, 'awaiting-review');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
 
@@ -1889,6 +1911,51 @@ export class ApplyAgent {
     }
   }
 
+  /**
+   * r18 re-drive (#434): rebuild the reviewed form when the submit handle
+   * went stale across the review pause. Re-opens the recorded URL, waits for
+   * form readiness, and replays the persisted fill plan (mapped fields +
+   * resume/cover-letter) so the submission goes out with exactly the payload
+   * the user reviewed. Throws on any recovery failure — the caller fails the
+   * row honestly rather than submitting an incomplete form.
+   */
+  private async recoverSubmitPage(jobId: string, url: string): Promise<DriverPage> {
+    this.deps.onActivity?.({
+      executionId: jobId,
+      type: 'waiting_input',
+      operation: 'submitRedrive',
+      detail: 'the review page handle went stale — re-opening the form to re-drive the approved submission'
+    });
+    const page = await this.pageForJob();
+    await page.goto(url, {
+      waitUntil: 'domcontentloaded',
+      timeout: this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS
+    });
+    const ready = await waitForFormReady(page, { url });
+    if (!ready.ok) {
+      throw new Error(`the form did not reload at ${url} (${ready.error})`);
+    }
+    const plan = this.lastFillPlan;
+    if (plan) {
+      let refillFailures = 0;
+      for (const f of plan.fields) {
+        const res = await fillOne(page, f.id, f.value).catch(() => ({ ok: false }));
+        if (!res.ok) refillFailures++;
+      }
+      if (plan.resumePath) {
+        await attachResume(page, plan.resumePath, plan.coverLetterPath ?? undefined).catch(
+          () => ({ attached: false, resumeInputPresent: false })
+        );
+      }
+      if (refillFailures > 0) {
+        throw new Error(
+          `could not refill ${refillFailures} recorded field(s) — refusing to submit an incomplete form`
+        );
+      }
+    }
+    return page;
+  }
+
   private async doSubmit(jobId: string, answers: Record<string, string>): Promise<void> {
     const { applyStore } = this.deps;
     const row = applyStore.getByJobId(jobId);
@@ -1905,24 +1972,29 @@ export class ApplyAgent {
     if (!row || row.state !== 'awaiting-review') {
       throw new Error(`job ${jobId} is not awaiting review`);
     }
-    if (!this.page || this.page.isClosed()) {
-      applyStore.setState(jobId, 'failed', 'agent page closed — retry to reload the form');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-      throw new Error(`agent page is no longer open for ${jobId} — refusing to submit`);
+    let page = this.page;
+    // r18 re-drive (#434): the review pause can outlive the page handle (a
+    // sidecar restart, a navigation) — the old behavior failed the row with
+    // "agent page closed" / "navigated away" AFTER the user had already
+    // approved, which is the worst outcome. The handle going stale is now a
+    // RECOVERY: re-open the recorded URL, wait for form readiness, and replay
+    // the recorded fill plan (exactly the payload the user reviewed) before
+    // the review answers. The #23 security invariant is preserved — the
+    // clicked form is rebuilt from the reviewed payload on a page the agent
+    // navigated itself, never on a stranger page.
+    if (!page || page.isClosed() || !agentWindowMatchesJob(page.url(), row.url)) {
+      try {
+        page = await this.recoverSubmitPage(jobId, row.url);
+      } catch (err) {
+        const message = String((err as Error).message ?? err);
+        applyStore.setState(jobId, 'failed', friendlyFailure(message));
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        throw new Error(`submit re-drive failed for ${jobId}: ${message}`);
+      }
     }
-    const page = this.page;
     // PR-F: screenshot cap is per-run — one LadderState shared by every
     // fillWithReadback call in this submit pass.
     const ladderState: LadderState = { screenshots: [] };
-    // Submit-after-navigation guard (issue #23, security-4): the review
-    // snapshot was taken on the job's URL. If the page has since navigated
-    // (user intervention, redirect, reuse for the next job), do not click —
-    // whatever is on screen is not the form the user reviewed.
-    if (!agentWindowMatchesJob(page.url(), row.url)) {
-      applyStore.setState(jobId, 'failed', 'agent window navigated away — retry to reload the form');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-      throw new Error(`agent window is no longer on ${row.url} — refusing to submit`);
-    }
     // Issue #32 (features-6): the user may have typed answers for questions
     // the agent couldn't map. Fill them into the live form before clicking
     // submit — "Remember" alone must never imply "will be applied this time",

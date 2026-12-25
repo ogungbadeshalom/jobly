@@ -587,17 +587,30 @@ export async function attachResume(
 /** Click the form's submit button. */
 export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: string }> {
   const form = page.locator('form');
-  if ((await form.count()) === 0) return { ok: false, error: 'no form' };
-  // No .first() on the form handle: locator('form') already resolves to the
-  // first match, and strict-mode off means the inner locator click targets
-  // the first submit button. Some test doubles return null from .first(),
-  // or expose a single flat locator with no nested .locator() — in that case
-  // the submit button IS the form locator itself.
-  const btn =
-    typeof (form as unknown as { locator?: unknown }).locator === 'function'
-      ? form.locator('[type=submit], button')
-      : form;
-  if ((await btn.count()) === 0) return { ok: false, error: 'no submit button' };
-  await btn.click();
+  if ((await form.count()) > 0) {
+    // No .first() on the form handle: locator('form') already resolves to the
+    // first match, and strict-mode off means the inner locator click targets
+    // the first submit button. Some test doubles return null from .first(),
+    // or expose a single flat locator with no nested .locator() — in that case
+    // the submit button IS the form locator itself.
+    const btn =
+      typeof (form as unknown as { locator?: unknown }).locator === 'function'
+        ? form.locator('[type=submit], button')
+        : form;
+    if ((await btn.count()) > 0) {
+      await btn.click();
+      return { ok: true };
+    }
+    return { ok: false, error: 'no submit button' };
+  }
+  // r18 re-drive (#434): Ashby renders its application form WITHOUT a <form>
+  // element at all (div[role=tabpanel] + button[type=submit]) — a formless
+  // page is not a reason to give up. Fall back to the document-level submit
+  // control; the page the user reviewed is the one this runs on.
+  const docBtn = page
+    .locator('[type=submit], button[type=submit], input[type=submit], button')
+    .first();
+  if ((await docBtn.count()) === 0) return { ok: false, error: 'no submit button' };
+  await docBtn.click();
   return { ok: true };
 }
