@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { fieldSelector, fillOne } from '../src/main/driver';
+import { fillOne } from '../src/main/driver';
+import { fieldSelector } from '../src/main/field-selector';
 import { fillWithReadback, type LadderState } from '../src/main/dom-readback';
 import { collectFields } from '../src/main/form-collect';
 
