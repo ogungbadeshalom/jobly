@@ -47,16 +47,26 @@ const runScript = (script: (a: never) => unknown, html: string, arg: unknown): u
 
 describe('managed-widget detection (in-page script, jsdom)', () => {
   it('marks the visible combobox companion of a hidden input', () => {
-    const r = runScript(
-      MANAGED_WIDGET_SCRIPT,
-      LOCATION_HTML,
-      { sel: '[name="_systemfield_location"]' }
-    ) as { marked: boolean };
-    expect(r.marked).toBe(true);
     const dom = new JSDOM(LOCATION_HTML);
+    const f = new Function(
+      'document',
+      'window',
+      `return (${MANAGED_WIDGET_SCRIPT.toString()})(${JSON.stringify({
+        kind: 'managedMark',
+        sel: '[name="_systemfield_location"]'
+      })});`
+    );
+    const r = f(dom.window.document, dom.window) as { marked: boolean };
+    expect(r.marked).toBe(true);
+    // The mark lands on the VISIBLE combobox in the SAME document.
     expect(
       dom.window.document.querySelector('[data-jobly-managed-target="1"]')
     ).not.toBeNull();
+    expect(
+      dom.window.document
+        .querySelector('[data-jobly-managed-target="1"]')
+        ?.getAttribute('role')
+    ).toBe('combobox');
   });
 
   it('does not mark a visible control (normal fill path stays)', () => {
@@ -132,23 +142,28 @@ describe('wiring: the ladder and fillOne route managed widgets through the drive
     const hidden = { value: '' };
     const state: LadderState = { screenshots: [] };
     const page = {
-      // Playwright-honest: the HIDDEN companion's locator throws on use —
-      // exactly what a real page does when you try to fill a hidden input.
+      // Playwright-honest: locator construction is LAZY (never throws); the
+      // HIDDEN companion throws only when its fill is actually attempted —
+      // exactly what a real page does on locator.fill(hiddenInput).
       locator: (s: string) => {
-        if (s.includes('_systemfield_location')) {
-          throw new Error('cannot fill a hidden input');
-        }
+        const isHiddenCompanion = s.includes('_systemfield_location');
         return {
           count: async () => 1,
           first: () => ({
-            click: async () => {},
+            click: async () => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
+            },
             fill: async (v: string) => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
               void v;
             },
             pressSequentially: async (v: string) => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
               void v;
             },
-            press: async () => {}
+            press: async () => {
+              if (isHiddenCompanion) throw new Error('cannot fill a hidden input');
+            }
           })
         };
       },
@@ -194,7 +209,9 @@ describe('wiring: the ladder and fillOne route managed widgets through the drive
         return null;
       },
       locator: (sel: string) => ({
-        count: async () => (sel.includes('jobly-managed-target') ? 1 : 0),
+        // The hidden companion EXISTS (that is what the scrape keyed) — and
+        // the marked widget resolves too.
+        count: async () => 1,
         first: () => ({
           click: async () => {},
           fill: async () => {},
