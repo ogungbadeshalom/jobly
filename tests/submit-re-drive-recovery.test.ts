@@ -37,10 +37,15 @@ const JOB = {
   source: 'ashby'
 };
 
-/** Ashby-like application page: NO <form> element, UUID-named essay textarea. */
+/** Ashby-like application page: NO <form> element, UUID-named essay textarea,
+ * enough controls to pass the formless readiness bar (>=3). */
 const FORM_HTML = `
   <html><body>
     <div id="form" role="tabpanel">
+      <div class="ashby-application-form-field-entry">
+        <label for="_systemfield_name">Full Name</label>
+        <input id="_systemfield_name" name="_systemfield_name" type="text">
+      </div>
       <div class="ashby-application-form-field-entry">
         <label for="_systemfield_email">Email</label>
         <input id="_systemfield_email" name="_systemfield_email" type="email">
