@@ -1015,6 +1015,8 @@ body {
 .apply-company-context { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0 8px; white-space: pre-wrap; }
 .apply-question { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .apply-question label { font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+/* Issue #432: choice-group option values shown WITH their question. */
+.apply-question-options { font-size: var(--fs-xs); color: var(--muted); }
 .apply-question input {
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px;
   font-family: inherit; font-size: var(--fs-xs); background: var(--bg); color: var(--text);

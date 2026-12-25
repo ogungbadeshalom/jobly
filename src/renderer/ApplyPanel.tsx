@@ -39,7 +39,9 @@ export interface ReviewFieldView {
 export interface ReviewPayloadView {
   jobId: string;
   fields: ReviewFieldView[];
-  unmapped: { id: string; label: string }[];
+  /** Issue #432: `options` carries a choice-group question's option values
+   * (Ashby radio screening) — shown WITH the question, never as questions. */
+  unmapped: { id: string; label: string; options?: string[] }[];
   screenshot: string | null;
   /** Issue #187: required fields the agent had no answer for, as labels. */
   unansweredRequired?: string[];
@@ -500,6 +502,17 @@ export function ApplyPanel({
               {review.unmapped.map((q) => (
                 <div key={q.id} className="apply-question">
                   <label>{q.label}</label>
+                  {/* Issue #432: a choice-group question shows its option
+                      values with the question — the reviewer sees the real
+                      choices instead of option values posing as questions. */}
+                  {q.options && q.options.length > 0 && (
+                    <span
+                      className="apply-question-options"
+                      data-testid={`question-options-${q.id}`}
+                    >
+                      {q.options.join(' / ')}
+                    </span>
+                  )}
                   <input
                     value={answers[q.id] ?? ''}
                     onChange={(e) => {
