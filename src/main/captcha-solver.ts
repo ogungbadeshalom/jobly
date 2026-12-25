@@ -26,6 +26,11 @@ export type CaptchaKind = 'recaptcha' | 'hcaptcha' | 'turnstile';
 export interface CaptchaWidget {
   kind: CaptchaKind;
   sitekey: string;
+  /** r18 (#434 gap 2): reCAPTCHA v3 (score-based, no user challenge) — 2Captcha
+   * rejects a v3 job submitted without version=v3 (~27s live on Ashby). */
+  recaptchaV3?: boolean;
+  /** The page's grecaptcha.execute action (v3 only; 2Captcha default: verify). */
+  action?: string;
 }
 
 /** ── Sitekey extraction (from page HTML) ──────────────────────────────── */
@@ -37,6 +42,11 @@ const RENDER_SITEKEY_RE = /(?:grecaptcha|hcaptcha|turnstile)\.render\([\s\S]{0,3
 // config blob — no data-sitekey attribute and no grecaptcha.render call in
 // the served HTML. The universal key is a Google reCAPTCHA key.
 const CONFIG_SITEKEY_RE = /"recaptcha(?:Universal)?(?:Public)?SiteKey"\s*:\s*"([^"]+)"/i;
+// reCAPTCHA v3 loads api.js with render=<sitekey> (v2 explicit-render uses
+// render=explicit; a v2 widget div never carries a bare sitekey render).
+const V3_RENDER_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)[^&"'\s>]+/i;
+// v3 executes with an action bound to the token: grecaptcha.execute(key, {action: "..."}).
+const V3_ACTION_RE = /grecaptcha\.execute\([^)]*?\{\s*action\s*:\s*['"]([^'"]+)['"]/i;
 
 /** Extract the widget kind + sitekey from widget markup. Null when absent. */
 export function extractCaptchaWidget(html: string): CaptchaWidget | null {
@@ -48,6 +58,10 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
   }
   if (/h-captcha/i.test(m[0]) || /h-captcha/i.test(marker.slice(-200))) {
     return { kind: 'hcaptcha', sitekey: m[1] };
+  }
+  if (V3_RENDER_RE.test(html)) {
+    const action = V3_ACTION_RE.exec(html)?.[1];
+    return { kind: 'recaptcha', sitekey: m[1], recaptchaV3: true, action };
   }
   return { kind: 'recaptcha', sitekey: m[1] };
 }
@@ -63,7 +77,12 @@ export interface SolveOptions {
   kind: CaptchaKind;
   sitekey: string;
   pageUrl: string;
-  /** Bounded deadline (issue spec: 120s in production). */
+  /** r18 (#434 gap 2): reCAPTCHA v3 job — submits version=v3 per 2Captcha's
+   * API docs (a v3 job without it is rejected). */
+  recaptchaV3?: boolean;
+  /** v3 action (2Captcha default: verify). */
+  action?: string;
+  /** Bounded deadline (240s default since r18). */
   deadlineMs?: number;
   pollIntervalMs?: number;
   fetchImpl?: typeof fetch;
@@ -102,6 +121,13 @@ export async function solveCaptcha(opts: SolveOptions): Promise<string> {
     pageurl: opts.pageUrl,
     json: '1'
   });
+  // r18 (#434 gap 2): 2Captcha's reCAPTCHA v3 job — version=v3 + action
+  // (docs: https://2captcha.com/2captcha-api#recaptcha_v3). Without it the
+  // worker rejects the job (~27s observed live on Ashby).
+  if (opts.kind === 'recaptcha' && opts.recaptchaV3) {
+    params.set('version', 'v3');
+    params.set('action', opts.action?.trim() || 'verify');
+  }
   const submitRes = (await (await fetchImpl(`https://2captcha.com/in.php?${params.toString()}`)).json()) as {
     status: number;
     request: string;

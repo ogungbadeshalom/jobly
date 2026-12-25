@@ -1843,8 +1843,14 @@ export class ApplyAgent {
         kind: widget.kind,
         sitekey: widget.sitekey,
         pageUrl,
-        pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs,
-        deadlineMs: this.deps.captchaSolverOptions?.deadlineMs ?? 120_000
+        // r18 (#434 gap 2): v3 widgets must submit the v3 job type — 2Captcha
+        // rejects the v2-style job for a score-based recaptcha (~27s live).
+        recaptchaV3: widget.recaptchaV3 === true,
+        action: widget.action,
+        // r18: the solver's own default is 240s — passing a hard 120s here
+        // overrode the bump on every production call.
+        deadlineMs: this.deps.captchaSolverOptions?.deadlineMs,
+        pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs
       });
       const injected = await injectCaptchaToken(page, widget.kind, token);
       if (!injected) return false;

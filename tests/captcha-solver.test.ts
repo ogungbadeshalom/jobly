@@ -58,6 +58,42 @@ describe('sitekey extraction per widget type', () => {
   it('returns null on clean markup', () => {
     expect(extractCaptchaWidget('<form><input name="email"></form>')).toBeNull();
   });
+
+  // ── r18 (#434 gap 2): Ashby loads reCAPTCHA v3 (score-based, no user
+  // challenge) via api.js?render=<sitekey>. 2Captcha REJECTS a v3 job
+  // submitted without version=v3 (~27s live) — the widget must say v3 so the
+  // solver submits the right job type.
+  it('marks an Ashby-style universal key as reCAPTCHA v3 (api.js?render=<sitekey>)', () => {
+    const html =
+      '<script src="https://www.google.com/recaptcha/api.js?render=6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ"></script>' +
+      '<script>window.__APP_SETTINGS={"recaptchaUniversalPublicSiteKey":"6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ"}</script>';
+    expect(extractCaptchaWidget(html)).toEqual({
+      kind: 'recaptcha',
+      sitekey: '6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ',
+      recaptchaV3: true
+    });
+  });
+
+  it('keeps a v2 explicit-render widget non-v3', () => {
+    const html =
+      '<script src="https://www.google.com/recaptcha/api.js?onload=onloadCb&render=explicit"></script>' +
+      '<div class="g-recaptcha" data-sitekey="rk1"></div>';
+    const w = extractCaptchaWidget(html);
+    expect(w).toEqual({ kind: 'recaptcha', sitekey: 'rk1' });
+    expect((w as { recaptchaV3?: boolean }).recaptchaV3).toBeFalsy();
+  });
+
+  it('captures the grecaptcha.execute action when the page declares one', () => {
+    const html =
+      '<script src="https://www.google.com/recaptcha/api.js?render=rk3"></script>' +
+      '<script>grecaptcha.execute("rk3", {action: "application_submit"})</script>';
+    expect(extractCaptchaWidget(html)).toEqual({
+      kind: 'recaptcha',
+      sitekey: 'rk3',
+      recaptchaV3: true,
+      action: 'application_submit'
+    });
+  });
 });
 
 describe('solveCaptcha (2Captcha REST client, mocked HTTP)', () => {
@@ -139,6 +175,53 @@ describe('solveCaptcha (2Captcha REST client, mocked HTTP)', () => {
         deadlineMs: 30
       })
     ).rejects.toThrow(/timed out/i);
+  });
+
+  // ── r18 (#434 gap 2): 2Captcha rejects a v3 job submitted without
+  // version=v3 (observed live: rejection in ~27s on Ashby). The v3 job type
+  // per 2Captcha's API docs: method=userrecaptcha + googlekey + pageurl +
+  // version=v3 + action (default verify).
+  it('a v3 widget submits version=v3 with the action — and a v2 widget never does', async () => {
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        seenUrls.push(String(url));
+        if (String(url).includes('in.php')) {
+          return new Response(JSON.stringify({ status: 1, request: 'reqV3' }));
+        }
+        return new Response(JSON.stringify({ status: 1, request: 'TOKEN_V3' }));
+      }) as unknown as typeof fetch
+    );
+    const token = await solveCaptcha({
+      apiKey: KEY,
+      kind: 'recaptcha',
+      sitekey: 'rk3',
+      pageUrl: 'https://jobs.ashbyhq.com/x/application',
+      recaptchaV3: true,
+      action: 'application_submit',
+      pollIntervalMs: 1,
+      deadlineMs: 5_000
+    });
+    expect(token).toBe('TOKEN_V3');
+    const submitUrl = seenUrls.find((u) => u.includes('in.php')) ?? '';
+    expect(submitUrl).toContain('version=v3');
+    expect(submitUrl).toContain('action=application_submit');
+    expect(submitUrl).toContain('googlekey=rk3');
+    expect(submitUrl).toContain('pageurl=');
+
+    // Regression: a v2 job must NOT carry the v3 version marker.
+    seenUrls.length = 0;
+    await solveCaptcha({
+      apiKey: KEY,
+      kind: 'recaptcha',
+      sitekey: 'rk1',
+      pageUrl: 'https://ats.example/apply',
+      pollIntervalMs: 1,
+      deadlineMs: 5_000
+    });
+    const v2Url = seenUrls.find((u) => u.includes('in.php')) ?? '';
+    expect(v2Url).not.toContain('version=v3');
   });
 });
 
