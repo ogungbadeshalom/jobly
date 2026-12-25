@@ -427,7 +427,7 @@ import {
 } from './drivers/cdp-driver';
 import type { CdpDriver } from './drivers/cdp-driver';
 import { createDriver } from './driver';
-import { findApplyCandidate, MAX_APPLY_HOPS } from './apply-hop';
+import { findApplyCandidate, MAX_APPLY_HOPS, nextApplyHopAction } from './apply-hop';
 import {
   CAPTCHA_PAUSE_MESSAGE,
   detectCaptchaField,
@@ -1128,24 +1128,38 @@ export class ApplyAgent {
       // #icims_content_iframe). While no form is scrapable, find and click
       // an Apply-type control, then wait again. Hops are reported via
       // onActivity only (chat narration banned — issue #102/#106 contract).
+      // Issue #431: a plausible Apply control OUTRANKS whatever form the page
+      // scrapes — job boards embed newsletter/search/login <form>s that scrape
+      // fine but are not applications (r16: arbeitnow's subscribe box was
+      // filled instead of following Apply Now to the real ATS). The per-hop
+      // decision (nextApplyHopAction) follows the CTA first; a form is
+      // accepted only when no Apply control exists, or the same control was
+      // already clicked and the page did not advance.
       const applyHops = Math.max(0, this.deps.maxApplyHops ?? MAX_APPLY_HOPS);
+      const seenCandidateKeys = new Set<string>();
       for (let hop = 0; hop < applyHops; hop++) {
-        // Probe: is there already a form to scrape? If yes, stop hopping.
-        const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
-        if (probe.ok && probe.fields.length > 0) break;
         // Cookie/consent walls (Workday, ADP) mask the Apply control and the
         // form — dismiss first (live verification, issue #109).
         await dismissConsentWall(page).catch(() => {});
         const candidate = await findApplyCandidateOnPage(page).catch(() => null);
-        if (!candidate) break;
+        const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
+        const decision = nextApplyHopAction({
+          form: { ok: probe.ok },
+          candidate: candidate
+            ? { key: `${candidate.href}|${candidate.selector}|${candidate.text}` }
+            : null,
+          seenKeys: seenCandidateKeys
+        });
+        if (decision.action !== 'click') break;
+        seenCandidateKeys.add(decision.key);
         this.deps.onActivity?.({
           executionId: jobId,
           type: 'tool_call',
           operation: 'clickApply',
-          detail: `hop ${hop + 1}: clicking "${candidate.text.slice(0, 40)}"`
+          detail: `hop ${hop + 1}: clicking "${candidate!.text.slice(0, 40)}"`
         });
         try {
-          await clickApplyCandidate(page, candidate);
+          await clickApplyCandidate(page, candidate!);
         } catch {
           this.deps.onActivity?.({
             executionId: jobId,
@@ -1186,11 +1200,17 @@ export class ApplyAgent {
         },
         // Readiness = the real scrape succeeding — same evaluator the fill
         // step uses, so "ready" can never disagree with "scrapable".
+        // Issue #431: a rejected non-application page (newsletter/subscribe/
+        // search/login widget only) fails FAST instead of polling to the
+        // deadline — polling cannot turn a widget into an application form.
         probe: async () => {
           const s = await scrapeFields(page);
-          return s.ok
-            ? { form: true, fields: s.fields.length }
-            : { form: false, fields: 0 };
+          if (!s.ok) {
+            return /non-application form/i.test(s.error)
+              ? { form: false, fields: 0, reject: { reason: s.error } }
+              : { form: false, fields: 0 };
+          }
+          return { form: true, fields: s.fields.length };
         }
       }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
       if (!ready.ok) {
@@ -1623,6 +1643,13 @@ export class ApplyAgent {
         .screenshot({ type: 'png' })
         .then((buf) => `data:image/png;base64,${buf.toString('base64')}`)
         .catch(() => null);
+      // Issue #431: name the form target — the page (URL + title) the scraped
+      // form came from. A wrong-form fill (r16: a job board's newsletter box)
+      // must be obvious to the operator at the review gate, not silent.
+      const pageTitle = await page
+        .evaluate(() => document.title)
+        .then((t) => String(t ?? ''))
+        .catch(() => '');
       // Issue #187: aggregate the required questions nothing could answer —
       // every tier's fills count as answered; the misses are the review's
       // "unanswered required" list.
@@ -1643,7 +1670,8 @@ export class ApplyAgent {
         unansweredRequired,
         // Issue #157: memory-derived company context, shown in the review
         // panel so the user sees what the agent knows before submitting.
-        companyContext: companyContext || null
+        companyContext: companyContext || null,
+        formTarget: { url: page.url(), title: pageTitle }
       };
       if (unansweredRequired.length > 0) {
         this.deps.onActivity?.({

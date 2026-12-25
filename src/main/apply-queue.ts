@@ -229,6 +229,12 @@ export interface ReviewPayload {
    * do-not-apply facts) shown in the review panel. Null when nothing stored.
    */
   companyContext?: string | null;
+  /**
+   * Issue #431: the page (URL + title) the scraped form came from, shown at
+   * the review gate so a wrong-form fill (e.g. a job board's newsletter box)
+   * is obvious to the operator instead of silent.
+   */
+  formTarget?: { url: string; title: string };
 }
 
 /**

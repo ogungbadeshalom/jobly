@@ -45,6 +45,9 @@ export interface ReviewPayloadView {
   unansweredRequired?: string[];
   /** Issue #157: memory-derived company context, null when nothing stored. */
   companyContext?: string | null;
+  /** Issue #431: the page (URL + title) the scraped form came from — shown
+   * at the review gate so a wrong-form fill is obvious to the operator. */
+  formTarget?: { url: string; title: string };
 }
 
 /** Actify replication §1.4-1: last run's counts recovered from the durable
@@ -464,6 +467,11 @@ export function ApplyPanel({
           {review.companyContext && (
             <p className="apply-company-context" data-testid="company-context">
               {review.companyContext}
+            </p>
+          )}
+          {review.formTarget && (
+            <p className="apply-form-target" data-testid="form-target">
+              Form on: {review.formTarget.title} — {review.formTarget.url}
             </p>
           )}
           <table className="apply-fields">

@@ -43,6 +43,31 @@ describe('ApplyPanel', () => {
     expect(screen.queryByTestId('company-context')).toBeNull();
   });
 
+  it('issue #431: the review gate names the form target (page title + URL) so a wrong-form fill is obvious', () => {
+    render(
+      <ApplyPanel
+        queue={QUEUE}
+        review={{
+          ...REVIEW,
+          formTarget: {
+            url: 'https://www.arbeitnow.fr/jobs/companies/joko/software-engineer-full-stack-paris-137454',
+            title: 'Joko — Software Engineer, Full-Stack | Arbeitnow'
+          }
+        }}
+        onSubmit={() => {}}
+        onLearn={() => {}}
+      />
+    );
+    const target = screen.getByTestId('form-target').textContent ?? '';
+    expect(target).toContain('Joko — Software Engineer, Full-Stack | Arbeitnow');
+    expect(target).toContain('arbeitnow.fr');
+  });
+
+  it('issue #431: no form-target line when the payload carries none (older payloads)', () => {
+    render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={() => {}} />);
+    expect(screen.queryByTestId('form-target')).toBeNull();
+  });
+
   it('renders queue rows with their states', () => {
     render(<ApplyPanel queue={QUEUE} review={null} onSubmit={() => {}} onLearn={() => {}} />);
     expect(screen.getByText('Senior Software Engineer')).toBeTruthy();
