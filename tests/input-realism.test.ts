@@ -199,14 +199,15 @@ describe('PR-G fillOne realism tiers', () => {
     const page = {
       locator: () => locator,
       // fillOne's radio branch passes {qid, answer} — simulate the in-page
-      // label-match + click, recording what the engine asked for.
+      // label-match + click, recording what the engine asked for. The click
+      // REGISTERS (checked: true) on the first try.
       evaluate: async (fn: unknown, arg?: unknown) => {
         const src = String(fn);
         if (arg && typeof arg === 'object' && 'qid' in (arg as object)) {
           const a = arg as { qid: string; answer: string };
           radioClicks.push({ qid: a.qid, answer: a.answer });
           void src;
-          return true;
+          return { clicked: true, checked: true };
         }
         return 'input';
       }
@@ -220,6 +221,64 @@ describe('PR-G fillOne realism tiers', () => {
     expect(radioClicks).toEqual([
       { qid: 'c0f08b2e-9f23-4726-81fc-f6d16bd683ed_4aeb7703-4b54-4040-98c9-2c864e733736', answer: 'Full professional fluency' }
     ]);
+  });
+
+  it('(r18 #434 gap 4) a FLAKY choice click is retried with backoff until the radio reports checked', async () => {
+    const evaluateCalls: number[] = [];
+    const delays: number[] = [];
+    let attempt = 0;
+    const locator = {
+      count: async () => 1,
+      first: () => locator,
+      evaluate: async () => 'input',
+      getAttribute: async (n: string) => (n === 'type' ? 'radio' : null),
+      fill: async () => {},
+      pressSequentially: async () => {}
+    };
+    const page = {
+      locator: () => locator,
+      // r18 live: 2/3 choice groups clicked first try; one flaked — the click
+      // did not register. Simulate: the radio reports checked only on the
+      // third attempt.
+      evaluate: async (_fn: unknown, arg?: unknown) => {
+        if (arg && typeof arg === 'object' && 'qid' in (arg as object)) {
+          attempt += 1;
+          evaluateCalls.push(attempt);
+          return { clicked: true, checked: attempt >= 3 };
+        }
+        return 'input';
+      }
+    };
+    const res = await fillOne(page as never, 'choice-group', 'Yes', {
+      rng: seededRng(),
+      delay: async (ms: number) => void delays.push(ms)
+    });
+    expect(res.ok).toBe(true);
+    expect(evaluateCalls).toEqual([1, 2, 3]); // three click attempts
+    expect(delays).toEqual([250, 500]); // backoff BETWEEN attempts
+  });
+
+  it('(r18 #434 gap 4) an unmatched choice answer fails fast — retrying cannot match what is not there', async () => {
+    const locator = {
+      count: async () => 1,
+      first: () => locator,
+      evaluate: async () => 'input',
+      getAttribute: async (n: string) => (n === 'type' ? 'radio' : null),
+      fill: async () => {},
+      pressSequentially: async () => {}
+    };
+    const page = {
+      locator: () => locator,
+      evaluate: async (_fn: unknown, arg?: unknown) => {
+        if (arg && typeof arg === 'object' && 'qid' in (arg as object)) {
+          return { clicked: false, checked: false }; // no label matched
+        }
+        return 'input';
+      }
+    };
+    const res = await fillOne(page as never, 'choice-group', 'Nonexistent option');
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe('no matching option for choice answer');
   });
 });
 
