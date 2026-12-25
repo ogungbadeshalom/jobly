@@ -185,6 +185,42 @@ describe('PR-G fillOne realism tiers', () => {
     expect(calls.seq[0].value).toBe('me@example.com');
     expect(calls.seq[0].delay).toBe(25);
   });
+
+  it('(r18) a radio choice question is CLICKED by matching label text — never typed', async () => {
+    const radioClicks: Array<{ qid: string; answer: string }> = [];
+    const locator = {
+      count: async () => 1,
+      first: () => locator,
+      evaluate: async () => 'input',
+      getAttribute: async (n: string) => (n === 'type' ? 'radio' : null),
+      fill: async () => {},
+      pressSequentially: async () => {}
+    };
+    const page = {
+      locator: () => locator,
+      // fillOne's radio branch passes {qid, answer} — simulate the in-page
+      // label-match + click, recording what the engine asked for.
+      evaluate: async (fn: unknown, arg?: unknown) => {
+        const src = String(fn);
+        if (arg && typeof arg === 'object' && 'qid' in (arg as object)) {
+          const a = arg as { qid: string; answer: string };
+          radioClicks.push({ qid: a.qid, answer: a.answer });
+          void src;
+          return true;
+        }
+        return 'input';
+      }
+    };
+    const res = await fillOne(
+      page as never,
+      'c0f08b2e-9f23-4726-81fc-f6d16bd683ed_4aeb7703-4b54-4040-98c9-2c864e733736',
+      'Full professional fluency'
+    );
+    expect(res.ok).toBe(true);
+    expect(radioClicks).toEqual([
+      { qid: 'c0f08b2e-9f23-4726-81fc-f6d16bd683ed_4aeb7703-4b54-4040-98c9-2c864e733736', answer: 'Full professional fluency' }
+    ]);
+  });
 });
 
 describe('PR-G Workday combobox recipe', () => {

@@ -43,6 +43,18 @@ describe('sitekey extraction per widget type', () => {
     ).toEqual({ kind: 'turnstile', sitekey: 'tk1' });
   });
 
+  it('finds the sitekey in an Ashby-style universal-key JSON config (r17/r18 live gap)', () => {
+    // Ashby embeds the recaptcha sitekey in its page config JSON — no
+    // data-sitekey attribute and no grecaptcha.render call anywhere in the
+    // served HTML. Observed live: "recaptchaUniversalPublicSiteKey":"6Le…".
+    const html =
+      '<script>window.__APP_SETTINGS={"recaptchaUniversalPublicSiteKey":"6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ","OtherFlag":true}</script>';
+    expect(extractCaptchaWidget(html)).toEqual({
+      kind: 'recaptcha',
+      sitekey: '6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ'
+    });
+  });
+
   it('returns null on clean markup', () => {
     expect(extractCaptchaWidget('<form><input name="email"></form>')).toBeNull();
   });

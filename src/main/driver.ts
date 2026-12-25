@@ -459,6 +459,40 @@ export async function fillOne(
       // File inputs need a real path; attached natively via setInputFiles.
       return { ok: false, reason: 'file inputs are attached separately via setInputFiles' };
     }
+    if (tag === 'input' && (await locator.getAttribute('type')) === 'radio') {
+      // Owner directive (r18 round): choice questions are answered by CLICKING
+      // the matching selectable — radios render one per option with the
+      // option text in the wrapping label and value="on" everywhere, so the
+      // answer matches by LABEL text. Never type into a radio.
+      const clicked = await page
+        .evaluate(
+          ((arg: { qid: string; answer: string }) => {
+            const qidEsc = arg.qid.replace(/"/g, '\\"');
+            const radios = [
+              ...document.querySelectorAll('input[type=radio][name="' + qidEsc + '"]')
+            ];
+            for (const r of radios) {
+              const labelText = (
+                r.closest('label')?.innerText ||
+                (r.id ? document.querySelector('label[for="' + r.id + '"]')?.innerText : '') ||
+                r.value ||
+                ''
+              )
+                .trim()
+                .toLowerCase();
+              if (labelText === arg.answer.trim().toLowerCase()) {
+                (r as HTMLInputElement).click();
+                return true;
+              }
+            }
+            return false;
+          }) as unknown,
+          { qid: id, answer: value } as never
+        )
+        .catch(() => false);
+      if (clicked) return { ok: true };
+      return { ok: false, reason: 'no matching option for choice answer' };
+    }
     // Owner directive (r17 round): TYPE every value into human-entered
     // fields — clear first, then per-character pressSequentially. No instant
     // value-set (locator.fill with content) and no paste-class insertText:

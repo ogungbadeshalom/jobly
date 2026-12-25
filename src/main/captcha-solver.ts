@@ -33,10 +33,14 @@ export interface CaptchaWidget {
 const DATA_SITEKEY_RE =
   /class="[^"]*(?:g-recaptcha|h-captcha|cf-turnstile)[^"]*"[^>]*data-sitekey="([^"]+)"/i;
 const RENDER_SITEKEY_RE = /(?:grecaptcha|hcaptcha|turnstile)\.render\([\s\S]{0,300}?sitekey['"]?\s*[:=]\s*['"]([^'"]+)['"]/i;
+// Ashby (observed live, r17/r18): the sitekey lives in the page's JSON
+// config blob — no data-sitekey attribute and no grecaptcha.render call in
+// the served HTML. The universal key is a Google reCAPTCHA key.
+const CONFIG_SITEKEY_RE = /"recaptcha(?:Universal)?(?:Public)?SiteKey"\s*:\s*"([^"]+)"/i;
 
 /** Extract the widget kind + sitekey from widget markup. Null when absent. */
 export function extractCaptchaWidget(html: string): CaptchaWidget | null {
-  const m = DATA_SITEKEY_RE.exec(html) ?? RENDER_SITEKEY_RE.exec(html);
+  const m = DATA_SITEKEY_RE.exec(html) ?? RENDER_SITEKEY_RE.exec(html) ?? CONFIG_SITEKEY_RE.exec(html);
   if (!m) return null;
   const marker = html.slice(0, m.index);
   if (/cf-turnstile/i.test(m[0]) || /cf-turnstile/i.test(marker.slice(-200))) {
