@@ -11,6 +11,8 @@
  * run so a bad run doesn't produce 200 PNGs.
  */
 
+import { fieldSelector } from './field-selector';
+
 /** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
 export const MAX_LADDER_SCREENSHOTS = 3;
 
@@ -145,11 +147,12 @@ export async function fillWithReadback(
   value: string,
   state: LadderState
 ): Promise<ReadbackResult> {
-  // `id` is used verbatim as the selector — it is the field key the rest of
-  // the apply pipeline (collectFields/resolveField, reviewAnswers) speaks in,
-  // and the readback script queries the SAME selector so lookup can't drift
-  // between the fill path and the verify path.
-  const sel = id;
+  // Issue #434: the shared attribute-form selector (field-selector.ts) — the
+  // SAME selector fillOne builds, so the fill path and this verify path can
+  // never drift. The old bare-id form was a tag-name lookup that matched
+  // nothing (and was invalid for digit-leading UUIDs), which is why review
+  // answers could never land on Ashby's essay fields.
+  const sel = fieldSelector(id);
   const locator = page.locator(sel).first();
   // Per-run diagnostic record (native-setter usage + last landed values);
   // nativeSets starts empty so "no rungs needed" is observable.
