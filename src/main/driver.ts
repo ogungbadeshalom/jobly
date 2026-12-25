@@ -192,7 +192,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget } from './managed-widget';
+import { driveManagedWidget, driveRadioChoice } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,

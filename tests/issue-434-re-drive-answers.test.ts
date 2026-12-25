@@ -129,9 +129,27 @@ describe('answer-fill: choice groups route through the label-match click', () =>
         }
         return null;
       },
-      locator: () => {
-        // Playwright-honest: locator.fill on a radio input throws.
-        throw new Error('cannot type into a radio input');
+      locator: (s: string) => {
+        // Playwright-honest: locator construction is lazy; the radio's FILL
+        // throws when attempted (the click route must win before that).
+        const isRadio = s.includes('5f9eb52b');
+        return {
+          count: async () => 1,
+          first: () => ({
+            click: async () => {
+              if (isRadio) throw new Error('cannot type into a radio input');
+            },
+            fill: async () => {
+              if (isRadio) throw new Error('cannot type into a radio input');
+            },
+            pressSequentially: async () => {
+              if (isRadio) throw new Error('cannot type into a radio input');
+            },
+            press: async () => {
+              if (isRadio) throw new Error('cannot type into a radio input');
+            }
+          })
+        };
       }
     };
     const res = await fillWithReadback(
