@@ -210,9 +210,11 @@ describe('wiring: the ladder and fillOne route managed widgets through the drive
       },
       locator: (sel: string) => ({
         // The hidden companion EXISTS (that is what the scrape keyed) — and
-        // the marked widget resolves too.
+        // the marked widget resolves too. first() returns a FULL locator
+        // (count included) the way Playwright's does.
         count: async () => 1,
         first: () => ({
+          count: async () => 1,
           click: async () => {},
           fill: async () => {},
           pressSequentially: async () => {},

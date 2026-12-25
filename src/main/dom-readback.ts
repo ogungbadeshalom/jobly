@@ -168,6 +168,10 @@ export async function fillWithReadback(
     const rb = (await page.evaluate(READBACK_SCRIPT, { kind: 'readback', sel })) as ReadbackPayload;
     return rb ?? { found: false };
   };
+  // Declared BEFORE the managed-widget drive — the drive's readback verdict
+  // and every ladder rung share them.
+  let rb: ReadbackPayload;
+  let v: ReadbackResult;
 
   // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
   // can't take a locator.fill — drive the visible widget first; if the drive
@@ -183,8 +187,8 @@ export async function fillWithReadback(
   if ((await locator.count()) > 0) {
     await locator.fill(value);
   }
-  let rb = await readback();
-  let v = verdict(rb, value);
+  rb = await readback();
+  v = verdict(rb, value);
   if (v.ok) return v;
 
   // Occlusion is not a retry problem — nothing typed can fix an overlay.
