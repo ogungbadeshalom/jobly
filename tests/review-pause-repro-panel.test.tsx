@@ -37,12 +37,17 @@ describe('repro features-6: remembered answers never reach the current applicati
     expect(onSubmit).toHaveBeenCalledWith('j1', { q1: 'Great team and stack.' });
   });
 
-  it('Submit is disabled while a required unmapped question has no answer', () => {
+  it('Submit stays clickable while a required unmapped question has no answer (issue #436)', () => {
     render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={() => {}} />);
     const submit = screen.getByText('Submit application') as HTMLButtonElement;
-    // Expected: cannot submit while the required question is blank.
-    // Actual (bug): enabled — the app would submit with the question empty.
-    expect(submit.disabled).toBe(true);
+    // Issue #436 reverses the issue-32 disabled gate: it turned the primary
+    // action into a SILENT no-op whenever an unmapped question stayed blank
+    // (Ashby radio screening questions cannot be answered via a text input),
+    // so the click now engages the agent exactly like the apply:submit seam.
+    // The unanswered question stays visible above the button, and the main
+    // process reports needs-human honestly instead of the UI pretending the
+    // click never happened.
+    expect(submit.disabled).toBe(false);
   });
 });
 

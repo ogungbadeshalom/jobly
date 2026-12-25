@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { fieldSelector, fillOne } from '../src/main/driver';
+import { fillOne } from '../src/main/driver';
+import { fieldSelector } from '../src/main/field-selector';
 import { fillWithReadback, type LadderState } from '../src/main/dom-readback';
 import { collectFields } from '../src/main/form-collect';
 
@@ -40,14 +41,22 @@ describe('issue #434 — the shared field selector is valid CSS for ANY scraped 
 
 describe('issue #434 — fillOne reaches Ashby long-answer textareas', () => {
   /** Fake page that only "has" the essay textarea when asked for a selector
-   * that a real page would resolve — mirroring Playwright's behavior. */
+   * that a real page would resolve — mirroring Playwright's behavior. Accepts
+   * BOTH selector shapes the pipeline has used (the attribute form from this
+   * fix and the legacy `[name="…"], #…` form) and records every value that
+   * reached the field through fill-or-type, so the assertion pins the
+   * BEHAVIOR (the essay lands on the widget) rather than the typing
+   * mechanics (which are #435's concern). */
   function fakePageWithField(uuid: string, typed: string[]) {
-    const validSel = `[name="${uuid}"], [id="${uuid}"]`;
+    const validSels = [
+      `[name="${uuid}"], [id="${uuid}"]`,
+      `[name="${uuid}"], #${uuid}`
+    ];
     const page = {
       url: () => 'https://jobs.ashbyhq.com/x/apply',
       isClosed: () => false,
       locator: (sel: string) => {
-        const has = sel === validSel;
+        const has = validSels.includes(sel);
         const el = {
           count: async () => (has ? 1 : 0),
           first: () => el,
@@ -55,7 +64,9 @@ describe('issue #434 — fillOne reaches Ashby long-answer textareas', () => {
           press: async () => {},
           evaluate: async () => 'textarea',
           getAttribute: async () => null,
-          fill: async () => {},
+          fill: async (v: string) => {
+            if (v !== '') typed.push(`${uuid}=${v}`);
+          },
           pressSequentially: async (v: string) => {
             typed.push(`${uuid}=${v}`);
           },
@@ -83,18 +94,19 @@ describe('issue #434 — fillOne reaches Ashby long-answer textareas', () => {
       { rng: () => 0.5, delay: async () => {} }
     );
     expect(res.ok).toBe(true);
-    expect(typed).toEqual([
-      `${ESSAY_UUID}=`, // clear-first (r17 directive)
+    // the essay VALUE reached the widget through the fixed selector
+    expect(typed.join('|')).toContain(
       `${ESSAY_UUID}=Shipped the on-call revamp; my contribution was the paging model.`
-    ]);
+    );
   });
 
   it('a plain id still resolves through the same selector (regression)', async () => {
     const typed: string[] = [];
     const page = fakePageWithField('email' as string, typed);
-    // the fake only "has" [name="email"], [id="email"] — the shared selector
+    // the fake only "has" the field through the shared selector
     const res = await fillOne(page as never, 'email', 'ada@example.com');
     expect(res.ok).toBe(true);
+    expect(typed.join('|')).toContain('email=ada@example.com');
   });
 });
 

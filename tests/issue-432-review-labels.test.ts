@@ -25,22 +25,27 @@ const FORM_UUID = '3d21d97c-96c0-497d-9607-aa7ba6be37f0';
 const QUESTION_UUID = '5f9eb52b-3439-4e1a-8bb8-d93ac8db4a88';
 const LOCATION_UUID = '8187262b-5430-4273-81f0-8f78214e8cd8';
 
-/** Ashby radio-group structure, transcribed from the live Joko form DOM. */
-function ashbyRadioGroupHtml(question: string, options: string[]): string {
+/** Ashby radio-group structure, transcribed from the live Joko form DOM.
+ * Each question carries its OWN uuid (real forms never share one). */
+function ashbyRadioGroupHtml(
+  question: string,
+  options: string[],
+  questionUuid: string = QUESTION_UUID
+): string {
   return `
     <div class="_section_ ashby-application-form-section-container">
       <fieldset class="_fieldEntry_ ashby-application-form-input-">
-        <label for="${QUESTION_UUID}" class="ashby-a">${question}</label>
+        <label for="${questionUuid}" class="ashby-a">${question}</label>
         ${options
           .map(
             (opt, i) => `
         <div class="_option_ ashby-application-form-input-radio-group-option">
           <span class="_container_">
-            <input type="radio" id="${FORM_UUID}_${QUESTION_UUID}-labeled-radio-${i}"
-                   name="${FORM_UUID}_${QUESTION_UUID}"
+            <input type="radio" id="${FORM_UUID}_${questionUuid}-labeled-radio-${i}"
+                   name="${FORM_UUID}_${questionUuid}"
                    class="ashby-application-form-input-radio-group-option-radio">
           </span>
-          <label for="${FORM_UUID}_${QUESTION_UUID}-labeled-radio-${i}">${opt}</label>
+          <label for="${FORM_UUID}_${questionUuid}-labeled-radio-${i}">${opt}</label>
         </div>`
           )
           .join('')}
@@ -74,8 +79,8 @@ describe('issue #432 — Ashby radio groups collapse to one question', () => {
   it('two Ashby radio groups yield two distinct question fields (no cross-group bleed)', () => {
     const dom = new JSDOM(
       `<html><body>
-        ${ashbyRadioGroupHtml('Right to work?', ['Yes', 'No'])}
-        ${ashbyRadioGroupHtml('Planning to relocate?', ['Yes', 'No', "Doesn't apply"])}
+        ${ashbyRadioGroupHtml('Right to work?', ['Yes', 'No'], '11111111-1111-4111-8111-111111111111')}
+        ${ashbyRadioGroupHtml('Planning to relocate?', ['Yes', 'No', "Doesn't apply"], '22222222-2222-4222-8222-222222222222')}
       </body></html>`
     );
     const r = collectFields(dom.window.document);
