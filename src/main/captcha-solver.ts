@@ -90,7 +90,9 @@ export function responseFieldId(kind: CaptchaKind): string {
  */
 export async function solveCaptcha(opts: SolveOptions): Promise<string> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const deadline = Date.now() + (opts.deadlineMs ?? 120_000);
+  // 240s default (r18 live): a recaptcha solve via 2Captcha routinely runs
+  // 60-180s — the original 120s deadline timed out mid-solve on a live run.
+  const deadline = Date.now() + (opts.deadlineMs ?? 240_000);
   const interval = opts.pollIntervalMs ?? 5_000;
 
   const params = new URLSearchParams({
