@@ -217,7 +217,10 @@ function mapRow(r: RawRow): ApplicationRow {
 export interface ReviewPayload {
   jobId: string;
   fields: { key: string; label: string; value: string }[];
-  unmapped: { id: string; label: string }[];
+  /** Issue #432: unmapped questions carry the scraped question text; when the
+   * question is a choice group (Ashby radio screening) the option values ride
+   * on `options` — they are choices, never question labels. */
+  unmapped: { id: string; label: string; options?: string[] }[];
   screenshot: string | null;
   /**
    * Issue #187: human labels of the REQUIRED fields the agent had no answer
