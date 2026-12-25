@@ -713,6 +713,10 @@ export class ApplyAgent {
     fields: Array<{ id: string; value: string }>;
     resumePath: string | null;
     coverLetterPath: string | null;
+    /** r19: ids of the scraped REQUIRED fields — the gate refuses only when a
+     * required answer is genuinely missing or a supplied required answer
+     * failed; optional answers never block the submission. */
+    requiredIds: string[];
   } | null = null;
   /** v8 QA D2 flag: the cached driver's context was destroyed (browser
    * killed / crashed) — the next pageForJob rebuilds it behind the
@@ -1743,7 +1747,8 @@ export class ApplyAgent {
           .filter((m) => m.value !== null && m.field.type !== 'file')
           .map((m) => ({ id: m.field.id, value: m.value as string })),
         resumePath: profile.resumePath ?? null,
-        coverLetterPath: profile.coverLetterPath ?? null
+        coverLetterPath: profile.coverLetterPath ?? null,
+        requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id)
       };
       applyStore.setState(jobId, 'awaiting-review');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
@@ -2024,6 +2029,31 @@ export class ApplyAgent {
     const reviewAnswers = Object.entries(answers)
       .filter(([id, value]) => typeof value === 'string' && value.trim() !== '')
       .map(([id, value]) => ({ id, value: value.trim() }));
+    // r19 gate semantics: only genuinely missing REQUIRED answers refuse.
+    // A required field with neither a recorded fill nor a supplied answer is
+    // genuinely missing — refuse before any click. Supplied-but-failed
+    // answers are partitioned after the retry pass below: a REQUIRED field's
+    // failed answer refuses (the data the user supplied did not land); an
+    // OPTIONAL field's failed answer is narrated and the submission proceeds —
+    // r19: optional widget answers (managed autocomplete, choice radios)
+    // blocked whole submissions on infrastructure failures.
+    const requiredIds = this.lastFillPlan?.requiredIds ?? [];
+    if (requiredIds.length > 0) {
+      const covered = new Set<string>([
+        ...reviewAnswers.map((a) => a.id),
+        ...(this.lastFillPlan?.fields ?? []).map((f) => f.id)
+      ]);
+      const missing = requiredIds.filter((id) => !covered.has(id));
+      if (missing.length > 0) {
+        applyStore.setState(
+          jobId,
+          'failed',
+          `needs-human: required field(s) ${missing.join(', ')} have no answer`
+        );
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        throw new Error(`needs-human: required field(s) ${missing.join(', ')} unanswered`);
+      }
+    }
     if (reviewAnswers.length > 0) {
       // TIER 3 (PR-F): every fill goes through the deterministic DOM-readback
       // ladder — readback verify after each fill, occlusion check, retry
@@ -2049,17 +2079,32 @@ export class ApplyAgent {
           const ids = secondPass
             ? retryResults.filter((r) => !r.ok).map((r) => r.id)
             : [];
-          const detail = ids
-            .map((fid) => retryResults.find((r) => r.id === fid)?.reason ?? '')
-            .filter(Boolean)
-            .join('; ');
-          applyStore.setState(
-            jobId,
-            'failed',
-            `needs-human: could not fill field(s) ${ids.join(', ')} after retry${detail ? ` (${detail})` : ''}`
-          );
-          this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-          throw new Error(`needs-human: fields ${ids.join(', ')} still failed after one retry`);
+          const failedRequired = ids.filter((id) => requiredIds.includes(id));
+          const failedOptional = ids.filter((id) => !requiredIds.includes(id));
+          if (failedOptional.length > 0) {
+            // r19: an OPTIONAL answer the user supplied could not be filled —
+            // narrate it and proceed; refusing would block the submission on
+            // an infrastructure failure, not on the user's data.
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_failed',
+              operation: 'reviewAnswerFill',
+              detail: `optional answer(s) could not be filled: ${failedOptional.join(', ')} — submitting without them`
+            });
+          }
+          if (failedRequired.length > 0) {
+            const detail = failedRequired
+              .map((fid) => retryResults.find((r) => r.id === fid)?.reason ?? '')
+              .filter(Boolean)
+              .join('; ');
+            applyStore.setState(
+              jobId,
+              'failed',
+              `needs-human: could not fill required field(s) ${failedRequired.join(', ')} after retry${detail ? ` (${detail})` : ''}`
+            );
+            this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+            throw new Error(`needs-human: fields ${failedRequired.join(', ')} still failed after one retry`);
+          }
         }
       }
     }

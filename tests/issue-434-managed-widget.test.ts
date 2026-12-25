@@ -53,7 +53,7 @@ describe('managed-widget detection (in-page script, jsdom)', () => {
       'window',
       `return (${MANAGED_WIDGET_SCRIPT.toString()})(${JSON.stringify({
         kind: 'managedMark',
-        sel: '[name="_systemfield_location"]'
+        id: '_systemfield_location'
       })});`
     );
     const r = f(dom.window.document, dom.window) as { marked: boolean };
@@ -71,7 +71,7 @@ describe('managed-widget detection (in-page script, jsdom)', () => {
 
   it('does not mark a visible control (normal fill path stays)', () => {
     const html = `<html><body><input name="email" type="email"></body></html>`;
-    const r = runScript(MANAGED_WIDGET_SCRIPT, html, { sel: '[name="email"]' }) as {
+    const r = runScript(MANAGED_WIDGET_SCRIPT, html, { kind: 'managedMark', id: 'email' }) as {
       marked: boolean;
     };
     expect(r.marked).toBe(false);
@@ -79,7 +79,10 @@ describe('managed-widget detection (in-page script, jsdom)', () => {
 
   it('does not mark when the hidden companion has no visible sibling', () => {
     const html = `<html><body><input name="solitary" type="hidden"></body></html>`;
-    const r = runScript(MANAGED_WIDGET_SCRIPT, html, { sel: '[name="solitary"]' }) as {
+    const r = runScript(MANAGED_WIDGET_SCRIPT, html, {
+      kind: 'managedMark',
+      id: 'solitary'
+    }) as {
       marked: boolean;
     };
     expect(r.marked).toBe(false);

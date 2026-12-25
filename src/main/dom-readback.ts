@@ -12,7 +12,7 @@
  */
 
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget } from './managed-widget';
+import { driveManagedWidget, driveRadioChoice } from './managed-widget';
 
 /** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
 export const MAX_LADDER_SCREENSHOTS = 3;
@@ -45,10 +45,19 @@ interface ReadbackPayload {
 /** In-page script: read back field state + occlusion at its center. Takes
  * the {kind, sel} ARG OBJECT page.evaluate passes — the old (sel: string)
  * signature received the object and querySelector threw in-page, rejecting
- * EVERY readback (r18's "fill failed; fill failed" with values landed). */
-const READBACK_SCRIPT = (a: { kind: string; sel: string }): ReadbackPayload | { found: false } => {
-  const sel = a.sel;
-  const el = document.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
+ * EVERY readback (r18's "fill failed; fill failed" with values landed).
+ * When the primary handle misses, falls back to the managed-widget mark —
+ * Ashby's location answer is keyed by an orphan question uuid that matches
+ * no element, while the driven widget carries the value (r19). */
+export const READBACK_SCRIPT = (a: {
+  kind: string;
+  sel: string;
+}): ReadbackPayload | { found: false } => {
+  const el =
+    document.querySelector<HTMLInputElement | HTMLSelectElement>(a.sel) ??
+    (document.querySelector('[data-jobly-managed-target="1"]') as
+      | HTMLInputElement
+      | null);
   if (!el) return { found: false };
   let occludedBy: string | null = null;
   try {
@@ -172,6 +181,14 @@ export async function fillWithReadback(
   // and every ladder rung share them.
   let rb: ReadbackPayload;
   let v: ReadbackResult;
+
+  // r19 (#434): choice groups answer by CLICKING the matching radio — the
+  // ladder's fill throws on radios and the label-match route verifies via
+  // `checked`. 'no-match'/'unregistered' fall through so the caller's retry
+  // pass reports the failure honestly.
+  if ((await driveRadioChoice(page as never, id, value)) === 'ok') {
+    return { ok: true };
+  }
 
   // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
   // can't take a locator.fill — drive the visible widget first; if the drive
