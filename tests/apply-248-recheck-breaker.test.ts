@@ -64,10 +64,16 @@ describe('issue #248 — wait-and-recheck (form-readiness)', () => {
   }
 
   it('(a) 2nd recheck probe finds the form → ready, waiting activity emitted', async () => {
-    const probes = [false, false, true]; // fast poll x2, recheck +5s
+    // Not-ready probes carry fields: 0 — a formless page with several controls
+    // counts as ready since the r18 formless rule (Ashby has no <form>).
+    const probes = [
+      { form: false, fields: 0 },
+      { form: false, fields: 0 },
+      { form: true, fields: 3 }
+    ]; // fast poll x2, recheck +5s
     let waitingEvents = 0;
     const r = await waitWithClock({
-      probe: async () => ({ form: probes.shift() ?? false, fields: 3 }),
+      probe: async () => probes.shift() ?? { form: false, fields: 0 },
       deadlineAtMs: 60_000,
       onWaiting: () => {
         waitingEvents += 1;

@@ -42,8 +42,12 @@ interface ReadbackPayload {
   occludedBy?: string | null;
 }
 
-/** In-page script: read back field state + occlusion at its center. */
-const READBACK_SCRIPT = (sel: string): ReadbackPayload | { found: false } => {
+/** In-page script: read back field state + occlusion at its center. Takes
+ * the {kind, sel} ARG OBJECT page.evaluate passes — the old (sel: string)
+ * signature received the object and querySelector threw in-page, rejecting
+ * EVERY readback (r18's "fill failed; fill failed" with values landed). */
+const READBACK_SCRIPT = (a: { kind: string; sel: string }): ReadbackPayload | { found: false } => {
+  const sel = a.sel;
   const el = document.querySelector<HTMLInputElement | HTMLSelectElement>(sel);
   if (!el) return { found: false };
   let occludedBy: string | null = null;

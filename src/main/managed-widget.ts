@@ -41,34 +41,29 @@ export interface ManagedWidgetPage {
 
 /** In-page: mark the visible widget companion of the id's control. */
 export const MANAGED_WIDGET_SCRIPT = (a: { kind: string; sel: string }): { marked: boolean } => {
+  const isHiddenEl = (c: Element): boolean => {
+    const t = (c.getAttribute('type') || '').toLowerCase();
+    if (t === 'hidden' || c.hasAttribute('hidden')) return true;
+    try {
+      const view = (c as HTMLElement).ownerDocument?.defaultView;
+      const cs = view ? view.getComputedStyle(c) : null;
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return true;
+    } catch {
+      // computed style is best-effort; attribute checks above already cover
+      // the real hidden cases
+    }
+    return false;
+  };
   const el = document.querySelector(a.sel) as HTMLElement | null;
   if (!el) return { marked: false };
-  const type = (el.getAttribute('type') || '').toLowerCase();
-  let hidden = type === 'hidden' || el.hasAttribute('hidden');
-  if (!hidden) {
-    try {
-      const r = el.getBoundingClientRect();
-      hidden = r.width === 0 && r.height === 0;
-    } catch {
-      hidden = false;
-    }
-  }
-  if (!hidden) return { marked: false }; // a visible control — normal fill path
+  // Hidden = type/attribute/computed-style — never a rect probe (zero rects
+  // are ambiguous between jsdom test documents and real display:none).
+  if (!isHiddenEl(el)) return { marked: false }; // a visible control — normal fill path
   let cur: ParentNode | null = el.parentElement;
   for (let hops = 0; cur && hops < 6; hops++) {
     const container = cur as Element;
     const candidates = Array.from(container.querySelectorAll('input, textarea')).filter(
-      (c) => {
-        if (c === el) return false;
-        const t = (c.getAttribute('type') || '').toLowerCase();
-        if (t === 'hidden' || c.hasAttribute('hidden')) return false;
-        try {
-          const r = (c as HTMLElement).getBoundingClientRect();
-          return !(r.width === 0 && r.height === 0);
-        } catch {
-          return true;
-        }
-      }
+      (c) => c !== el && !isHiddenEl(c)
     );
     const widget =
       candidates.find((c) => c.getAttribute('role') === 'combobox') ??

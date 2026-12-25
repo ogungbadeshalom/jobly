@@ -45,13 +45,25 @@ const CONFIG_SITEKEY_RE = /"recaptcha(?:Universal)?(?:Public)?SiteKey"\s*:\s*"([
 // reCAPTCHA v3 loads api.js with render=<sitekey> (v2 explicit-render uses
 // render=explicit; a v2 widget div never carries a bare sitekey render).
 const V3_RENDER_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)[^&"'\s>]+/i;
+// The v3 sitekey may ONLY appear in the api.js render param (no widget div,
+// no render() call, no config blob — the r18 Joko page's second essay form).
+const V3_APIJS_SITEKEY_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)([^&"'\s>]+)/i;
 // v3 executes with an action bound to the token: grecaptcha.execute(key, {action: "..."}).
 const V3_ACTION_RE = /grecaptcha\.execute\([^)]*?\{\s*action\s*:\s*['"]([^'"]+)['"]/i;
 
 /** Extract the widget kind + sitekey from widget markup. Null when absent. */
 export function extractCaptchaWidget(html: string): CaptchaWidget | null {
   const m = DATA_SITEKEY_RE.exec(html) ?? RENDER_SITEKEY_RE.exec(html) ?? CONFIG_SITEKEY_RE.exec(html);
-  if (!m) return null;
+  if (!m) {
+    // No classic sitekey marker — a v3 page may still declare the sitekey
+    // solely in the api.js render param. That is a v3 widget by definition.
+    const v3 = V3_APIJS_SITEKEY_RE.exec(html);
+    if (v3) {
+      const action = V3_ACTION_RE.exec(html)?.[1];
+      return { kind: 'recaptcha', sitekey: v3[1], recaptchaV3: true, action };
+    }
+    return null;
+  }
   const marker = html.slice(0, m.index);
   if (/cf-turnstile/i.test(m[0]) || /cf-turnstile/i.test(marker.slice(-200))) {
     return { kind: 'turnstile', sitekey: m[1] };
