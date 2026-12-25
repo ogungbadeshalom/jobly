@@ -10,6 +10,8 @@
  * window) with injected values, never exact timings.
  */
 
+import { fieldSelector } from './field-selector';
+
 /** Bounds shared with the tests. */
 export const TYPE_JITTER_MIN_MS = 25;
 export const TYPE_JITTER_MAX_MS = 70;
@@ -113,9 +115,9 @@ export async function fillWorkdayCombobox(
   deps: RealismDeps
 ): Promise<boolean> {
   const rng = deps.rng ?? Math.random;
-  const locator = page
-    .locator(`[name="${cssEscape(id)}"], #${cssEscape(id)}`)
-    .first();
+  // Issue #434: shared attribute-form selector (valid for ANY id — the old
+  // #… half was invalid CSS for digit-leading ids like Ashby's UUID handles).
+  const locator = page.locator(fieldSelector(id)).first();
   if ((await locator.count()) === 0) return false;
   if ((await locator.getAttribute('role')) !== 'combobox') return false;
   const seq = locator.pressSequentially;
