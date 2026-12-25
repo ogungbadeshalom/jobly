@@ -567,7 +567,16 @@ export function ApplyPanel({
             )}
             <button
               className="apply-submit"
-              disabled={submitting || review.unmapped.some((q) => !answers[q.id] && !saved[q.id])}
+              /* Issue #436: the click engages the agent EXACTLY like the
+                 apply:submit seam — the main process is the honest arbiter of
+                 what fills and what reports needs-human. The old gate
+                 (disabled while ANY unmapped question was unanswered) turned
+                 the click into a silent no-op on Ashby forms, whose radio
+                 screening questions a text input cannot answer; the user
+                 concluded the app was frozen. Unanswered questions stay
+                 visible above, and a failed submit surfaces via submitError
+                 below. */
+              disabled={submitting}
               onClick={() => onSubmit(review.jobId, answers)}
             >
               {submitting ? 'Submitting…' : 'Submit application'}
