@@ -38,6 +38,7 @@ import { classifyEmail } from './email-classify';
 import { scanInboxForInterviews } from './interview-scan';
 import { streamChat } from './llm';
 import { ApplyAgent, ProfileInUseError, isBusyInFlightError, killApplyBrowser } from './apply-agent';
+import { maybeReapApplyBrowser } from './apply-browser-teardown';
 import { resolveUnknownSubmit } from './verify-unknown';
 import { registerLearnedPortabilityHandlers } from './learned-portability-ipc';
 import { ProfileRegistry, DEFAULT_PROFILE_ID } from './profile-registry';
@@ -2048,6 +2049,14 @@ function registerIpc(): void {
     try {
       blockerRegistry?.clear(String(jobId ?? ''));
       agent!.cancel(jobId);
+      // Issue #433: a review-gate cancel that drains the run must tear the
+      // spawned browser down exactly like stop does (the #366/#374 reaper
+      // contract) — r16 left 13 orphan chrome.exe holding a filled REAL
+      // application form after both runs were cancelled at the gate.
+      maybeReapApplyBrowser({
+        rows: applyStore!.list(),
+        kill: () => void killApplyBrowser(agent!, agent!.spawnedPid())
+      });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
@@ -2182,6 +2191,14 @@ function registerIpc(): void {
     try {
       blockerRegistry?.clear(String(jobId ?? ''));
       agent!.continueJob(jobId);
+      // Issue #433: when the blocker dismissal resolves the run (every row
+      // already terminal — nothing left to process), the spawned browser is
+      // torn down like stop does; rows still active own it and block the
+      // reap.
+      maybeReapApplyBrowser({
+        rows: applyStore!.list(),
+        kill: () => void killApplyBrowser(agent!, agent!.spawnedPid())
+      });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String((err as Error).message ?? err) };
