@@ -84,10 +84,11 @@ describe('ApplyPanel', () => {
   it('submit button calls onSubmit with the review jobId and typed answers (issue #32)', () => {
     const onSubmit = vi.fn();
     render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={onSubmit} onLearn={() => {}} />);
-    // Issue #32 (features-6): a required unmapped question must be answered
-    // before Submit is enabled.
+    // Issue #436: the click engages the agent exactly like the apply:submit
+    // seam — unanswered unmapped questions no longer disable it into a
+    // silent no-op.
     const submit = screen.getByText('Submit application') as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
+    expect(submit.disabled).toBe(false);
     fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
       target: { value: 'Great team and stack.' }
     });
@@ -104,18 +105,13 @@ describe('ApplyPanel', () => {
     expect(btn.disabled).toBe(true);
     fireEvent.click(btn);
     expect(onSubmit).not.toHaveBeenCalled();
-    // The review has an unanswered required question, so Submit also stays
-    // disabled after submitting=false (issue #32: required-question guard).
+    // Issue #436: once the submit IPC settles, Submit engages again — the
+    // unanswered-question gate is gone (it silently no-oped real clicks).
     rerender(<ApplyPanel queue={QUEUE} review={REVIEW} submitting={false} onSubmit={onSubmit} onLearn={() => {}} />);
     const enabled = screen.getByText('Submit application') as HTMLButtonElement;
-    expect(enabled.disabled).toBe(true);
-    fireEvent.change(screen.getByPlaceholderText('Your answer…'), {
-      target: { value: 'Great team and stack.' }
-    });
-    const ready = screen.getByText('Submit application') as HTMLButtonElement;
-    expect(ready.disabled).toBe(false);
-    fireEvent.click(ready);
-    expect(onSubmit).toHaveBeenCalledWith('j1', { q1: 'Great team and stack.' });
+    expect(enabled.disabled).toBe(false);
+    fireEvent.click(enabled);
+    expect(onSubmit).toHaveBeenCalledWith('j1', {});
   });
 
   it('ledger contract: no start button — runs start from chat (flow step 7)', () => {
