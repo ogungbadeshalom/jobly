@@ -284,16 +284,12 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
       isClosed: () => false,
       close: async () => {},
       evaluate: async (fn: unknown, arg: unknown) => {
-        const a = arg as { kind?: string; sel?: string } | null;
+        const a = arg as { kind?: string; sel?: string; value?: string } | null;
         if (a?.kind === 'hiddenCheck') return { present: true, hidden: true };
         if (a?.kind === 'managedSync') return true;
         if (typeof fn === 'string') {
-          // The readiness probe (inPageProbe) and the scrape (collectFields)
-          // — the hidden form: ready, and 2 fields scrape (they exist in the
-          // DOM even hidden).
-          if (String(fn).includes('formPresent') || String(fn).includes('ok')) {
-            return { form: true, fields: 2 };
-          }
+          // The scrape (collectFields source): the hidden form scrapes fine
+          // (the fields exist in the DOM even hidden).
           return {
             ok: true,
             fields: [
@@ -303,7 +299,8 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
             submitText: 'Apply'
           };
         }
-        return null;
+        // Function probes: the readiness probe etc. — the form is ready.
+        return { form: true, fields: 2 };
       },
       frames: () => [],
       waitForLoadState: async () => {},
