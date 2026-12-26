@@ -97,7 +97,9 @@ describe('ledger: every application row carries its ATS', () => {
     const initSqlJs = (await import('sql.js')).default;
     const SQL = await initSqlJs({ locateFile: (f: string) => require_(join('sql.js/dist', f)) });
     const db = new SQL.Database();
-    // A pre-ATS legacy table (same shape as before this change — no ats column).
+    // A pre-ATS legacy table: the full CURRENT shape minus the ats column
+    // (a real pre-ATS db carries the state CHECK — only the ats backfill is
+    // under test here).
     db.run(`
       CREATE TABLE applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,7 +108,8 @@ describe('ledger: every application row carries its ATS', () => {
         company TEXT NOT NULL,
         url TEXT NOT NULL,
         source TEXT NOT NULL,
-        state TEXT NOT NULL DEFAULT 'queued',
+        state TEXT NOT NULL DEFAULT 'queued'
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused','unknown-submit')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
         interview_preview TEXT NOT NULL DEFAULT '',
