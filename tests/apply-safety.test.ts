@@ -88,6 +88,19 @@ function fakePage(opts: { url?: string; gotoDelay?: number } = {}) {
           occludedBy: null
         };
       }
+      // #451: the post-submit evidence probe (no arg) — this fake models a
+      // page whose submit succeeds with inline confirmation evidence.
+      if (
+        typeof _fn === 'function' &&
+        String(_fn).includes('formPresent')
+      ) {
+        return {
+          url: state.url,
+          formPresent: true,
+          success: true,
+          errors: []
+        };
+      }
       return {
         ok: true,
         fields: [

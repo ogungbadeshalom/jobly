@@ -194,6 +194,7 @@ describe('wiring: the ladder and fillOne route managed widgets through the drive
           hidden.value = a.value as string;
           return true;
         }
+        if (a.kind === 'managedVerify') return { value: 'Amsterdam' }; // sticky
         if (a.kind === 'readback') {
           return {
             found: true,

@@ -657,7 +657,7 @@ export function submitEvidenceVerdict(
   preUrl: string,
   ev: PostSubmitEvidence | null | undefined
 ): SubmitEvidenceVerdict {
-  if (!ev) {
+  if (!ev || typeof ev.url !== 'string') {
     return {
       kind: 'unknown',
       reason: 'no post-submit evidence could be read from the page'

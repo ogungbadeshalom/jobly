@@ -97,7 +97,7 @@ function makeAshbyPage(html: string, postClick: PostClick, opts: PageOpts = {}) 
             'HTMLSelectElement',
             `"use strict"; const __arg = ${JSON.stringify(arg ?? null)}; return (${fn.toString()})(__arg);`
           );
-    return f(
+    const result = f(
       dom.window.document,
       dom.window,
       dom.window.Event,
@@ -105,6 +105,18 @@ function makeAshbyPage(html: string, postClick: PostClick, opts: PageOpts = {}) 
       dom.window.HTMLTextAreaElement,
       dom.window.HTMLSelectElement
     );
+    // In-page scripts read window.location.href, which the jsdom document
+    // never updates — attribute url results to the page's tracked url (the
+    // same attribution the browser-use sidecar protocol carries).
+    if (
+      result &&
+      typeof result === 'object' &&
+      'url' in (result as Record<string, unknown>) &&
+      typeof (result as { url: unknown }).url === 'string'
+    ) {
+      (result as { url: string }).url = currentUrl;
+    }
+    return result;
   };
   const makeLocator = (sel: string) => {
     const nonSticky = !!opts.nonStickyField && sel.includes(opts.nonStickyField);

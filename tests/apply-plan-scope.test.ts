@@ -65,13 +65,25 @@ function fakePage(): { page: Page; state: FakePageState } {
     }) as unknown as Page['goto'],
     url: () => state.url,
     isClosed: () => false,
-    evaluate: async () => ({
-      ok: true,
-      fields: [
-        { id: 'email', label: 'Email Address', nameAttr: 'email', type: 'email', required: false }
-      ],
-      submitText: 'Submit'
-    }),
+    evaluate: ((_fn: unknown) => {
+      // #451: the post-submit evidence probe (its function source carries
+      // formPresent) — this fake models a page whose submit succeeds inline.
+      if (String(_fn).includes('formPresent')) {
+        return Promise.resolve({
+          url: state.url,
+          formPresent: true,
+          success: true,
+          errors: []
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        fields: [
+          { id: 'email', label: 'Email Address', nameAttr: 'email', type: 'email', required: false }
+        ],
+        submitText: 'Submit'
+      });
+    }) as unknown as Page['evaluate'],
     screenshot: async () => Buffer.from('png')
   };
   // clickSubmit routes through locator('form')
