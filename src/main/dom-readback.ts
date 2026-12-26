@@ -221,9 +221,23 @@ export async function fillWithReadback(
     };
   }
 
-  // Rung 0: normal fill + readback verify.
+  // Rung 0: normal fill + readback verify. r28 (#463): a field hidden by a
+  // display:none ANCESTOR (Recruitee's form — every field 0×0, offsetParent
+  // null, the fields' own style visible) makes locator.fill WAIT for
+  // actionability → THROWS (~60s per field — the measured 3-minute fill),
+  // and the throw escaped Rung 0 before the native-setter rung — the rung
+  // the live commit test PROVED works on these fields. Rung 0's fill is now
+  // guarded: the actionability failure falls through to the ladder (the
+  // native-setter rung lands it).
   if ((await locator.count()) > 0) {
-    await locator.fill(value);
+    try {
+      await locator.fill(value);
+    } catch (err) {
+      // The actionability timeout (a 0×0-rect field) — the native-setter
+      // rung below is the one that commits on hidden-but-present fields.
+      state.fields![sel] = { committedValue: undefined };
+      void err;
+    }
   }
   rb = await readback();
   v = verdict(rb, value);
@@ -235,12 +249,14 @@ export async function fillWithReadback(
     return v;
   }
 
-  // Rung 1 (r26, canary-1): the NATIVE SETTER + events — for REACT-CONTROLLED
-  // forms (Recruitee's Radix form, measured live: locator.fill's value is
-  // reset by the framework) the value commits through React's onChange, and
-  // the native setter + input/change dispatch is the pattern that fires it.
-  // Promoted ahead of the typing rungs: typing rungs can't win on a
-  // controlled input, and the retries were the canary's 3 minutes of nothing.
+  // Rung 1 (r26, canary-1 + r28): the NATIVE SETTER + events — for
+  // REACT-CONTROLLED forms (Recruitee's Radix form, measured live:
+  // locator.fill's value is reset by the framework) AND for fields hidden by
+  // a display:none ancestor (locator.fill times out on the 0×0 rect), the
+  // native setter + input/change dispatch is the pattern that commits. The
+  // live commit test proved it works on Recruitee's hidden fields. Promoted
+  // ahead of the typing rungs: typing can't win on a controlled input, and
+  // the actionability wait can't win on a hidden one.
   try {
     const set = (await page.evaluate(NATIVE_SET_SCRIPT, {
       kind: 'nativeSet',
