@@ -91,4 +91,16 @@ describe('recoverLastRunCounts', () => {
     const counts = recoverLastRunCounts(file);
     expect(counts).toEqual({ submitted: 1, failed: 0, skipped: 1, cancelled: 0 });
   });
+
+  // ── r20d/#458 integrity: the correction REVERSES the false claim — the
+  // newest record per jobId wins, so a corrected false positive counts as
+  // corrected, never as submitted.
+  it('a correction reverses an earlier submitted claim (newest wins)', () => {
+    const file = runOutcomesFilePath(dir);
+    appendRunOutcome(file, { jobId: 'fp', title: 'Joko', company: 'Joko', outcome: 'submitted', reason: '' });
+    appendRunOutcome(file, { jobId: 'fp', title: 'Joko', company: 'Joko', outcome: 'corrected', reason: 'r20 false positive — the form never posted' });
+    const counts = recoverLastRunCounts(file);
+    expect(counts!.submitted).toBe(0);
+    expect(counts!.corrected).toBe(1);
+  });
 });
