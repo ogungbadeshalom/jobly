@@ -278,7 +278,8 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
     let currentUrl = 'about:blank';
     const page = {
       goto: async (url: string) => {
-        currentUrl = url; // the /apply redirect → the destination
+        // The /apply redirect: the listing url lands on the DESTINATION.
+        currentUrl = url.includes('arbeitnow') ? DESTINATION : url;
       },
       url: () => currentUrl,
       isClosed: () => false,
