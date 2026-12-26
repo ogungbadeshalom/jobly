@@ -148,24 +148,28 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
     const { ApplyStore } = await import('../src/main/apply-queue');
     const { ApplyAgent } = await import('../src/main/apply-agent');
     const store = await ApplyStore.create(join(dir, 'apply.db'));
+    const LISTING = 'https://arbeitnow.example/listing/redirects-to-greenhouse';
+    const DESTINATION = 'https://job-boards.greenhouse.io/dashlane/jobs/8319455';
     const job = {
       id: 'dest1',
       title: 'Staff PM',
       company: 'Dashlane',
-      url: 'https://job-boards.greenhouse.io/dashlane/jobs/8319455',
+      url: LISTING,
       source: 'greenhouse'
     };
     store.enqueue(job);
     const { makeAshbyPage } = await import('./submit-re-drive-recovery.test.ts');
     void makeAshbyPage;
-    // Minimal fake page: the opening leg navigates and the form is ready.
-    const dom = new (await import('jsdom')).JSDOM(
-      `<html><body><form id="application-form"><input name="email"><button type="submit">Apply</button></form></body></html>`
-    );
+    // Minimal fake page: the opening leg navigates to the LISTING url, which
+    // REDIRECTS to the destination ATS (the canary-1 shape: the arbeitnow
+    // listing's /apply lands on job-boards.greenhouse.io).
     let currentUrl = 'about:blank';
     const page = {
       goto: async (url: string) => {
-        currentUrl = url;
+        // The /apply redirect: the landing url is the DESTINATION.
+        currentUrl = url.includes('arbeitnow')
+          ? DESTINATION
+          : url;
       },
       url: () => currentUrl,
       isClosed: () => false,
@@ -215,8 +219,11 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
       launchContext: async () => context
     });
     await agent.processJob(job.id);
-    // The destination recorded post-redirect is the page the run landed on.
-    expect(agent.destinationUrl(job.id)).toBe(job.url);
+    // The destination recorded post-redirect is the page the run LANDED on —
+    // the redirected ATS url, not the listing (the journal's ats derives
+    // from this url, so greenhouse runs stop attributing 'unknown').
+    expect(agent.destinationUrl(job.id)).toBe(DESTINATION);
+    expect(fingerprintAts(agent.destinationUrl(job.id)!)).toBe('greenhouse');
     store.close();
   });
 });
