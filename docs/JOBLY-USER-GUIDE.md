@@ -120,11 +120,11 @@ Every job in the run gets its own card in the chat timeline. Only the **active**
 
 | Card state | Meaning |
 |---|---|
-| **Submitted ✓** | Applied — confirmed. |
+| **Submitted ✓** | Applied — **verified against the live page** (the site navigated to a confirmation, showed a success message, or the form disappeared). A click alone is never treated as a submission. |
 | **Filling ●** | In progress right now (or next up). |
 | **Needs you ⏸** | Waiting on an answer from you (see below). |
 | **Failed ✗** | Didn't go through — the failure reason is shown in the card (see §8). |
-| **Unknown SUBMIT ?** | Jobly clicked submit but couldn't confirm the outcome. **Never shown as success, never auto-retried** — you resolve it (see below). |
+| **Unknown SUBMIT ?** | Jobly clicked submit but the live page showed **no verifiable evidence** the form actually posted (e.g. the form is still on screen, no success message, no error). **Never shown as success, never auto-retried** — you resolve it (see below). |
 
 Each chat conversation shows its own run cards in its timeline; the full history of every run lives in the Applications ledger (§6).
 
@@ -132,11 +132,11 @@ Each chat conversation shows its own run cards in its timeline; the full history
 
 When a run proceeds, for each job, best-fit first:
 
-1. **Opens a real, visible Chrome window** on your screen. This is your own browser — not a hidden robot browser. Jobly can use your saved Chrome profile, so logins you already have carry over. (Toggle the window's visibility in **Settings → Preferences → Show apply browser window while applying**.)
+1. **Opens a real, visible Chrome window** on your screen. This is your own browser — not a hidden robot browser — driven by jobly's built-in browser-use engine (packaged with the app). Jobly can use your saved Chrome profile, so logins you already have carry over. (Toggle the window's visibility in **Settings → Preferences → Show apply browser window while applying**.)
 2. **Navigates to the job's application page** and dismisses cookie-consent banners that block the form.
 3. **Reads the form** and fills in your details: profile fields first, then your answers library, then things it learned from previous applications, then your career history. It never invents answers to questions it doesn't know — it asks you instead (§4, §5).
 4. **Attaches your resume** if the form has an upload field.
-5. **Submits automatically** when it's confident about every answer (see "Review before submitting" below). If you turned the review toggle on, it pauses for your review instead.
+5. **Submits automatically** when it's confident about every answer (see "Review before submitting" below). If you turned the review toggle on, it pauses for your review instead — the review dialog shows each question **in the site's own wording** (with the answers jobly is about to type), and anything you answer there is typed into the live form before the click.
 6. **Reports live** — each step streams into the job's card in chat (see above).
 
 If a form is an unusual shape, Jobly may click an "Apply" button (up to 2 hops) to reach the real form. It tells you what it's doing as it goes.
@@ -184,8 +184,9 @@ The run keeps going in the background. Tap the pill any time to re-attach and wa
 Everything happens in the run cards in chat (§4). When a job needs you, the **question appears inline in the card** with an answer input and an **[Answer & continue]** button, and a **Windows notification** fires so you notice even if you're in another app:
 
 - A **forbidden-field question** it's not allowed to auto-answer (closed vocabulary, §4).
-- A **CAPTCHA** it couldn't solve automatically — solve it in the visible Chrome window, then continue.
 - A **verification code (OTP)** that never arrived in your inbox in time.
+
+**CAPTCHAs are not a pause anymore.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app — no setup on your side). If no token can be obtained, jobly **does not stop and ask** — it proceeds without one, and if the site requires a solved captcha the row fails with the site's own error (the job log records the captcha attempt either way). Some sites' enterprise captchas (e.g. Ashby) may be unsolvable by the built-in solver today — those rows fail honestly rather than pretending, and you can apply manually on the company site.
 
 Your answer goes straight back to the job and it resumes. Jobly never invents answers — only you supply them.
 
@@ -207,7 +208,7 @@ A stop is final for that run. If you want those jobs applied, re-include them an
 
 ### When a submit's outcome is unknown (UNKNOWN SUBMIT)
 
-Rarely, Jobly clicks the form's submit button but the browser dies before it can confirm what happened. **What you'll see:** the card (and the ledger row) shows **Unknown SUBMIT ?** — never rendered as a success — with a link to the resolution pair: **"I applied manually / it's confirmed"** or **"it did not go through"**:
+Rarely, Jobly clicks the form's submit button but the live page gives it **no verifiable evidence** of what happened — the browser died, or the form is still on screen with no success message and no error (jobly verifies: a confirmation navigation, a success message, or the form's absence counts as evidence; a click alone never does). **What you'll see:** the card (and the ledger row) shows **Unknown SUBMIT ?** — never rendered as a success — with a link to the resolution pair: **"I applied manually / it's confirmed"** or **"it did not go through"**:
 
 - **I applied manually / it's confirmed** — the job is marked Submitted ✓.
 - **It did not go through** — the job returns to the queue so you can retry it.
@@ -250,6 +251,17 @@ Long sections get **numbered pagination** (‹ Page 1 … Page n ›) at the bot
 - **Remove** — delete a failed or cancelled row entirely.
 - **Cancel** — stop filling a job mid-run (e.g. the page looks stuck).
 - **Unknown-submit resolution** — "I applied manually / it's confirmed" or "it did not go through" (see §5).
+- **Correct record…** — submitted rows only (see below).
+
+### Correcting a wrong submission (submitted rows)
+
+If a row says **Submitted ✓** but you know the application never went through (a false positive — rare, but it happened once in QA), submitted rows carry a **Correct record…** action:
+
+1. Click **Correct record…** on the submitted row.
+2. Type **why** the record is being corrected (mandatory — the reason is recorded).
+3. Click **Confirm — not submitted**.
+
+What happens: the row is removed, the audit trail keeps **both** the original claim and your correction reason (nothing is silently deleted), the **Analytics** view shows the job under **Corrected** — never counted as a submission — and the listing can be **applied to again** — the duplicate guard no longer blocks it.
 
 At the top, the header shows the queue count and, after any run, a **"Last run:"** line — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"*. This summary survives closing and reopening the app: it's read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened.
 
@@ -302,7 +314,7 @@ When a job fails, the card and the ledger row show a categorized, honest reason.
 | Category | What it means | What to do |
 |---|---|---|
 | **BLOCKED_ANTIBOT** | The site blocked automation (anti-bot wall). | Apply manually on the company site. |
-| **CAPTCHA_FAILED** | A CAPTCHA appeared and wasn't solved in time. | Retry — solve the CAPTCHA when the card asks. |
+| **CAPTCHA_FAILED** | A CAPTCHA appeared and wasn't solved in time. | Retry — jobly retries the built-in solver automatically; if the site's captcha can't be solved, apply manually. |
 | **FORM_VALIDATION** | The form rejected the filled values. | Check the job's log (§6), fix the answer, retry. |
 | **NEEDS_USER** | Waiting on a question only you can answer. | Answer in the run card. |
 | **SESSION_AUTH** | The page wants you to sign in first. | Apply on the company site directly, or retry if guest applications sometimes work. |
@@ -325,8 +337,8 @@ When a job fails, the card and the ledger row show a categorized, honest reason.
 
 **Hard rules built into the app (they apply whether auto-submit is on or off):**
 
-1. **Auto-submit never bypasses the safety gates.** Forbidden-field questions (EEO, salary, work authorization, relocation, criminal history, attestations) always come to you, and a form with unanswered required questions is never submitted — it routes to "Needs you" instead. Technically, "submitted" is reachable only through the gate; there is no code path that bypasses it.
-2. **CAPTCHA is handled transparently.** CAPTCHAs are solved automatically when the app ships with a configured solver; otherwise the run stops and asks you to solve it in the browser window. Jobly never disguises itself to dodge a CAPTCHA.
+1. **Auto-submit never bypasses the safety gates.** Forbidden-field questions (EEO, salary, work authorization, relocation, criminal history, attestations) always come to you; a form with unanswered required questions is never submitted — it routes to "Needs you" instead; and a required field left **empty on the live form** (even if an answer was supplied elsewhere) refuses the click before it happens. Finally, `Submitted ✓` is only recorded when the live page shows evidence the site accepted the application — anything unverifiable becomes **Unknown SUBMIT**, never a success.
+2. **CAPTCHA is handled transparently.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app). There is no captcha pause: without a token the run proceeds and the row fails with the site's own error if the site requires one. Jobly never disguises itself to dodge a CAPTCHA.
 3. **Daily safety limits apply** in every mode — the agent works at a human pace, not machine speed.
 4. **No stealth, ever.** Jobly uses real Chrome with a real browser fingerprint, human-paced input (typing jitter, reading pauses between form pages) and one approved mitigation (`--disable-blink-features=AutomationControlled`). Beyond that it makes **no attempt to actively evade anti-bot detection**. If a site blocks automation, Jobly tells you instead of disguising itself.
 5. **LinkedIn is never automated** — jobs pointing at LinkedIn are excluded from apply runs, with the reason stated. Apply there yourself.
@@ -343,4 +355,4 @@ When a job fails, the card and the ledger row show a categorized, honest reason.
 
 ---
 
-*Guide reflects the C-Hybrid apply flow (chat-first runs, run cards, detach, auto-submit default). Updated December 2026.*
+*Guide reflects the current apply flow (chat-first runs, run cards, detach, auto-submit default, evidence-based submit verdicts, the correction path for submitted rows, and the browser-use engine). Updated December 2026 (post-#460).*
