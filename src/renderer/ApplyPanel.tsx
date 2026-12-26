@@ -96,6 +96,10 @@ interface Props {
   onRetry: (jobId: string) => void;
   /** Issue #188: remove a failed/cancelled row from the queue entirely. */
   onRemove?: (jobId: string) => void;
+  /** Issue #457: correct a submitted row — owner-confirmed by reason; the
+   * audit trail records the claim + the correction and the listing becomes
+   * re-queueable. Resolves {ok, error} so the strip can show failures. */
+  onCorrect?: (jobId: string, reason: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
   /** Approve-inverted queue: toggle the "don't apply" flag on a queue row.
    * `true` = exclude (agent skips it), `false` = re-include (back to queued). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
@@ -149,6 +153,7 @@ export function ApplyPanel({
   onVerify,
   onRetry,
   onRemove,
+  onCorrect,
   onToggleExcluded,
   onLearn,
   onDismissReview,
@@ -370,13 +375,14 @@ export function ApplyPanel({
                 onCancel={onCancel}
                 onViewLog={onGetJobLog ? openJobLog : undefined}
                 onVerify={onVerify}
+                onCorrect={onCorrect}
               />
             ))
           : queue.map((row) => (
               <ApplyRow
                 key={row.job_id}
                 row={row}
-                {...{ onToggleExcluded, onRetry, onRemove, onCancel, onVerify, onViewLog: onGetJobLog ? openJobLog : undefined }}
+                {...{ onToggleExcluded, onRetry, onRemove, onCancel, onVerify, onViewLog: onGetJobLog ? openJobLog : undefined, onCorrect }}
               />
             ))}
       </ul>
@@ -597,6 +603,8 @@ interface RowActionProps {
   onVerify?: (jobId: string, outcome?: 'submitted' | 'not-applied') => void;
   /** Feature 5: open the per-job log dialog for a row (ApplyPanel-scoped). */
   onViewLog?: (jobId: string) => void;
+  /** Issue #457: correct a submitted row (owner-confirmed by reason). */
+  onCorrect?: (jobId: string, reason: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 }
 
 /** One queue row. Floating variant keeps the stacked layout; `compact` is the
@@ -610,8 +618,30 @@ function ApplyRow({
   onRemove,
   onCancel,
   onVerify,
-  onViewLog
+  onViewLog,
+  onCorrect
 }: RowActionProps & { row: ApplicationRowView; compact?: boolean }): React.ReactElement {
+  // Issue #457: the submitted-row correction strip (reason + confirm).
+  const [correcting, setCorrecting] = useState(false);
+  const [correctReason, setCorrectReason] = useState('');
+  const [correctBusy, setCorrectBusy] = useState(false);
+  const [correctError, setCorrectError] = useState('');
+  const submitCorrection = async () => {
+    if (!onCorrect || !correctReason.trim() || correctBusy) return;
+    setCorrectBusy(true);
+    try {
+      const res = await onCorrect(row.job_id, correctReason);
+      if (res && !res.ok) {
+        setCorrectError(res.error ?? 'correction failed');
+      } else {
+        setCorrecting(false);
+        setCorrectReason('');
+        setCorrectError('');
+      }
+    } finally {
+      setCorrectBusy(false);
+    }
+  };
   return (
     <li className={`apply-row state-${row.state}${compact ? ' compact' : ''}`}>
       <span className="apply-row-main">
@@ -720,6 +750,20 @@ function ApplyRow({
               Remove
             </button>
           )}
+          {/* Issue #457: a submitted row (including false positives) is
+              correctable — owner-confirmed by reason, the audit trail records
+              the claim + the correction, and the listing becomes
+              re-queueable. */}
+          {row.state === 'submitted' && onCorrect && (
+            <button
+              className="apply-correct"
+              data-testid={`correct-${row.job_id}`}
+              onClick={() => setCorrecting((v) => !v)}
+              title="Correct this record — mark it not-submitted and remove it (the reason is recorded in the audit trail)"
+            >
+              Correct record…
+            </button>
+          )}
           {/* v12 D3: a hung fill (auth wall, dead page) must be stoppable
               from the UI — cancel from `filling`, same IPC as review cancel. */}
           {row.state === 'filling' && onCancel && (
@@ -735,6 +779,45 @@ function ApplyRow({
         </span>
         <span className={`apply-state state-${row.state}`}>{STATE_LABEL[row.state]}</span>
       </span>
+      {/* Issue #457: the correction strip — reason + confirm, shown inline
+          under the submitted row. The reason is mandatory (the audit trail
+          records it beside the original claim). */}
+      {row.state === 'submitted' && correcting && onCorrect && (
+        <span className="apply-correct-strip" data-testid={`correct-strip-${row.job_id}`}>
+          <input
+            className="apply-correct-reason"
+            data-testid={`correct-reason-${row.job_id}`}
+            aria-label="Correction reason"
+            placeholder="Why is this record being corrected?"
+            value={correctReason}
+            onChange={(e) => setCorrectReason(e.target.value)}
+          />
+          <button
+            className="apply-correct-confirm"
+            data-testid={`correct-confirm-${row.job_id}`}
+            disabled={!correctReason.trim() || correctBusy}
+            onClick={() => void submitCorrection()}
+          >
+            {correctBusy ? 'Correcting…' : 'Confirm — not submitted'}
+          </button>
+          <button
+            className="apply-correct-cancel"
+            data-testid={`correct-cancel-${row.job_id}`}
+            onClick={() => {
+              setCorrecting(false);
+              setCorrectReason('');
+              setCorrectError('');
+            }}
+          >
+            Cancel
+          </button>
+          {correctError && (
+            <span className="apply-correct-error" data-testid={`correct-error-${row.job_id}`} role="alert">
+              {correctError}
+            </span>
+          )}
+        </span>
+      )}
       {/* Subtext (issue #154 interview preview; failure reason text arrives
           in v0.4.1 typed-reasons) — always the second visual line, never a
           floating node. */}
@@ -776,7 +859,8 @@ function QueueSectionView({
   onRemove,
   onCancel,
   onVerify,
-  onViewLog
+  onViewLog,
+  onCorrect
 }: {
   section: QueueSection;
   collapsed: boolean;
@@ -819,6 +903,7 @@ function QueueSectionView({
           onCancel={onCancel}
           onVerify={onVerify}
           onViewLog={onViewLog}
+          onCorrect={onCorrect}
         />
       ))}
       {!collapsed && pages > 1 && (

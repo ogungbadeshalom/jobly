@@ -70,6 +70,11 @@ const api = {
   retryApplication: (jobId: string) => ipcRenderer.invoke('apply:retry', jobId),
   // Issue #188: remove a failed/cancelled row from the queue entirely.
   removeApplication: (jobId: string) => ipcRenderer.invoke('apply:remove-row', jobId),
+  // Issue #457: correct a submitted row — owner-confirmed by reason, the
+  // audit trail records the claim + the correction, and the listing becomes
+  // re-queueable.
+  correctApplication: (jobId: string, reason: string) =>
+    ipcRenderer.invoke('apply:correct-row', jobId, reason),
   learnAnswer: (question: string, answer: string) =>
     ipcRenderer.invoke('apply:learn', question, answer),
   listLearnedAnswers: () => ipcRenderer.invoke('apply:answers'),

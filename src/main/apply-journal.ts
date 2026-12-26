@@ -82,3 +82,25 @@ export class ApplyJournal {
     }
   }
 }
+
+/**
+ * Issue #457 (r21): the journal entry for a submitted-row correction. The
+ * audit trail must show the ORIGINAL claim (the earlier SUBMITTED entry
+ * stays on record) AND this correction beside it — silent deletion is not
+ * acceptable. The detail carries the owner's reason and points back at the
+ * listing so the correction is traceable to the opportunity.
+ */
+export function correctionJournalEntry(
+  claim: { jobId: string; title: string; company: string; url: string },
+  reason: string
+): Omit<JournalEntry, 'timestamp'> {
+  return {
+    jobId: claim.jobId,
+    title: claim.title,
+    company: claim.company,
+    step: 'CORRECTED',
+    result: 'corrected — not submitted',
+    taxonomy: null,
+    detail: `owner correction: ${reason.trim()} — the recorded submission was corrected; the original claim above remains on record and the listing is re-queueable (${claim.url})`
+  };
+}

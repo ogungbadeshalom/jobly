@@ -1017,6 +1017,11 @@ body {
 .apply-question label { font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
 /* Issue #432: choice-group option values shown WITH their question. */
 .apply-question-options { font-size: var(--fs-xs); color: var(--muted); }
+/* Issue #457: the submitted-row correction strip (reason + confirm). */
+.apply-correct-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.apply-correct-reason { flex: 1 1 220px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 8px; font-family: inherit; font-size: var(--fs-xs); background: var(--bg); color: var(--text); }
+.apply-correct-reason:focus { outline: none; border-color: var(--accent); }
+.apply-correct-error { font-size: var(--fs-xs); color: var(--danger, #e5484d); }
 .apply-question input {
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px;
   font-family: inherit; font-size: var(--fs-xs); background: var(--bg); color: var(--text);
