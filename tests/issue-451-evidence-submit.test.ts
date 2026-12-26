@@ -210,8 +210,9 @@ describe('issue #451 — evidence-based submitted state', () => {
 
     // The click completes the path; the page keeps the same URL, the form is
     // still there with values, no success markers, no validation errors —
-    // the r20 shape (Ashby never posted). The ledger must NOT say submitted.
-    await agent.submit(JOB.id, {});
+    // the r20 shape (Ashby never posted). The ledger must NOT say submitted:
+    // the row goes UNKNOWN (needs verification) and doSubmit reports it.
+    await expect(agent.submit(JOB.id, {})).rejects.toThrow(/outcome unknown/);
 
     expect(store.getByJobId(JOB.id)!.state).toBe('unknown-submit');
   });

@@ -2115,18 +2115,15 @@ export class ApplyAgent {
     // #451 (r20d): a REQUIRED field empty on the LIVE form is a hard refusal
     // BEFORE the click — the managed-widget drive can report success while
     // the value did not stick (r20: the location was empty on the real form
-    // and Ashby never accepted the POST). Field-ID-based, read from the DOM:
-    // every scraped required id plus every supplied answer id; resume ids
-    // are covered by attachment (#449's rigor). The ladder's report and the
-    // live DOM disagree — the DOM wins.
-    const suppliedIds = reviewAnswers.map((a) => a.id);
-    const idsToCheck = Array.from(
-      new Set([
-        ...requiredIds.filter(
-          (id) => !(this.lastFillPlan?.resumePath && /resume/i.test(id))
-        ),
-        ...suppliedIds
-      ])
+    // and Ashby never accepted the POST). Field-ID-based, read from the DOM,
+    // over the scraped REQUIRED ids (label-declared required included);
+    // resume ids are covered by attachment (#449's rigor). OPTIONAL answers
+    // never refuse here — the r19 gate semantics (infrastructure failures on
+    // optional answers are narrated, and the post-submit evidence verdict is
+    // the honesty layer for what actually posted). The ladder's report and
+    // the live DOM disagree — the DOM wins.
+    const idsToCheck = requiredIds.filter(
+      (id) => !(this.lastFillPlan?.resumePath && /resume/i.test(id))
     );
     if (idsToCheck.length > 0) {
       const empties = (await Promise.resolve(
