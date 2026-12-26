@@ -172,15 +172,30 @@ export const RADIO_CLICK_SCRIPT = (a: {
     ...document.querySelectorAll('input[type=radio][name="' + qidEsc + '"]')
   ];
   for (const r of radios) {
-    const labelText = (
+    let labelText = (
       r.closest('label')?.innerText ||
       (r.id ? document.querySelector('label[for="' + r.id + '"]')?.innerText : '') ||
-      r.value ||
       ''
-    )
-      .trim()
-      .toLowerCase();
-    if (labelText === a.answer.trim().toLowerCase()) {
+    ).trim();
+    if (!labelText) {
+      // Ashby anatomy (measured live via CDP, r20): the radios carry NO
+      // <label> and value="on" for every option — the option text is a
+      // sibling inside the option container. Climb from the radio up to 3
+      // hops and take the first container whose text is short enough to be
+      // one option (the whole question block would be far longer).
+      // textContent fallback: JSDOM (tests) has no innerText.
+      let hop = r.parentElement;
+      for (let hops = 0; hop && hops < 3; hops++) {
+        const t = ((hop as HTMLElement).innerText ?? hop.textContent ?? '').trim();
+        if (t && t.length <= 140) {
+          labelText = t;
+          break;
+        }
+        hop = hop.parentElement;
+      }
+    }
+    if (!labelText) labelText = r.value || '';
+    if (labelText.toLowerCase() === a.answer.trim().toLowerCase()) {
       const input = r as HTMLInputElement;
       input.click();
       return { clicked: true, checked: input.checked };

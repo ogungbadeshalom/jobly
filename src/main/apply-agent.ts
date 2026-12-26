@@ -713,6 +713,10 @@ export class ApplyAgent {
     fields: Array<{ id: string; value: string }>;
     resumePath: string | null;
     coverLetterPath: string | null;
+    /** r20 (#434): the scraped id of the resume FILE field (when the form has
+     * one) — its requirement is satisfied by the resumePath attachment, so
+     * the gate's required-coverage check must count it as covered. */
+    resumeFieldId: string | null;
     /** r19: ids of the scraped REQUIRED fields — the gate refuses only when a
      * required answer is genuinely missing or a supplied required answer
      * failed; optional answers never block the submission. */
@@ -1748,6 +1752,7 @@ export class ApplyAgent {
           .map((m) => ({ id: m.field.id, value: m.value as string })),
         resumePath: profile.resumePath ?? null,
         coverLetterPath: profile.coverLetterPath ?? null,
+        resumeFieldId: scrape.fields.find((f) => f.type === 'file')?.id ?? null,
         requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id)
       };
       applyStore.setState(jobId, 'awaiting-review');
@@ -2043,6 +2048,13 @@ export class ApplyAgent {
         ...reviewAnswers.map((a) => a.id),
         ...(this.lastFillPlan?.fields ?? []).map((f) => f.id)
       ]);
+      // r20 (#434): the resume ATTACHMENT satisfies the resume file field's
+      // requirement — the plan's resumePath IS its answer, so the field must
+      // not be reported as "genuinely missing" (it is excluded from
+      // plan.fields by design: file inputs attach natively).
+      if (this.lastFillPlan?.resumePath && this.lastFillPlan?.resumeFieldId) {
+        covered.add(this.lastFillPlan.resumeFieldId);
+      }
       const missing = requiredIds.filter((id) => !covered.has(id));
       if (missing.length > 0) {
         applyStore.setState(
