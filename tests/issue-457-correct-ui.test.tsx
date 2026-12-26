@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ApplyPanel, ApplicationRowView, ReviewPayloadView } from '../src/renderer/ApplyPanel';
 
@@ -51,14 +51,16 @@ describe('issue #457 — the Correct record control on submitted rows', () => {
     expect(onCorrect).toHaveBeenCalledWith('j1', 'r20 false positive — the form never posted');
   });
 
-  it('a failed correction keeps the strip open and shows the error', () => {
-    const onCorrect = vi.fn(() => ({ ok: false, error: 'only submitted rows can be corrected' }));
+  it('a failed correction keeps the strip open and shows the error', async () => {
+    const onCorrect = vi.fn(async () => ({ ok: false, error: 'only submitted rows can be corrected' }));
     render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={() => {}} onCorrect={onCorrect} />);
     fireEvent.click(screen.getByTestId('correct-j1'));
     fireEvent.change(screen.getByTestId('correct-reason-j1'), { target: { value: 'reason' } });
     fireEvent.click(screen.getByTestId('correct-confirm-j1'));
+    // The async correction resolves; the error renders and the strip stays
+    // open for a retry.
+    expect(await screen.findByTestId('correct-error-j1')).toBeTruthy();
     expect(screen.getByTestId('correct-error-j1').textContent).toContain('only submitted rows');
-    // The strip stays open for a retry.
     expect(screen.getByTestId('correct-reason-j1')).toBeTruthy();
   });
 });

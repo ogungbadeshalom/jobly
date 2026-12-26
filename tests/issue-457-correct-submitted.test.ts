@@ -50,7 +50,7 @@ describe('issue #457 — the submitted-row correction path', () => {
     store.correctSubmittedRow(JOB.id, 'r20 false positive — the form never posted (CDP-verified)');
 
     // The row is gone...
-    expect(store.getByJobId(JOB.id)).toBeNull();
+    expect(store.getByJobId(JOB.id)).toBeUndefined();
     // ...and the listing is re-queueable — the duplicate guard no longer
     // blocks it.
     const requeue = store.enqueue(JOB);
