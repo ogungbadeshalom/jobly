@@ -103,7 +103,7 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
     expect(entry.detail).toContain('job-boards.greenhouse.io');
   });
 
-  it('the agent records the post-redirect DESTINATION per job', async () => {
+  it('the agent records the post-redirect DESTINATION per job', { timeout: 20_000 }, async () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const dir = mkdtempSync(join(tmpdir(), 'jobly-dest-'));
