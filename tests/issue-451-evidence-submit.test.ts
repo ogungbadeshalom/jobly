@@ -286,5 +286,5 @@ describe('issue #451 — evidence-based submitted state', () => {
     expect(store.getByJobId(JOB.id)!.state).toBe('failed');
     expect(store.getByJobId(JOB.id)!.error).toContain('ghostfield');
     expect(store.getByJobId(JOB.id)!.error).toContain('empty on the live form');
-  });
+  }, 15000); // 3× headroom over vitest's 5s default: this drives the full agent + fake-page flow, and the windows-latest runner breaches 5s under load — 4 identical timeouts on 2026-12-26 (main: #470 run 51988214115, #471 run 51988252654; PR #478: run 52020332634 attempts 1+2)
 });
