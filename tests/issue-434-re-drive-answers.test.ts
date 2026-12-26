@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
-import { MANAGED_WIDGET_SCRIPT, driveManagedWidget } from '../src/main/managed-widget';
+import { MANAGED_WIDGET_SCRIPT, RADIO_CLICK_SCRIPT, driveManagedWidget } from '../src/main/managed-widget';
 import { READBACK_SCRIPT, fillWithReadback } from '../src/main/dom-readback';
 import { ApplyStore } from '../src/main/apply-queue';
 import { ApplyAgent } from '../src/main/apply-agent';
@@ -162,6 +162,53 @@ describe('answer-fill: choice groups route through the label-match click', () =>
     expect(res.ok).toBe(true);
     expect(clicks).toHaveLength(1);
     expect(state.nativeSets).toEqual([]); // the click route, not the setter rung
+  });
+});
+
+// ── 2b. Ashby's real radio anatomy: NO <label> — option text is a sibling ───
+// Measured live via CDP (r20): Ashby renders choice options as
+// <div class=…><input type=radio name="<qid>" value="on"><span>Option text</span></div>
+// — closest('label') is null and r.value is "on" for EVERY option, so a
+// label-text match can never fire. The matcher must read the option
+// container's text.
+
+describe('radio click: Ashby option containers without <label> (r20 live finding)', () => {
+  const GROUP = '875a3084-f1d7-4a2c-8975-b7be4fef34bf_4aeb7703-4b54-4040-98c9-2c864e733736';
+  const ASHBY_RADIO_HTML = `
+    <html><body>
+      <div class="choice-row">
+        <input type="radio" name="${GROUP}" value="on">
+        <span class="option-text">Full professional fluency</span>
+      </div>
+      <div class="choice-row">
+        <input type="radio" name="${GROUP}" value="on">
+        <span class="option-text">Native-level fluency</span>
+      </div>
+    </body></html>`;
+
+  function runScript(dom: JSDOM, answer: string): { clicked: boolean; checked: boolean } {
+    const f = new Function(
+      'document',
+      `return (${RADIO_CLICK_SCRIPT.toString()})(${JSON.stringify({
+        kind: 'radioClick',
+        qid: GROUP,
+        answer
+      })});`
+    );
+    return f(dom.window.document) as { clicked: boolean; checked: boolean };
+  }
+
+  it('matches the option container text and registers the click', () => {
+    const dom = new JSDOM(ASHBY_RADIO_HTML);
+    const r = runScript(dom, 'Full professional fluency');
+    expect(r.clicked).toBe(true);
+    expect(r.checked).toBe(true);
+  });
+
+  it('stays honest when the answer matches no option', () => {
+    const dom = new JSDOM(ASHBY_RADIO_HTML);
+    const r = runScript(dom, 'Native-level fluency of Mars');
+    expect(r.clicked).toBe(false);
   });
 });
 
@@ -353,5 +400,71 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
 
     await expect(agent.submit(job.id, {})).rejects.toThrow(/needs-human/);
     expect(store.getByJobId(job.id)!.state).toBe('failed');
+  });
+
+  it('the resume ATTACHMENT covers the required resume field (r20 live blocker)', async () => {
+    // Ashby marks the resume upload required. The plan excludes file fields
+    // from `fields` by design (they attach natively) — the gate must count
+    // the attachment as covering that requirement, not report it missing.
+    // LIVE MEASURED (r20c): Ashby's resume field scrapes with a TEXT-ish
+    // type, not 'file' — so the coverage must match the field by ID, not by
+    // the file type.
+    const html = `
+      <html><body>
+        <div id="form" role="tabpanel">
+          <div class="ashby-application-form-field-entry">
+            <label for="_systemfield_name">Full Name</label>
+            <input id="_systemfield_name" name="_systemfield_name" type="text">
+          </div>
+          <div class="ashby-application-form-field-entry">
+            <label for="_systemfield_resume">Resume</label>
+            <input id="_systemfield_resume" name="_systemfield_resume" type="text" required>
+          </div>
+          <button type="submit">Submit Application</button>
+        </div>
+      </body></html>`;
+    const record: PageRecord = { gotos: [], submitClicks: 0, blockedNativeSetFor: '' };
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-resume-gate-'));
+    dirs.push(dir);
+    const store = await ApplyStore.create(join(dir, 'apply.db'));
+    const job = {
+      id: 'gate-resume',
+      title: 'Backend Engineer',
+      company: 'Joko',
+      url: 'https://jobs.ashbyhq.com/joko/gate-resume/application',
+      source: 'ashby'
+    };
+    store.enqueue(job);
+    const activities: Array<{ operation: string; detail?: string }> = [];
+    const context = {
+      newPage: async () => {
+        const p = makeAshbyPage(html, record);
+        return p.page;
+      },
+      close: async () => {}
+    } as unknown as BrowserContext;
+    const agent = new ApplyAgent({
+      applyStore: store,
+      profileDir: 'X:\\irrelevant',
+      // The profile HAS a resume — the plan records resumePath + the field's
+      // scraped id.
+      getProfile: (() => ({
+        name: 'Ada Lovelace',
+        email: 'ada@example.com',
+        resumePath: 'C:\\fake\\resume.pdf'
+      })) as never,
+      learnedLookup: () => null,
+      onReview: () => {},
+      onStateChange: () => {},
+      onActivity: (e) => activities.push({ operation: e.operation, detail: e.detail }),
+      launchContext: async () => context
+    });
+    await agent.processJob(job.id);
+    expect(store.getByJobId(job.id)!.state).toBe('awaiting-review');
+
+    // The gate must NOT refuse on _systemfield_resume — the attachment covers it.
+    await agent.submit(job.id, {});
+    expect(store.getByJobId(job.id)!.state).toBe('submitted');
+    store.close();
   });
 });
