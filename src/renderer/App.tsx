@@ -1151,6 +1151,11 @@ export default function App(): React.ReactElement {
       lastRunOutcomes && typeof ledger === 'number' ? Math.max(live, ledger) : live;
     const submitted = withLedger(count('submitted'), lastRunOutcomes?.submitted);
     const failed = withLedger(count('failed'), lastRunOutcomes?.failed);
+    // r20d/#458: corrected false positives — never counted as submitted (the
+    // ledger reversal makes the newest record 'corrected'), surfaced as their
+    // own tile so the integrity story is visible. Corrected rows are REMOVED
+    // from the queue, so the durable ledger is the only source.
+    const corrected = lastRunOutcomes?.corrected ?? 0;
     const queued = count('queued');
     const awaitingReview = count('awaiting-review');
     const interview = count('interview');
@@ -1172,7 +1177,7 @@ export default function App(): React.ReactElement {
     const sessions = [...applyQueue]
       .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
       .slice(0, 6);
-    return { submitted, failed, queued, awaitingReview, interview, successRate, days, maxDay, sessions };
+    return { submitted, failed, corrected, queued, awaitingReview, interview, successRate, days, maxDay, sessions };
   })();
 
   const toggleSidebar = () => {
@@ -1863,6 +1868,14 @@ export default function App(): React.ReactElement {
                   <div className="analytics-num">{analytics.failed}</div>
                   <div className="analytics-label">Failed</div>
                 </div>
+                {/* r20d/#458: corrected false positives — visible so the
+                    integrity story is honest (never counted as submitted). */}
+                {analytics.corrected > 0 && (
+                  <div className="analytics-tile" data-testid="analytics-card-corrected">
+                    <div className="analytics-num">{analytics.corrected}</div>
+                    <div className="analytics-label">Corrected</div>
+                  </div>
+                )}
                 <div className="analytics-tile analytics-tile-accent" data-testid="analytics-success-rate">
                   <div className="analytics-num">
                     {analytics.successRate === null ? '—' : `${analytics.successRate}%`}
