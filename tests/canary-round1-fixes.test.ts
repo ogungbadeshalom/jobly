@@ -289,12 +289,15 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
         if (a?.kind === 'managedSync') return false; // the commit REFUSES — the run fails at the fill
         if (typeof fn === 'string') {
           // The scrape (collectFields source): the hidden form scrapes fine
-          // (the fields exist in the DOM even hidden).
+          // (the fields exist in the DOM even hidden). The location field is
+          // UNMAPPABLE from this profile — with every fill refusing, the row
+          // genuinely fails at the fill phase.
           return {
             ok: true,
             fields: [
               { id: 'candidate.name', label: 'Full name', nameAttr: 'candidate.name', type: 'text', required: true },
-              { id: 'candidate.email', label: 'Email', nameAttr: 'candidate.email', type: 'email', required: true }
+              { id: 'candidate.email', label: 'Email', nameAttr: 'candidate.email', type: 'email', required: true },
+              { id: 'candidate.location', label: 'Where are you based?', nameAttr: 'candidate.location', type: 'text', required: true }
             ],
             submitText: 'Apply'
           };
