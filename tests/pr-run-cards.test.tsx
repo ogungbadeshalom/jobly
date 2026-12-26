@@ -5,7 +5,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import type { ActivityEventView } from '../src/renderer/AgentActivity';
-import RunCard, {
+import RunStatusCard, { featuredRowFor } from '../src/renderer/RunStatusCard';
+import {
   cardStateFor,
   applyExecutionKey,
   isApplyExecution,
@@ -49,33 +50,52 @@ describe('card state mapping (1:1 with apply-queue states)', () => {
   });
 
   it('never renders unknown-submit as success', () => {
-    const { container } = render(<RunCard row={row({ state: 'unknown-submit' })} expanded />);
-    expect(container.textContent).toContain('Unknown SUBMIT ?');
+    const { container } = render(<RunStatusCard rows={[row({ state: 'unknown-submit' })]} runLive />);
+    expect(container.textContent).toContain('Outcome unknown — verifying submission');
     expect(container.textContent).not.toMatch(/Submitted ✓/);
   });
 });
 
-describe('RunCard rendering', () => {
-  it('renders a card with title/company and the state label', () => {
-    render(<RunCard row={row({ state: 'filling' })} expanded={false} />);
-    expect(screen.getByText('Acme Corp')).toBeTruthy();
-    expect(screen.getByText(/Filling ●/)).toBeTruthy();
+describe('RunStatusCard rendering (r33 — the grouped Option A card)', () => {
+  it('renders a card with title/company and the state pill', () => {
+    render(<RunStatusCard rows={[row({ state: 'filling' })]} runLive />);
+    expect(screen.getByText('Acme Corp — Senior Engineer')).toBeTruthy();
+    expect(screen.getByText('Running')).toBeTruthy();
   });
 
-  it('collapsed by default; ONLY the active job expanded', () => {
-    const { container } = render(<RunCard row={row({ state: 'filling' })} expanded={false} events={[ev({})]} />);
-    expect(container.querySelector('.activity-list')).toBeNull();
+  it('the featured row wins the header; other rows render as chips', () => {
+    const rows = [
+      row({ job_id: 'j1', state: 'filling', company: 'Acme Corp', title: 'Senior Engineer' }),
+      row({ job_id: 'j2', state: 'queued', company: 'Mochi', title: 'Backend Engineer' })
+    ];
+    const { container } = render(<RunStatusCard rows={rows} runLive />);
+    expect(featuredRowFor(rows)!.job_id).toBe('j1');
+    expect(screen.getByTestId('rss-chip-j2').textContent).toBe('⏳ Queued: Mochi — Backend Engineer');
+    expect(container.textContent).toContain('Acme Corp — Senior Engineer');
+  });
 
-    const { container: open } = render(
-      <RunCard row={row({ state: 'filling' })} expanded events={[ev({}), ev({ status: 'completed', humanReadable: 'Reading the application form', operation: 'extractFormFields' })]} />
+  it('activity shows for the featured job when expanded (auto-expands while filling)', () => {
+    const { container } = render(
+      <RunStatusCard
+        rows={[row({ state: 'filling' })]}
+        runLive
+        runId="run-3"
+        events={[ev({}), ev({ status: 'completed', humanReadable: 'Reading the application form', operation: 'extractFormFields' })]}
+      />
     );
-    expect(open.querySelector('.activity-list')).not.toBeNull();
-    expect(open.textContent).toContain('Reading the application form');
+    expect(container.querySelector('.activity-list')).not.toBeNull();
+    expect(container.textContent).toContain('Reading the application form');
   });
 
-  it('failed card shows the failure taxonomy label', () => {
-    render(<RunCard row={row({ state: 'failed', error: 'infra failure: apply process died' })} expanded={false} />);
-    expect(screen.getByText(/Failed ✗/)).toBeTruthy();
+  it('failed featured row shows the failure reason as the context line', () => {
+    render(
+      <RunStatusCard
+        rows={[row({ state: 'failed', error: 'infra failure: apply process died' })]}
+        runLive={false}
+      />
+    );
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText('Failed: infra failure: apply process died')).toBeTruthy();
   });
 });
 
@@ -83,9 +103,9 @@ describe('needs-you inline in the card', () => {
   it('renders the blocker question inside the card with input + Answer & continue', () => {
     const onContinue = vi.fn();
     render(
-      <RunCard
-        row={row({ state: 'awaiting-review' })}
-        expanded
+      <RunStatusCard
+        rows={[row({ state: 'awaiting-review' })]}
+        runLive
         blocker={{ jobId: 'j1', kind: 'needs-user', message: 'Are you authorized to work in the US?' }}
         onContinue={onContinue}
       />
@@ -100,9 +120,9 @@ describe('needs-you inline in the card', () => {
   it('continueJob IPC releases it — onContinue wired to blocker-continue path', () => {
     const onContinue = vi.fn();
     render(
-      <RunCard
-        row={row({ state: 'awaiting-review' })}
-        expanded
+      <RunStatusCard
+        rows={[row({ state: 'awaiting-review' })]}
+        runLive
         blocker={{ jobId: 'j1', kind: 'captcha', message: 'Solve the CAPTCHA' }}
         onContinue={onContinue}
       />
@@ -113,9 +133,10 @@ describe('needs-you inline in the card', () => {
 });
 
 describe('stop from the card', () => {
-  it('footer [Stop run] fires the stop callback (epoch transaction path)', () => {
+  it('the Stop run BUTTON fires the stop callback (epoch transaction path)', () => {
     const onStop = vi.fn();
-    render(<RunCard row={row({ state: 'filling' })} expanded onStop={onStop} />);
+    render(<RunStatusCard rows={[row({ state: 'filling' })]} runLive onStop={onStop} />);
+    expect(screen.getByTestId('run-card-stop').tagName).toBe('BUTTON');
     fireEvent.click(screen.getByTestId('run-card-stop'));
     expect(onStop).toHaveBeenCalledTimes(1);
   });

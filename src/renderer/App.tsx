@@ -45,7 +45,8 @@ import type { ApplicationRow } from '../main/apply-queue';
 import { ApplyErrorBoundary } from './apply-error-boundary';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import { dropRunningActivity, runningExecutionIds } from './activity-stop';
-import RunCard, { applyEventBelongsTo, RunDetachPill, runCounts } from './RunCard';
+import RunStatusCard from './RunStatusCard';
+import { applyEventBelongsTo, RunDetachPill, runCounts } from './RunCard';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
 import { MemoizedMessageRow } from './message-row';
@@ -1554,20 +1555,16 @@ export default function App(): React.ReactElement {
               <div className="bubble">{s}</div>
             </div>
           ))}
-          {/* Batch 2 (C-Hybrid steps 3-5): live run cards, EPHEMERAL timeline
-              items rendered from the apply:queue broadcast — never persisted
-              as messages; history comes from the ledger. Only this run's own
-              conversation shows them. Collapsed by default; ONLY the active
-              (filling) job's card is expanded. Blockers render inline in the
-              card instead of the modal; [Stop run] fires the epoch txn. */}
+          {/* r33 (the owner-approved Option A): ONE grouped run-status card
+              replaces the scattered cluster (the bare Detach link, the jammed
+              "Failed ✗Joko" headers, the "Needs you ⏸" line, the Stop-run link
+              footer). Ephemeral timeline item from the apply:queue broadcast —
+              never persisted; history comes from the ledger. Only this run's
+              own conversation shows it. The expandable body keeps the live
+              activity + the inline needs-you blocker; [Stop run] fires the
+              epoch txn; [⤢ Detach] keeps the #403 live-run gate. */}
           {runChat && activeId === runChat.chatId && (
             <div className="run-cards" data-testid="run-cards">
-              {/* Issue #403: the Detach affordance (and the detached re-attach
-                  pill) is a LIVE-run control — it only renders while main's
-                  control table says the run is live (same gate as the run
-                  indicator, #340). After the run ends the cards collapse to
-                  their terminal summary; unrelated new chat messages must not
-                  resurrect the control. */}
               {runLive && runDetached ? (
                 (() => {
                   const c = runCounts(applyQueue);
@@ -1581,37 +1578,13 @@ export default function App(): React.ReactElement {
                     />
                   );
                 })()
-              ) : runLive ? (
-                <button
-                  type="button"
-                  className="link-btn"
-                  data-testid="run-detach"
-                  onClick={() => setRunDetached(true)}
-                >
-                  Detach
-                </button>
-              ) : null}
-              {!runDetached &&
-                applyQueue.map((r) => (
-                <RunCard
-                  key={r.job_id}
-                  row={r}
-                  expanded={
-                    // Issue #362: exactly ONE card is expanded — the active one
-                    // (filling, or awaiting-review so the "Needs you ⏸" blocker
-                    // is visible without a click).
-                    (r.state === 'filling' || r.state === 'awaiting-review') &&
-                    !applyQueue.some(
-                      (o) =>
-                        o !== r &&
-                        (o.state === 'filling' || o.state === 'awaiting-review') &&
-                        applyQueue.indexOf(o) < applyQueue.indexOf(r)
-                    )
-                  }
-                  events={activityEvents.filter(
-                    (e) => e.executionId === `apply-${runChat.runId}-${r.job_id}` || e.executionId === r.job_id
-                  )}
-                  blocker={applyBlocker?.jobId === r.job_id ? applyBlocker : null}
+              ) : !runDetached && applyQueue.length > 0 ? (
+                <RunStatusCard
+                  rows={applyQueue}
+                  runLive={runLive}
+                  runId={runChat.runId}
+                  events={activityEvents}
+                  blocker={applyBlocker}
                   onContinue={(jobId, answer) => {
                     void window.jobly.continueAfterBlocker(jobId);
                     setApplyBlocker(null);
@@ -1621,8 +1594,9 @@ export default function App(): React.ReactElement {
                     });
                   }}
                   onStop={() => void stopEntireRun()}
+                  onDetach={() => setRunDetached(true)}
                 />
-              ))}
+              ) : null}
             </div>
           )}
           <AgentActivity events={activityEvents} running={streaming} />
