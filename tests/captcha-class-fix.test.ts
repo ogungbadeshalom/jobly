@@ -134,13 +134,16 @@ describe('r31 — the 2Captcha job must match the widget class', () => {
 });
 
 /** ── 3+4. The agent flow: fill-time deferral, submit-flow solve ───────── */
-
+// r32: these tests exercise the RENDER-EVIDENCE path on an UNKNOWN ATS
+// flavor (no override-table entry — the honest no-guess refusal and the
+// lazy-render anchor classification live there). The Ashby flavor itself is
+// pinned by the per-ATS override (tests/captcha-ats-override.test.ts).
 const JOB = {
   id: 'j31',
   title: 'Senior Software Engineer',
-  company: 'Joko',
-  url: FORM_URL,
-  source: 'ashby'
+  company: 'Unk',
+  url: 'https://ats.example/j31/apply',
+  source: 'unknown'
 };
 
 interface Fx {
@@ -149,14 +152,15 @@ interface Fx {
   activities: Array<{ operation: string; detail?: string }>;
 }
 
-function makeFixture(): { fx: Fx; page: Page; setPhase: (p: 'fill' | 'submit') => void } {
+function makeFixture(pageUrl: string): { fx: Fx; page: Page; setPhase: (p: 'fill' | 'submit') => void } {
   const fx: Fx = { events: [], inphpParams: [], activities: [] };
   let phase: 'fill' | 'submit' = 'fill';
+  let injectedToken = '';
   const page: Partial<Page> = {
     goto: (async () => {
       fx.events.push('goto');
     }) as unknown as Page['goto'],
-    url: () => FORM_URL,
+    url: () => pageUrl,
     isClosed: () => false,
     close: (async () => {}) as unknown as Page['close'],
     waitForLoadState: (async () => {}) as never,
@@ -188,6 +192,12 @@ function makeFixture(): { fx: Fx; page: Page; setPhase: (p: 'fill' | 'submit') =
       return api as never;
     }) as unknown as Page['locator'],
     evaluate: (async (fn: unknown, arg: unknown) => {
+      if (typeof arg === 'string') {
+        // hasInjectedCaptchaToken — the response-field probe (r32): the
+        // field id arrives as a plain string arg.
+        fx.events.push('tokenProbe');
+        return injectedToken !== '';
+      }
       const a = arg as { kind?: string; fieldId?: string } | null;
       if (a && typeof a === 'object' && a.kind === 'hiddenCheck') {
         return { present: true, hidden: false };
@@ -195,13 +205,14 @@ function makeFixture(): { fx: Fx; page: Page; setPhase: (p: 'fill' | 'submit') =
       if (a && typeof a === 'object' && typeof a.fieldId === 'string') {
         // injectCaptchaToken — the token landed (the response textarea exists
         // once the widget rendered).
+        injectedToken = 'TOKCB';
         fx.events.push('inject');
         return true;
       }
       if (a && typeof a === 'object' && a.kind === 'requiredEmpty') return [];
       const src = typeof fn === 'string' ? fn : (fn as { toString(): string }).toString();
       if (src.includes('formPresent')) {
-        return { url: FORM_URL, formPresent: false, success: true, errors: [] };
+        return { url: pageUrl, formPresent: false, success: true, errors: [] };
       }
       if (typeof fn === 'string') {
         return {
@@ -263,7 +274,7 @@ function stubSolverFetch(fx: Fx): void {
 
 describe('r31 — the agent flow (fill-time deferral → submit-flow solve)', () => {
   it('at fill time the ambiguous enterprise class (no anchor, no action) sends NO v3 job — the run defers', async () => {
-    const { fx, page } = makeFixture();
+    const { fx, page } = makeFixture(JOB.url);
     const dir = mkdtempSync(join(tmpdir(), 'jobly-captcha-class-'));
     dirs.push(dir);
     const store = await ApplyStore.create(join(dir, 'apply.db'));
@@ -283,7 +294,7 @@ describe('r31 — the agent flow (fill-time deferral → submit-flow solve)', ()
   });
 
   it('the submit flow classifies the lazy-rendered anchor and solves the enterprise checkbox BEFORE the click', async () => {
-    const { fx, page, setPhase } = makeFixture();
+    const { fx, page, setPhase } = makeFixture(JOB.url);
     const dir = mkdtempSync(join(tmpdir(), 'jobly-captcha-class-'));
     dirs.push(dir);
     const store = await ApplyStore.create(join(dir, 'apply.db'));
@@ -311,7 +322,7 @@ describe('r31 — the agent flow (fill-time deferral → submit-flow solve)', ()
     const params = fx.inphpParams[0]!;
     expect(params.enterprise).toBe('1');
     expect(params.googlekey).toBe(SITEKEY);
-    expect(params.pageurl).toBe(FORM_URL);
+    expect(params.pageurl).toBe(JOB.url);
     expect(params.version).toBeUndefined();
     expect(params.min_score).toBeUndefined();
     // The token was injected into the live widget before the click.

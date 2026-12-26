@@ -457,7 +457,9 @@ import {
   pollForOtp
 } from './apply-otp';
 import {
+  ATS_CAPTCHA_CLASS_OVERRIDES,
   extractCaptchaWidget,
+  hasInjectedCaptchaToken,
   injectCaptchaToken,
   solveCaptcha
 } from './captcha-solver';
@@ -1996,6 +1998,25 @@ export class ApplyAgent {
       });
       return false;
     }
+    // r32: a token already sits in the live response field (the fill-time
+    // solve landed) — never re-solve at submit time (a second 2Captcha job
+    // would stall the submit 60-180s and pay twice for the same widget). A
+    // fresh page / re-drive starts empty and re-solves normally.
+    if (await hasInjectedCaptchaToken(page, widget.kind)) return true;
+    // r32 (r25b #434): the per-ATS job-class override — a known-ATS flavor
+    // PINS the job class (the r21diag measurement: the widget class is
+    // per-site constant), bypassing the render-evidence refusal when the
+    // render provides no class evidence. The pin resets any inferred class
+    // flags and applies the table entry; flavors with no table entry keep
+    // the honest no-guess refusal below (the render-evidence detection stays
+    // the fallback for unknown flavors).
+    const ats = fingerprintAts(
+      this.destinationUrl(jobId) ?? this.deps.applyStore.getByJobId(jobId)?.url ?? ''
+    );
+    const classOverride = ATS_CAPTCHA_CLASS_OVERRIDES[ats];
+    const pinned = classOverride
+      ? { ...widget, recaptchaV3: undefined, checkbox: undefined, ...classOverride }
+      : widget;
     // r31 (r21-diag #434): the AMBIGUOUS enterprise class — the widget
     // exists (the config blob) but its class is undetermined at THIS render
     // (the lazy checkbox has not rendered — no anchor — and there is no
@@ -2003,14 +2024,15 @@ export class ApplyAgent {
     // here and the workers burned ~157-180s before
     // ERROR_CAPTCHA_UNSOLVABLE. Never guess: defer — the submit-flow
     // extraction re-classifies once the widget actually renders (the anchor
-    // checkbox appears only in the submit flow, measured).
-    if (widget.kind === 'recaptcha' && widget.enterprise && !widget.checkbox && widget.recaptchaV3 !== true) {
+    // checkbox appears only in the submit flow, measured). r32: this
+    // refusal now fires ONLY for flavors without an override-table entry.
+    if (pinned.kind === 'recaptcha' && pinned.enterprise && !pinned.checkbox && pinned.recaptchaV3 !== true) {
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'tool_failed',
         operation: 'captchaClassDeferred',
         detail:
-          'enterprise recaptcha widget with no class evidence in this render (no anchor checkbox, no action/min_score config) — the solve is deferred to the submit flow, where the lazy render exposes the widget class'
+          'enterprise recaptcha widget with no class evidence in this render (no anchor checkbox, no action/min_score config) and no per-ATS class override — the solve is deferred to the submit flow, where the lazy render may expose the widget class'
       });
       return false;
     }
@@ -2024,19 +2046,19 @@ export class ApplyAgent {
     try {
       const token = await solveCaptcha({
         apiKey,
-        kind: widget.kind,
-        sitekey: widget.sitekey,
+        kind: pinned.kind,
+        sitekey: pinned.sitekey,
         pageUrl,
         // r18 (#434 gap 2): v3 widgets must submit the v3 job type — 2Captcha
         // rejects the v2-style job for a score-based recaptcha (~27s live).
-        recaptchaV3: widget.recaptchaV3 === true,
+        recaptchaV3: pinned.recaptchaV3 === true,
         // r23: the ENTERPRISE flavor (grecaptcha.enterprise measured on
         // Ashby) — flags the in.php job with enterprise=1.
-        enterprise: widget.enterprise === true,
+        enterprise: pinned.enterprise === true,
         // r31 (r21-diag #434): a checkbox widget gets the enterprise
         // CHECKBOX job — the solver hard-refuses version=v3 for it.
-        checkbox: widget.checkbox === true,
-        action: widget.action,
+        checkbox: pinned.checkbox === true,
+        action: pinned.action,
         // r18: the solver's own default is 240s — passing a hard 120s here
         // overrode the bump on every production call.
         deadlineMs: this.deps.captchaSolverOptions?.deadlineMs,
