@@ -90,7 +90,7 @@ describe('managed-widget detection (in-page script, jsdom)', () => {
 });
 
 describe('driveManagedWidget (fake page, behavior)', () => {
-  function fakePage() {
+  function fakePage(widgetValue: string | null) {
     const calls: string[] = [];
     const hidden = { value: '' };
     const page = {
@@ -100,6 +100,11 @@ describe('driveManagedWidget (fake page, behavior)', () => {
         if (a.kind === 'managedSync') {
           hidden.value = a.value as string;
           return true;
+        }
+        if (a.kind === 'managedVerify') {
+          // r20 (#451 companion): the widget's LIVE value after the drive —
+          // null = no verification available; '' = the value did not stick.
+          return { value: widgetValue };
         }
         return null;
       },
@@ -119,7 +124,7 @@ describe('driveManagedWidget (fake page, behavior)', () => {
   }
 
   it('clicks, clears, per-char types, presses Enter, and syncs the hidden companion', async () => {
-    const page = fakePage();
+    const page = fakePage('Amsterdam'); // the value stuck on the widget
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
     expect(ok).toBe(true);
     expect(page.calls).toEqual([
@@ -131,8 +136,20 @@ describe('driveManagedWidget (fake page, behavior)', () => {
     expect(page.hidden.value).toBe('Amsterdam');
   });
 
+  it('reports FALSE when the driven value did not stick on the widget (r20)', async () => {
+    const page = fakePage(''); // the controlled widget reset the value
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
+    expect(ok).toBe(false);
+  });
+
+  it('reports FALSE when the widget value cannot be verified', async () => {
+    const page = fakePage(null);
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
+    expect(ok).toBe(false);
+  });
+
   it('returns false when nothing is marked (never drives blind)', async () => {
-    const page = fakePage();
+    const page = fakePage('Amsterdam');
     (page as { evaluate: unknown }).evaluate = async () => ({ marked: false });
     const ok = await driveManagedWidget(page as never, 'email', 'x');
     expect(ok).toBe(false);

@@ -604,3 +604,112 @@ export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: stri
   await docBtn.click();
   return { ok: true };
 }
+
+/** ── Issue #451 — evidence-based submit verification ───────────────────────
+ * A click completing the path is NOT evidence the ATS accepted the POST
+ * (r20: the ledger said "Submitted ✓" while the live form sat filled and
+ * unposted). After the click, the live page must show EVIDENCE:
+ *  - navigation to a different URL (a confirmation route), or
+ *  - DOM success markers, or
+ *  - at minimum the form's absence with no validation errors.
+ * Anything unverifiable is UNKNOWN — the #306 two-phase honesty. */
+
+export interface PostSubmitEvidence {
+  url: string;
+  formPresent: boolean;
+  success: boolean;
+  errors: string[];
+}
+
+/** Self-contained in-page probe (page.evaluate serializes its source). */
+export const POST_SUBMIT_EVIDENCE_SCRIPT = (): PostSubmitEvidence => {
+  const url = window.location.href;
+  const form = document.querySelector('form');
+  const controls = document.querySelectorAll('input, textarea, select').length;
+  const body = String(
+    document.body?.innerText || document.body?.textContent || ''
+  );
+  const success =
+    /(thank(s)? you|confirmation|application (has been )?(received|submitted|sent)|we('| a)?ll be in touch|your application has)/i.test(
+      body
+    );
+  const errors = Array.from(
+    document.querySelectorAll('[role=alert], .error, [class*="error" i], [aria-invalid="true"]')
+  )
+    .map((e) => (e.textContent || '').trim())
+    .filter((t) => t.length > 0 && t.length < 300);
+  return {
+    url,
+    formPresent: !!form || controls > 0,
+    success,
+    errors: errors.slice(0, 5)
+  };
+};
+
+export type SubmitEvidenceVerdict = {
+  kind: 'submitted' | 'failed' | 'unknown';
+  reason?: string;
+};
+
+/** Pure verdict over the post-click evidence. `preUrl` is the page URL the
+ * click was issued on. */
+export function submitEvidenceVerdict(
+  preUrl: string,
+  ev: PostSubmitEvidence | null | undefined
+): SubmitEvidenceVerdict {
+  if (!ev) {
+    return {
+      kind: 'unknown',
+      reason: 'no post-submit evidence could be read from the page'
+    };
+  }
+  const sameUrl =
+    ev.url.replace(/\/+$/, '') === preUrl.replace(/\/+$/, '');
+  if (!sameUrl || ev.success) return { kind: 'submitted' };
+  if (!ev.formPresent && ev.errors.length === 0) return { kind: 'submitted' };
+  if (ev.formPresent && ev.errors.length > 0) {
+    return {
+      kind: 'failed',
+      reason: 'the form rejected the submission: ' + ev.errors.join(' | ')
+    };
+  }
+  return {
+    kind: 'unknown',
+    reason:
+      'the form is still present with no success or validation evidence — acceptance unverifiable'
+  };
+}
+
+/** In-page: the LIVE values of the required fields (by scraped id). A radio
+ * group counts as filled when any radio with its name is checked; a field
+ * whose primary handle misses falls back to the managed-widget mark (Ashby's
+ * location answer is keyed by an orphan uuid — r19/r20). Resume ids are
+ * skipped by the caller — the resume requirement is covered by attachment
+ * (#449's field-ID rigor). */
+export const REQUIRED_EMPTY_SCRIPT = (a: {
+  kind: string;
+  ids: string[];
+}): string[] => {
+  const empties: string[] = [];
+  for (const id of a.ids) {
+    const idEsc = id.replace(/"/g, '\\"');
+    let el = document.querySelector(
+      '[name="' + idEsc + '"], [id="' + idEsc + '"]'
+    ) as HTMLInputElement | null;
+    if (!el) {
+      el = document.querySelector('[data-jobly-managed-target="1"]') as
+        | HTMLInputElement
+        | null;
+    }
+    if (!el) continue; // not present on the page — presence gates live elsewhere
+    if (el instanceof HTMLInputElement && el.type === 'radio') {
+      const checked = document.querySelector(
+        'input[type=radio][name="' + idEsc + '"]:checked'
+      );
+      if (!checked) empties.push(id);
+      continue;
+    }
+    if (!(el.value ?? '').trim()) empties.push(id);
+  }
+  return empties;
+};
