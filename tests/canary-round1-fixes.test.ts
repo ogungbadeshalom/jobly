@@ -286,7 +286,7 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
       evaluate: async (fn: unknown, arg: unknown) => {
         const a = arg as { kind?: string; sel?: string; value?: string } | null;
         if (a?.kind === 'hiddenCheck') return { present: true, hidden: true };
-        if (a?.kind === 'managedSync') return true;
+        if (a?.kind === 'managedSync') return false; // the commit REFUSES — the run fails at the fill
         if (typeof fn === 'string') {
           // The scrape (collectFields source): the hidden form scrapes fine
           // (the fields exist in the DOM even hidden).
