@@ -1607,7 +1607,15 @@ export class ApplyAgent {
         const field = scrape.fields.find((f) => f.id === fieldId)!;
         return { field, value, source: 'profile' as const };
       });
-      const allMapped = [...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped];
+      const allMappedUnfiltered = [...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped];
+      // Endurance find: the tiers overlap — recipe + resolver + LLM can map
+      // the SAME field id, so allMapped carried duplicate entries and the
+      // fill loop (and lastFillPlan) reported/filled the same field twice.
+      // The fill loop's LAST tier wins on the page — keep exactly the final
+      // entry per field id (page-truth), one fill per field.
+      const lastById = new Map<string, (typeof allMappedUnfiltered)[number]>();
+      for (const m of allMappedUnfiltered) lastById.set(m.field.id, m);
+      const allMapped = allMappedUnfiltered.filter((m) => lastById.get(m.field.id) === m);
       const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
       if (textFills.length > 0) {
 
