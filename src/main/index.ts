@@ -607,7 +607,8 @@ async function initStore(): Promise<void> {
         step: 'EXCLUDED-SKIP',
         result: 'excluded-skipped',
         taxonomy: null,
-        detail: 'excluded — never opened'
+        detail: 'excluded — never opened',
+        url: row.url
       });
     },
     // Issue #157 hook 4: company-history lookup — memory facts about the
@@ -710,7 +711,7 @@ async function initStore(): Promise<void> {
       }
       // PR-J: per-application journal — one line per terminal step with the
       // honest taxonomy value alongside the free-form detail.
-      if (row && applyJournal && (state === 'failed' || state === 'submitted' || state === 'unknown-submit')) {
+      if (row && applyJournal && (state === 'failed' || state === 'submitted' || state === 'unknown-submit' || state === 'awaiting-review')) {
         applyJournal.append({
           jobId,
           title: row.title,
@@ -718,7 +719,9 @@ async function initStore(): Promise<void> {
           step: state.toUpperCase(),
           result: state,
           taxonomy: state === 'failed' ? classifyTaxonomy(row.error) : null,
-          detail: row.error || undefined
+          detail: row.error || undefined,
+          // Item 1 (ATS evidence baseline): the per-ATS report groups on this.
+          url: row.url
         });
       }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
@@ -775,6 +778,26 @@ async function initStore(): Promise<void> {
             safeSend([win], 'apply:job-log', {
               jobId: event.executionId,
               entry: { ts: stamped.timestamp, kind: event.type, message }
+            });
+          }
+        }
+        // Item 1 (ATS evidence baseline): journal every FAILED STEP with the
+        // ATS fingerprint, so the per-ATS report can say "Workday fails at
+        // waitForFormReady 80% of the time" instead of "success rate is low".
+        // Only rows that exist in the queue journal (this filters out
+        // chat/search executions and transient ids).
+        if (applyJournal && event.type === 'tool_failed') {
+          const stepRow = applyStore?.getByJobId(event.executionId);
+          if (stepRow) {
+            applyJournal.append({
+              jobId: event.executionId,
+              title: stepRow.title,
+              company: stepRow.company,
+              step: event.operation,
+              result: 'failed',
+              taxonomy: classifyTaxonomy(event.detail ?? ''),
+              detail: event.detail,
+              url: stepRow.url
             });
           }
         }

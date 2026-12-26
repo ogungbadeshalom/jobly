@@ -155,6 +155,12 @@ export interface ApplicationRow {
    * null (the no-resume case); a local score always outranks it.
    */
   ceFitScore: number | null;
+  /**
+   * Item 1 (ATS evidence baseline): fingerprintAts(url) of this row's
+   * application URL ('workday' | 'greenhouse' | … | 'unknown'). Backfilled
+   * from the url for legacy rows at migration time.
+   */
+  ats: string | null;
   created_at: string;
   updated_at: string;
   /** PR-A: run that claimed this row ('' when unclaimed). */
@@ -181,6 +187,8 @@ interface RawRow {
   fit_score: number | null;
   /** Issue #423: server cross-encoder fit (0-1), null when unscored. */
   ce_fit_score: number | null;
+  /** Item 1: fingerprintAts(url) of the row's application URL. */
+  ats: string | null;
   interview_preview: string | null;
   run_id: string | null;
   epoch: number | null;
@@ -204,6 +212,7 @@ function mapRow(r: RawRow): ApplicationRow {
     excluded: r.excluded,
     fitScore: r.fit_score ?? null,
     ceFitScore: r.ce_fit_score ?? null,
+    ats: r.ats ?? null,
     interview_preview: r.interview_preview ?? '',
     run_id: r.run_id ?? '',
     epoch: r.epoch ?? 0,
@@ -284,6 +293,7 @@ export class ApplyStore {
     this.ensurePausedState();
     this.ensureUnknownSubmitState();
     this.ensureCeFitScoreColumn();
+    this.ensureAtsColumn();
     this.db.run(`
       CREATE TABLE IF NOT EXISTS applications (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,6 +309,7 @@ export class ApplyStore {
         interview_preview TEXT NOT NULL DEFAULT '',
         fit_score INTEGER,
         ce_fit_score INTEGER,
+        ats TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -408,6 +419,30 @@ export class ApplyStore {
     const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
     if (cols.length === 0 || cols.some((c) => c.name === 'ce_fit_score')) return;
     this.db.run('ALTER TABLE applications ADD COLUMN ce_fit_score INTEGER');
+  }
+
+  /**
+   * Item 1 (ATS evidence baseline): every row carries its ATS fingerprint.
+   * ADD COLUMN for legacy dbs, then BACKFILL from each row's url in JS (the
+   * fingerprint is a regex classifier, not SQL) so the historical queue
+   * feeds the per-ATS report too.
+   */
+  private ensureAtsColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0) return;
+    if (!cols.some((c) => c.name === 'ats')) {
+      this.db.run('ALTER TABLE applications ADD COLUMN ats TEXT');
+    }
+    const missing = this.all<{ job_id: string; url: string }>(
+      'SELECT job_id, url FROM applications WHERE ats IS NULL'
+    );
+    for (const row of missing) {
+      this.db.run('UPDATE applications SET ats = ? WHERE job_id = ?', [
+        fingerprintAts(row.url),
+        row.job_id
+      ]);
+    }
+    if (missing.length > 0) this.flush();
   }
 
   /**
@@ -602,8 +637,8 @@ export class ApplyStore {
       return { enqueued: false, reason: `duplicate of existing application (${dup[0].job_id})` };
     }
     this.db.run(
-      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score, ce_fit_score)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)
+      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score, ce_fit_score, ats)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)
        ON CONFLICT(job_id) DO UPDATE SET
          title = excluded.title,
          company = excluded.company,
@@ -616,6 +651,7 @@ export class ApplyStore {
          excluded = 0,
          fit_score = excluded.fit_score,
          ce_fit_score = excluded.ce_fit_score,
+         ats = excluded.ats,
          updated_at = datetime('now')`,
       [
         job.id,
@@ -628,7 +664,8 @@ export class ApplyStore {
           : null,
         typeof job.ceFitScore === 'number' && Number.isFinite(job.ceFitScore)
           ? job.ceFitScore
-          : null
+          : null,
+        ats
       ]
     );
     this.flush();
