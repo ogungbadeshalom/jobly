@@ -251,6 +251,47 @@ export function responseFieldId(kind: CaptchaKind): string {
 }
 
 /**
+ * r32 (r25b #434): the per-ATS job-class override TABLE — data, like the
+ * ats-resolver selector maps; new ATS flavors are added as data entries, not
+ * code. The r21diag CDP measurement proved the widget class is PER-SITE
+ * CONSTANT (Ashby forms are ALWAYS the enterprise checkbox — the 256×60
+ * anchor iframe + the grecaptcha.enterprise API), but some render variants
+ * expose NO class evidence in the DOM (no anchor marker, no action/min_score)
+ * where the render-evidence detection honestly refuses to guess (r25b: the
+ * click went out tokenless, the row unknown-submit). A known-ATS entry PINS
+ * the job class, bypassing that refusal. Flavors with no entry keep the
+ * honest no-guess refusal — the render-evidence detection stays the fallback.
+ */
+export const ATS_CAPTCHA_CLASS_OVERRIDES: Record<
+  string,
+  Pick<CaptchaWidget, 'kind' | 'recaptchaV3' | 'checkbox' | 'enterprise'>
+> = {
+  // r21diag measured live on the Joko/Ashby form: the widget is always the
+  // VISIBLE ENTERPRISE CHECKBOX — the job is enterprise=1 (userrecaptcha +
+  // googlekey + pageurl = the form url), NEVER the score-based v3 job.
+  ashby: { kind: 'recaptcha', checkbox: true, enterprise: true }
+};
+
+/**
+ * r32: whether the widget's response field already holds a token on the LIVE
+ * page. The solve is skipped when one sits there — a fill-time solve must
+ * not be repeated at submit time (the second 2Captcha job would stall the
+ * submit 60-180s and pay twice for the same widget). A fresh page / re-drive
+ * starts empty and re-solves normally. Best-effort: any page error resolves
+ * to false (the solve proceeds).
+ */
+export async function hasInjectedCaptchaToken(page: PageLike, kind: CaptchaKind): Promise<boolean> {
+  try {
+    return (await page.evaluate((fieldId: string) => {
+      const el = document.getElementById(fieldId) as HTMLTextAreaElement | null;
+      return !!el && el.value.trim() !== '';
+    }, responseFieldId(kind))) as unknown as boolean;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Submit the captcha to 2Captcha, poll until ready, resolve the token.
  * Rejects on ERROR_* responses or when the deadline passes.
  */
