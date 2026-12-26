@@ -128,6 +128,21 @@ export const MANAGED_WIDGET_VERIFY_SCRIPT = (a: { kind: string }): { value: stri
   return { value: w ? (w.value ?? '') : '' };
 };
 
+/** In-page: the geometric-visibility check for a scraped field handle —
+ * r29 (#463): Recruitee's form renders every field 0×0 / offsetParent null
+ * behind a display:none ANCESTOR (the fields' own style is visible), which
+ * makes locator.fill wait for actionability and throw. The check reports the
+ * measured hiding so the fill path can route to the native-setter commit. */
+export const HIDDEN_FIELD_CHECK_SCRIPT = (a: {
+  kind: string;
+  sel: string;
+}): { present: boolean; hidden: boolean } => {
+  const el = document.querySelector(a.sel) as HTMLElement | null;
+  if (!el) return { present: false, hidden: false };
+  const r = el.getBoundingClientRect();
+  return { present: true, hidden: r.width === 0 && r.height === 0 };
+};
+
 /** In-page: find the type-ahead dropdown option matching the typed value
  * (exact or prefix, case-insensitive) and CLICK it. One shot — the NODE side
  * polls this (an in-page busy-wait would freeze the page's main thread and

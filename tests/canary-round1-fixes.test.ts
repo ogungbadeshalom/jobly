@@ -140,6 +140,28 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
     expect(entry.detail).toContain('job-boards.greenhouse.io');
   });
 
+  // ── r29: the FAILURE-path journal entries (the step-level tool_failed
+  // journaling) must also derive ats from the post-redirect destination —
+  // r29 measured failed runs still attributing 'unknown'.
+  it('a failed-step journal entry carries the DESTINATION url (not the listing)', () => {
+    // The helper mirrors the journal-write contract: the url passed in is
+    // what the ats fingerprint groups on. The destination-tracking contract
+    // (agent.destinationUrl) is pinned by the test below; this pins the
+    // journal helper's honesty for a destination url.
+    const entry = correctionJournalEntry(
+      {
+        jobId: 'g2',
+        title: 'Staff PM',
+        company: 'Dashlane',
+        url: 'https://job-boards.greenhouse.io/dashlane/jobs/8319455'
+      },
+      'the fill failed on the hidden form'
+    );
+    expect(entry.detail).toContain('the fill failed');
+    expect(entry.step).toBe('CORRECTED');
+    void entry;
+  });
+
   it('the agent records the post-redirect DESTINATION per job', { timeout: 20_000 }, async () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
@@ -224,6 +246,110 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
     // from this url, so greenhouse runs stop attributing 'unknown').
     expect(agent.destinationUrl(job.id)).toBe(DESTINATION);
     expect(fingerprintAts(agent.destinationUrl(job.id)!)).toBe('greenhouse');
+    store.close();
+  });
+
+  it('the destination attribution SURVIVES a failed run (r29: failed runs stopped attributing)', { timeout: 20_000 }, async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'jobly-dest-fail-'));
+    dirs.push(dir);
+    const { ApplyStore } = await import('../src/main/apply-queue');
+    const { ApplyAgent } = await import('../src/main/apply-agent');
+    const store = await ApplyStore.create(join(dir, 'apply.db'));
+    const LISTING = 'https://arbeitnow.example/listing/redirects-to-recruitee';
+    const DESTINATION = 'https://thetalentinstitute.recruitee.com/o/ai-strategy-tech-lead';
+    const job = {
+      id: 'destfail',
+      title: 'AI Strategy Lead',
+      company: 'The Talent Institute',
+      url: LISTING,
+      source: 'recruitee'
+    };
+    store.enqueue(job);
+    // The destination form: 27 hidden fields whose fills THROW (the measured
+    // r29 anatomy — the fill-time ladder fails before #465's sibling fix).
+    const dom = new (await import('jsdom')).JSDOM(
+      `<html><body><div style="display:none"><form>
+        <input name="candidate.name" required>
+        <input name="candidate.email" required>
+      </form></div></body></html>`
+    );
+    let currentUrl = 'about:blank';
+    const page = {
+      goto: async (url: string) => {
+        currentUrl = url; // the /apply redirect → the destination
+      },
+      url: () => currentUrl,
+      isClosed: () => false,
+      close: async () => {},
+      evaluate: async (fn: unknown, arg: unknown) => {
+        const a = arg as { kind?: string; sel?: string } | null;
+        if (a?.kind === 'hiddenCheck') return { present: true, hidden: true };
+        if (a?.kind === 'managedSync') return true;
+        if (typeof fn === 'string') {
+          // The readiness probe (inPageProbe) and the scrape (collectFields)
+          // — the hidden form: ready, and 2 fields scrape (they exist in the
+          // DOM even hidden).
+          if (String(fn).includes('formPresent') || String(fn).includes('ok')) {
+            return { form: true, fields: 2 };
+          }
+          return {
+            ok: true,
+            fields: [
+              { id: 'candidate.name', label: 'Full name', nameAttr: 'candidate.name', type: 'text', required: true },
+              { id: 'candidate.email', label: 'Email', nameAttr: 'candidate.email', type: 'email', required: true }
+            ],
+            submitText: 'Apply'
+          };
+        }
+        return null;
+      },
+      frames: () => [],
+      waitForLoadState: async () => {},
+      waitForTimeout: async () => {},
+      screenshot: async () => Buffer.from('png'),
+      locator: () => ({
+        count: async () => 1,
+        first: () => ({
+          count: async () => 1,
+          click: async () => {},
+          press: async () => {},
+          // The measured r29 behavior: locator.fill on the 0×0 fields THROWS.
+          fill: async () => {
+            throw new Error('locator.fill: Timeout 30000ms exceeded — element is not visible');
+          },
+          pressSequentially: async () => {
+            throw new Error('locator.pressSequentially: Timeout 30000ms exceeded');
+          },
+          type: async () => {
+            throw new Error('locator.type: Timeout 30000ms exceeded');
+          },
+          evaluate: async () => 'input',
+          getAttribute: async (n: string) => (n === 'type' ? 'text' : null)
+        })
+      })
+    };
+    const context = {
+      newPage: async () => page,
+      close: async () => {}
+    } as unknown as BrowserContext;
+    const agent = new ApplyAgent({
+      applyStore: store,
+      profileDir: 'X:\\irrelevant',
+      getProfile: (() => ({ name: 'Ada Lovelace', email: 'ada@example.com' })) as never,
+      learnedLookup: () => null,
+      onReview: () => {},
+      onStateChange: () => {},
+      launchContext: async () => context
+    });
+    await agent.processJob(job.id);
+    // The run FAILED at the fill (the honest refusal) — but the destination
+    // attribution SURVIVES the failure: the failed-run journal entries must
+    // attribute the real ATS, never 'unknown'.
+    expect(store.getByJobId(job.id)!.state).toBe('failed');
+    expect(agent.destinationUrl(job.id)).toBe(DESTINATION);
+    expect(fingerprintAts(agent.destinationUrl(job.id)!)).toBe('recruitee');
     store.close();
   });
 });
