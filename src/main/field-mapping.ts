@@ -35,6 +35,11 @@ export interface FormField {
   type: 'text' | 'textarea' | 'select' | 'checkbox' | 'file' | 'email' | 'tel' | 'url';
   required: boolean;
   options?: string[];
+  /**
+   * Item 3: the Workday semantic contract — data-automation-id, or the
+   * wrapper data-metadata-id for nested textInput widgets. Null when absent.
+   */
+  automationId?: string | null;
 }
 
 export interface MappedField {

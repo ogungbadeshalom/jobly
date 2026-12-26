@@ -129,3 +129,19 @@ export function nextApplyHopAction(input: {
   }
   return { action: 'click', key: candidate.key };
 }
+
+/**
+ * Item 3 — Workday breakage probe: did the FRAME SET change across a hop?
+ * Workday's wizard can move into/out of an iframe between pages; locators
+ * cached against the old frame context die silently. A different frame
+ * count OR any reordered/replaced frame url is a switch.
+ */
+export interface FrameSnapshot {
+  count: number;
+  urls: string[];
+}
+
+export function detectIframeSwitch(before: FrameSnapshot, after: FrameSnapshot): boolean {
+  if (before.count !== after.count) return true;
+  return before.urls.some((url, i) => url !== after.urls[i]);
+}
