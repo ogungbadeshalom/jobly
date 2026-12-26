@@ -74,9 +74,15 @@ describe('sitekey extraction per widget type', () => {
     expect(w).toEqual({
       kind: 'recaptcha',
       sitekey: 'ENTKEY12345678901234567890',
-      recaptchaV3: true,
       enterprise: true
     });
+    // r31 (r21-diag #434): the render param alone is NOT score evidence for
+    // the ENTERPRISE flavor — the old `enterprise + render ⇒ v3` inference
+    // is exactly the class mismatch that made 2Captcha return
+    // ERROR_CAPTCHA_UNSOLVABLE for the checkbox widget (r19/r20/r21-diag).
+    // Without an action/min_score config the class stays undetermined here;
+    // the submit-flow extraction resolves it once the widget renders.
+    expect((w as { recaptchaV3?: boolean }).recaptchaV3).toBeUndefined();
   });
 
   it('extracts the sitekey from the rendered recaptcha iframe k= parameter (r23b shape)', () => {
@@ -88,6 +94,9 @@ describe('sitekey extraction per widget type', () => {
     expect(w).toEqual({
       kind: 'recaptcha',
       sitekey: 'IFRAMEKEY1234567890123456',
+      // r31 (r21-diag #434): a rendered api2/anchor iframe IS the visible
+      // checkbox widget — marked so the solver never sends the score job.
+      checkbox: true,
       enterprise: true
     });
   });
@@ -98,7 +107,13 @@ describe('sitekey extraction per widget type', () => {
       '<script>grecaptcha.enterprise.execute()</script>';
     const w = extractCaptchaWidget(html);
     expect(w).toMatchObject({ kind: 'recaptcha', enterprise: true });
-    expect((w as { recaptchaV3?: boolean }).recaptchaV3).toBe(true);
+    // r31 (r21-diag #434): the MEASURED Joko/Ashby shape — the universal-key
+    // config blob + the enterprise handle, NO extractable action. The old
+    // v3ish inference (the r19/r20 classification) sent the score job here
+    // and the workers returned ERROR_CAPTCHA_UNSOLVABLE. The class is
+    // undetermined without score evidence; the submit-flow extraction
+    // resolves it from the lazy-rendered anchor.
+    expect((w as { recaptchaV3?: boolean }).recaptchaV3).toBeUndefined();
   });
 
   it('still returns null for a render with no extractable variant — the caller records the verdict explicitly', () => {

@@ -1996,6 +1996,24 @@ export class ApplyAgent {
       });
       return false;
     }
+    // r31 (r21-diag #434): the AMBIGUOUS enterprise class — the widget
+    // exists (the config blob) but its class is undetermined at THIS render
+    // (the lazy checkbox has not rendered — no anchor — and there is no
+    // action/min_score config). The old inference submitted a v3 score job
+    // here and the workers burned ~157-180s before
+    // ERROR_CAPTCHA_UNSOLVABLE. Never guess: defer — the submit-flow
+    // extraction re-classifies once the widget actually renders (the anchor
+    // checkbox appears only in the submit flow, measured).
+    if (widget.kind === 'recaptcha' && widget.enterprise && !widget.checkbox && widget.recaptchaV3 !== true) {
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_failed',
+        operation: 'captchaClassDeferred',
+        detail:
+          'enterprise recaptcha widget with no class evidence in this render (no anchor checkbox, no action/min_score config) — the solve is deferred to the submit flow, where the lazy render exposes the widget class'
+      });
+      return false;
+    }
     const pageUrl = page.url();
     this.deps.onActivity?.({
       executionId: jobId,
@@ -2015,6 +2033,9 @@ export class ApplyAgent {
         // r23: the ENTERPRISE flavor (grecaptcha.enterprise measured on
         // Ashby) — flags the in.php job with enterprise=1.
         enterprise: widget.enterprise === true,
+        // r31 (r21-diag #434): a checkbox widget gets the enterprise
+        // CHECKBOX job — the solver hard-refuses version=v3 for it.
+        checkbox: widget.checkbox === true,
         action: widget.action,
         // r18: the solver's own default is 240s — passing a hard 120s here
         // overrode the bump on every production call.
@@ -2311,6 +2332,20 @@ export class ApplyAgent {
         );
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
+      }
+    }
+    // r31 (r21-diag #434): the enterprise checkbox renders LAZILY at submit
+    // time (measured: grecaptcha.enterprise.execute outside the submit flow
+    // throws "No reCAPTCHA clients exist.") — the classification/extraction
+    // runs HERE, in the submit flow, while the rendered anchor is actually
+    // present. No widget in the submit render → no solve attempt (the plain
+    // v3 / invisible cases already resolved at fill time).
+    if (this.deps.captchaApiKey?.()) {
+      const submitHtml = await page
+        .evaluate(() => document.documentElement.outerHTML)
+        .catch(() => '');
+      if (extractCaptchaWidget(String(submitHtml))) {
+        await this.tryAutoSolveCaptcha(jobId, page, String(submitHtml));
       }
     }
     const preClickUrl = page.url();
