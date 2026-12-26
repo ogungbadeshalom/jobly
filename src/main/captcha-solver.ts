@@ -35,6 +35,14 @@ export interface CaptchaWidget {
    * live: execute/ready/enterprise/getPageId). 2Captcha flags enterprise jobs
    * with enterprise=1 (in.php). */
   enterprise?: boolean;
+  /** r31 (r21-diag #434): a VISIBLE CHECKBOX widget — the anchor iframe
+   * (recaptcha/enterprise/anchor or recaptcha/api2/anchor) rendered in the
+   * page. A checkbox widget must NEVER get the score-based v3 job: the
+   * workers return ERROR_CAPTCHA_UNSOLVABLE for the class mismatch (measured
+   * r19/r20/r21-diag, ~157-180s per wasted attempt). The job is the
+   * enterprise checkbox class (enterprise=1, pageurl = the form url, the
+   * sitekey) — never version=v3. */
+  checkbox?: boolean;
 }
 
 /** ── Sitekey extraction (from page HTML) ──────────────────────────────── */
@@ -55,7 +63,10 @@ const V3_RENDER_RE =
 // no render() call, no config blob — the r18 Joko page's second essay form).
 const V3_APIJS_SITEKEY_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)([^&"'\s>]+)/i;
 // v3 executes with an action bound to the token: grecaptcha.execute(key, {action: "..."}).
-const V3_ACTION_RE = /grecaptcha\.execute\([^)]*?\{\s*action\s*:\s*['"]([^'"]+)['"]/i;
+// r31: the ENTERPRISE flavor binds through the enterprise handle —
+// grecaptcha.enterprise.execute(key, {action: "..."}).
+const V3_ACTION_RE =
+  /grecaptcha(?:\.enterprise)?\.execute\([^)]*?\{\s*action\s*:\s*['"]([^'"]+)['"]/i;
 // r23: the ENTERPRISE flavor loads recaptcha/enterprise.js?render=<key> (and
 // the page uses the grecaptcha.enterprise handle — measured live).
 const ENTERPRISE_JS_SITEKEY_RE =
@@ -67,23 +78,69 @@ const IFRAME_K_SITEKEY_RE =
 // The enterprise handle marks the flavor regardless of which variant carried
 // the sitekey (measured live: grecaptcha.enterprise.execute/ready/getPageId).
 const ENTERPRISE_HANDLE_RE = /\bgrecaptcha\.enterprise\b|recaptcha\/enterprise\.js/i;
+// r31 (r21-diag #434): a RENDERED anchor iframe marks the VISIBLE CHECKBOX
+// widget — the enterprise flavor renders it through
+// recaptcha/enterprise/anchor (measured live on the Joko/Ashby form:
+// www.recaptcha.net/recaptcha/enterprise/anchor?ar=1&k=<sitekey> at 256×60
+// + the bframe challenge); the classic v2 checkbox renders through
+// recaptcha/api2/anchor. Either host — www.google.com or www.recaptcha.net —
+// carries the same k= sitekey. The anchor appears only when the widget
+// actually renders (Ashby renders LAZILY at submit time), so its presence is
+// positive class evidence, not an inference.
+const ANCHOR_CHECKBOX_RE =
+  /recaptcha\/(?:enterprise|api2?)\/anchor\?[^"'\s>]*[?&]k=([A-Za-z0-9_-]{20,})/i;
+// r31: positive SCORE evidence — a min_score/score threshold config marks the
+// score-based v3 widget class (with an execute action, the other marker).
+const MIN_SCORE_RE = /\bmin_score["']?\s*[:=]\s*["']?[\d.]+/i;
 
 /** Extract the widget kind + sitekey from widget markup. Null when absent —
- * the CALLER records the no-widget verdict explicitly (never silent). */
+ * the CALLER records the no-widget verdict explicitly (never silent).
+ *
+ * r31 (r21-diag #434) widget-CLASS rules:
+ *  - a RENDERED anchor iframe (recaptcha/enterprise/anchor or
+ *    recaptcha/api2/anchor) = a VISIBLE CHECKBOX widget — `checkbox: true`,
+ *    never the v3 score job;
+ *  - a score-based config (an execute action or a min_score config, no
+ *    anchor) = v3 — the existing score job;
+ *  - the ENTERPRISE flavor with NEITHER marker (the config blob alone —
+ *    Ashby at fill time, before the lazy render) = class UNDETERMINED
+ *    (`recaptchaV3` absent): the old `enterprise + config ⇒ v3` inference
+ *    is exactly the bug that sent the score job to the checkbox widget.
+ *    The submit-flow extraction re-classifies once the widget renders. */
 export function extractCaptchaWidget(html: string): CaptchaWidget | null {
   const enterprise = ENTERPRISE_HANDLE_RE.test(html);
-  const m = DATA_SITEKEY_RE.exec(html) ?? RENDER_SITEKEY_RE.exec(html) ?? CONFIG_SITEKEY_RE.exec(html);
+  const anchorK = ANCHOR_CHECKBOX_RE.exec(html);
+  const checkbox = !!anchorK;
+  const m =
+    DATA_SITEKEY_RE.exec(html) ??
+    RENDER_SITEKEY_RE.exec(html) ??
+    CONFIG_SITEKEY_RE.exec(html) ??
+    anchorK;
   if (!m) {
     // No classic sitekey marker — a v3 page may still declare the sitekey
-    // solely in the api.js/enterprise.js render param. That is a v3 widget
-    // by definition.
+    // solely in the api.js/enterprise.js render param.
     const v3 = V3_APIJS_SITEKEY_RE.exec(html) ?? ENTERPRISE_JS_SITEKEY_RE.exec(html);
     if (v3) {
       const action = V3_ACTION_RE.exec(html)?.[1];
+      if (checkbox) {
+        // The anchor outranks the render param — the RENDERED widget is the
+        // checkbox; the render param merely loaded the script.
+        return {
+          kind: 'recaptcha',
+          sitekey: anchorK![1],
+          checkbox: true,
+          enterprise: enterprise || undefined
+        };
+      }
+      // r31: for the ENTERPRISE flavor a render param alone is NOT score
+      // evidence — Ashby loads enterprise.js?render= AND renders a checkbox
+      // (lazily). v3 needs positive score evidence; otherwise the class
+      // stays undetermined and the submit-flow extraction resolves it.
+      const scoreEvidence = !!action || MIN_SCORE_RE.test(html);
       return {
         kind: 'recaptcha',
         sitekey: v3[1],
-        recaptchaV3: true,
+        recaptchaV3: enterprise ? (scoreEvidence ? true : undefined) : true,
         action,
         enterprise: enterprise || undefined
       };
@@ -95,6 +152,7 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
       return {
         kind: 'recaptcha',
         sitekey: iframe[1],
+        checkbox: checkbox || undefined,
         enterprise: enterprise || undefined
       };
     }
@@ -107,23 +165,38 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
   if (/h-captcha/i.test(m[0]) || /h-captcha/i.test(marker.slice(-200))) {
     return { kind: 'hcaptcha', sitekey: m[1] };
   }
-  if (V3_RENDER_RE.test(html)) {
+  if (checkbox) {
+    // The anchor's k= outranks the classic marker — the anchor is the
+    // RENDERED widget (both carry the same key on the measured page).
+    return {
+      kind: 'recaptcha',
+      sitekey: anchorK![1],
+      checkbox: true,
+      enterprise: enterprise || undefined
+    };
+  }
+  if (!enterprise && V3_RENDER_RE.test(html)) {
     const action = V3_ACTION_RE.exec(html)?.[1];
     return {
       kind: 'recaptcha',
       sitekey: m[1],
       recaptchaV3: true,
       action,
-      enterprise: enterprise || undefined
+      enterprise: undefined
     };
   }
-  // The Ashby universal-key pattern: the config blob + the enterprise handle
-  // is the MEASURED v3-enterprise shape (r19/r20 submitted version=v3 jobs).
-  const v3ish = enterprise && CONFIG_SITEKEY_RE.test(html);
+  // The config-blob path. r31: enterprise + config blob alone is NOT v3 —
+  // v3 needs positive score evidence (an execute action or a min_score
+  // config). Without either, the class is UNDETERMINED (recaptchaV3 absent)
+  // and the submit-flow extraction resolves it once the widget renders.
+  const action = V3_ACTION_RE.exec(html)?.[1];
+  const scoreEvidence = !!action || MIN_SCORE_RE.test(html);
   return {
     kind: 'recaptcha',
     sitekey: m[1],
-    recaptchaV3: v3ish || undefined,
+    recaptchaV3: enterprise ? (scoreEvidence ? true : undefined) : V3_RENDER_RE.test(html) || undefined,
+    action,
+    checkbox: undefined,
     enterprise: enterprise || undefined
   };
 }
@@ -151,6 +224,11 @@ export interface SolveOptions {
   /** r23: the ENTERPRISE flavor — flags the in.php job with enterprise=1
    * (2Captcha's enterprise parameter for both v2 and v3 reCAPTCHA). */
   enterprise?: boolean;
+  /** r31 (r21-diag #434): the widget is a VISIBLE CHECKBOX — hard-refuses
+   * the score job. When set, version=v3/action/min_score are NEVER sent
+   * even if a caller mistakenly passes recaptchaV3 (the class mismatch that
+   * burned 157-180s per attempt on ERROR_CAPTCHA_UNSOLVABLE). */
+  checkbox?: boolean;
   /** Bounded deadline (240s default since r18). */
   deadlineMs?: number;
   pollIntervalMs?: number;
@@ -193,7 +271,9 @@ export async function solveCaptcha(opts: SolveOptions): Promise<string> {
   // r18 (#434 gap 2): 2Captcha's reCAPTCHA v3 job — version=v3 + action
   // (docs: https://2captcha.com/2captcha-api#recaptcha_v3). Without it the
   // worker rejects the job (~27s observed live on Ashby).
-  if (opts.kind === 'recaptcha' && opts.recaptchaV3) {
+  // r31 (r21-diag #434): NEVER for a checkbox widget — the score job for a
+  // checkbox is the measured class mismatch (ERROR_CAPTCHA_UNSOLVABLE).
+  if (opts.kind === 'recaptcha' && opts.recaptchaV3 && !opts.checkbox) {
     params.set('version', 'v3');
     params.set('action', opts.action?.trim() || 'verify');
     // r19: ERROR_CAPTCHA_UNSOLVABLE at the 0.4 default — the docs note
