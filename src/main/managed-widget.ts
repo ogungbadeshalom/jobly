@@ -160,17 +160,20 @@ export const MANAGED_SELECT_SCRIPT = (a: {
 
 /**
  * Drive a managed widget for the scraped field `id` when that id resolves to
- * a hidden/zero-size companion. Returns true ONLY when the drive ran — the
- * caller treats false as "normal fill path". Never throws: a managed-widget
- * attempt that fails mid-drive reports false so the caller's normal ladder
- * still runs.
+ * a hidden/zero-size companion (or an orphan question handle). Tri-state:
+ *  - 'ok'         — the drive ran AND the value stuck on the widget;
+ *  - 'failed'     — the drive ran but the value did NOT stick (r24: report
+ *                   this honestly — the ladder's rungs must not mask it);
+ *  - 'not-marked' — no managed widget for this id; the caller's normal fill
+ *                   path runs.
+ * Never throws.
  */
 export async function driveManagedWidget(
   page: ManagedWidgetPage,
   id: string,
   value: string,
-  opts?: { selectPollMs?: number }
-): Promise<boolean> {
+  opts?: { selectPollMs?: number; verifyPollMs?: number }
+): Promise<'ok' | 'failed' | 'not-marked'> {
   let marked = false;
   try {
     const r = (await page.evaluate(MANAGED_WIDGET_SCRIPT, {
@@ -179,9 +182,9 @@ export async function driveManagedWidget(
     })) as { marked?: boolean } | null;
     marked = r?.marked === true;
   } catch {
-    return false;
+    return 'not-marked';
   }
-  if (!marked) return false;
+  if (!marked) return 'not-marked';
   try {
     const widget = page.locator('[data-jobly-managed-target="1"]').first();
     await widget.click({ timeout: 5_000 });
@@ -213,29 +216,42 @@ export async function driveManagedWidget(
       sel: fieldSelector(id),
       value
     });
-    // r20 (#451 companion): the drive must STICK — Ashby's controlled
-    // combobox resets uncommitted text, leaving the required location empty
-    // on the live form while the drive reported success. Verify the widget's
-    // live value; on a reset, re-commit via the native setter + events and
-    // verify again. Still empty → report FALSE (the honest failure the
-    // pre-submit gate's live-DOM check backstops).
+    // r20 (#451 companion) + r24: the drive must STICK — Ashby's controlled
+    // combobox resets uncommitted text, and the option click can trigger a
+    // re-render that REPLACES the combobox element (the mark attribute
+    // vanishes). Verify by POLLING: re-mark when the mark vanished, wait for
+    // the value to appear, re-commit once via the native setter + events.
+    // Still empty → 'failed' (the honest report the caller must not mask).
     const verify = async (): Promise<string> => {
       const r = (await page.evaluate(MANAGED_WIDGET_VERIFY_SCRIPT, {
         kind: 'managedVerify'
       })) as { value?: string } | null;
       return (r?.value ?? '').trim();
     };
-    if ((await verify()) === '') {
-      await page.evaluate(MANAGED_WIDGET_SYNC_SCRIPT, {
-        kind: 'managedSync',
-        sel: '[data-jobly-managed-target="1"]',
-        value
-      });
-      if ((await verify()) === '') return false; // the value did not stick
+    const verifyDeadline = Date.now() + (opts?.verifyPollMs ?? 1_500);
+    let stuck = false;
+    let recommitted = false;
+    while (Date.now() < verifyDeadline) {
+      if ((await verify()) !== '') {
+        stuck = true;
+        break;
+      }
+      // The mark may have vanished with the element (re-render) — re-mark
+      // and re-commit once, then keep polling.
+      if (!recommitted) {
+        recommitted = true;
+        await page.evaluate(MANAGED_WIDGET_SCRIPT, { kind: 'managedMark', id });
+        await page.evaluate(MANAGED_WIDGET_SYNC_SCRIPT, {
+          kind: 'managedSync',
+          sel: '[data-jobly-managed-target="1"]',
+          value
+        });
+      }
+      await new Promise((res) => setTimeout(res, 150));
     }
-    return true;
+    return stuck ? 'ok' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 

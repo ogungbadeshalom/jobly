@@ -199,6 +199,96 @@ describe('driveManagedWidget (fake page, behavior)', () => {
     expect(ok).toBe(true);
     expect(page.calls).toContain('press [data-jobly-managed-target="1"]=Enter');
   });
+
+  // ── r24: the re-drive's value didn't persist. Root cause chain: (a) the
+  // option click can trigger a re-render that REPLACES the combobox element —
+  // the mark attribute vanishes and the verify read an unmarked (missing)
+  // widget; (b) when the drive failed, the readback LADDER ran anyway and its
+  // insertText-into-focused rung typed UNCOMMITTED text into the combobox,
+  // which the marked-widget readback then reported as landed — a false
+  // success (r24: "the managed drive ran, the value didn't persist").
+  it('RE-MARKS the widget when a re-render clears the mark, then verifies the value appears', async () => {
+    let marks = 0;
+    let renderedValue = ''; // Ashby commits the value only after the re-mark
+    const page = {
+      evaluate: async (_fn: unknown, arg: unknown) => {
+        const a = arg as { kind: string; value?: string };
+        if (a.kind === 'managedMark') {
+          marks += 1;
+          renderedValue = 'Amsterdam'; // the re-mark lands with the committed value
+          return { marked: true };
+        }
+        if (a.kind === 'managedSelect') return { found: true, optionText: 'Amsterdam' };
+        if (a.kind === 'managedSync') return true;
+        if (a.kind === 'managedVerify') {
+          // the mark vanished on the first read (re-render); the re-mark
+          // restores it with the committed value
+          return { value: marks >= 2 ? 'Amsterdam' : '' };
+        }
+        return null;
+      },
+      locator: (sel: string) => ({
+        count: async () => 1,
+        first: () => ({
+          click: async () => {},
+          fill: async () => {},
+          pressSequentially: async () => {},
+          press: async () => {}
+        })
+      })
+    };
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', {
+      selectPollMs: 20
+    });
+    expect(ok).toBe(true);
+    expect(marks).toBeGreaterThanOrEqual(2); // the re-mark happened
+    void renderedValue;
+  });
+
+  it('reports FAILED (not ok) when the value never sticks — and never lets the ladder mask it', async () => {
+    const ladderRungs: string[] = [];
+    const page = {
+      evaluate: async (_fn: unknown, arg: unknown) => {
+        const a = arg as { kind: string };
+        if (a.kind === 'managedMark') return { marked: true };
+        if (a.kind === 'managedSelect') return { found: true, optionText: 'Amsterdam' };
+        if (a.kind === 'managedSync') return true;
+        if (a.kind === 'managedVerify') return { value: '' }; // NEVER sticks
+        if (a.kind === 'readback') {
+          ladderRungs.push('readback');
+          return { found: false };
+        }
+        return null;
+      },
+      locator: (sel: string) => {
+        ladderRungs.push(`locator ${sel.slice(0, 24)}`);
+        return {
+          count: async () => 0, // nothing for the ladder to fill
+          first: () => ({
+            click: async () => ladderRungs.push('click'),
+            press: async (k: string) => ladderRungs.push(`press ${k}`),
+            fill: async (v: string) => ladderRungs.push(`fill ${v}`),
+            pressSequentially: async (v: string) => ladderRungs.push(`seq ${v}`)
+          })
+        };
+      },
+      keyboard: {
+        insertText: async (v: string) => ladderRungs.push(`insertText ${v}`)
+      }
+    };
+    const res = await fillWithReadback(
+      page as never,
+      '_systemfield_location',
+      'Amsterdam',
+      { screenshots: [] } as never
+    );
+    // The drive's failure is reported HONESTLY — the ladder must not run its
+    // masking rungs (insertText/native-set) against a type-ahead it can't
+    // commit.
+    expect(res.ok).toBe(false);
+    expect(res.reason).toMatch(/did not stick/i);
+    expect(ladderRungs.join('|')).not.toContain('insertText');
+  });
 });
 
 describe('wiring: the ladder and fillOne route managed widgets through the drive', () => {
