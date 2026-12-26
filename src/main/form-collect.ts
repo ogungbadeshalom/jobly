@@ -128,6 +128,19 @@ export function collectFields(doc: Document): CollectResult {
     return false;
   };
 
+  // r20 (#451): Ashby marks questions required via the LABEL's class
+  // (_required_…) — the input attribute stays false, which is how the
+  // required-empty gate missed the location. A label whose class declares
+  // required makes the field required.
+  const labelRequired = (label: Element | null | undefined): boolean => {
+    if (!label) return false;
+    const cls =
+      typeof label.className === 'string'
+        ? label.className
+        : (label.getAttribute('class') ?? '');
+    return /(^|[\s_-])required([\s_-]|$)/i.test(cls);
+  };
+
   /**
    * Climb from a control toward the question container collecting the
    * QUESTION label (never an option label). Bounded at 6 hops.
@@ -140,14 +153,14 @@ export function collectFields(doc: Document): CollectResult {
   const questionLabelFrom = (
     start: Element,
     optionIds: string[] | null
-  ): { text: string; forId: string | null } | null => {
+  ): { text: string; forId: string | null; required: boolean } | null => {
     let cur: ParentNode | null = start.parentElement;
     for (let hops = 0; cur && hops < 6; hops++) {
       const el = cur as Element;
       if (el.tagName === 'FIELDSET') {
         const legend = el.querySelector('legend');
         const lt = legend ? (legend.textContent || '').trim() : '';
-        if (lt) return { text: lt, forId: null };
+        if (lt) return { text: lt, forId: null, required: false };
       }
       const labels =
         el.tagName === 'LABEL'
@@ -160,7 +173,7 @@ export function collectFields(doc: Document): CollectResult {
         if (optionIds === null && l.querySelector('input, textarea, select')) continue; // wraps another control
         if (forId && doc.getElementById(forId)) continue; // resolves to a real control — not an orphan question label
         const t = (l.textContent || '').trim();
-        if (t) return { text: t, forId };
+        if (t) return { text: t, forId, required: labelRequired(l) };
       }
       cur = el.parentElement;
     }
@@ -217,9 +230,10 @@ export function collectFields(doc: Document): CollectResult {
           label: question ? question.text : '',
           nameAttr: el.getAttribute('name') || '',
           type: 'checkbox', // legacy convention: radio/checkbox both collect as 'checkbox'
-          required: group.some(
-            (r) => (r as HTMLInputElement).required || !!r.getAttribute('aria-required')
-          ),
+          required:
+            group.some(
+              (r) => (r as HTMLInputElement).required || !!r.getAttribute('aria-required')
+            ) || (question ? question.required : false),
           options: options.length > 0 ? options : undefined,
           ariaLabel: el.getAttribute('aria-label') || undefined
         });
@@ -257,14 +271,18 @@ export function collectFields(doc: Document): CollectResult {
           : '';
         label = (byId || el.getAttribute('aria-label') || '').trim();
       }
-      // Issue #432: nameless/idless widgets (Ashby's location combobox) take
-      // the orphan question label's `for` uuid as their stable handle, and its
-      // text as the question when nothing else supplied one.
+      // Issue #432 + r20 (#451): nameless/idless widgets (Ashby's location
+      // combobox) take the orphan question label's `for` uuid as their stable
+      // handle, its text as the question, and its required declaration as the
+      // field's (Ashby marks required via the label's class — the input
+      // attribute stays false).
+      let orphanRequired = false;
       if (id === '') {
         const orphan = questionLabelFrom(el, null);
         if (orphan) {
           id = orphan.forId || 'field_' + fields.length;
           if (label === '') label = orphan.text;
+          orphanRequired = orphan.required;
         }
       }
       if (id === '') id = 'field_' + fields.length;
@@ -273,7 +291,12 @@ export function collectFields(doc: Document): CollectResult {
         label,
         nameAttr: el.getAttribute('name') || '',
         type,
-        required: input.required || !!el.getAttribute('aria-required'),
+        required:
+          input.required ||
+          !!el.getAttribute('aria-required') ||
+          orphanRequired ||
+          labelRequired(labelFor) ||
+          labelRequired(el.closest('label')),
         // Issue #123: OTP-detection hints — captured only when present so an
         // absent attribute never masquerades as an empty-string match.
         placeholder: el.getAttribute('placeholder') || undefined,

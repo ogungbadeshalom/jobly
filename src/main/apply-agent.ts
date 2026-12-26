@@ -21,7 +21,10 @@ import {
   attachResume,
   dismissConsentWall,
   clickApplyCandidate,
-  findApplyCandidateOnPage
+  findApplyCandidateOnPage,
+  POST_SUBMIT_EVIDENCE_SCRIPT,
+  submitEvidenceVerdict,
+  REQUIRED_EMPTY_SCRIPT
 } from './driver';
 import {
   FormField,
@@ -2124,6 +2127,34 @@ export class ApplyAgent {
       }
     }
     this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'submitApplication' });
+    // #451 (r20d): a REQUIRED field empty on the LIVE form is a hard refusal
+    // BEFORE the click — the managed-widget drive can report success while
+    // the value did not stick (r20: the location was empty on the real form
+    // and Ashby never accepted the POST). Field-ID-based, read from the DOM,
+    // over the scraped REQUIRED ids (label-declared required included);
+    // resume ids are covered by attachment (#449's rigor). OPTIONAL answers
+    // never refuse here — the r19 gate semantics (infrastructure failures on
+    // optional answers are narrated, and the post-submit evidence verdict is
+    // the honesty layer for what actually posted). The ladder's report and
+    // the live DOM disagree — the DOM wins.
+    const idsToCheck = requiredIds.filter(
+      (id) => !(this.lastFillPlan?.resumePath && /resume/i.test(id))
+    );
+    if (idsToCheck.length > 0) {
+      const empties = (await Promise.resolve(
+        page.evaluate(REQUIRED_EMPTY_SCRIPT, { kind: 'requiredEmpty', ids: idsToCheck })
+      ).catch(() => null)) as string[] | null;
+      if (empties && empties.length > 0) {
+        applyStore.setState(
+          jobId,
+          'failed',
+          `needs-human: required field(s) ${empties.join(', ')} are empty on the live form — not submitting`
+        );
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+    }
+    const preClickUrl = page.url();
     let clicked: { ok: boolean; error?: string };
     try {
       clicked = await clickSubmit(page);
@@ -2135,20 +2166,33 @@ export class ApplyAgent {
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
       return;
     }
-    // PR-C §3 two-phase submit: the click is OUT. From here no honest
-    // failure exists — a death/error before confirmation is UNKNOWN_SUBMIT
-    // (the application may exist; a guessed failure would retry and
-    // duplicate it). A live page that settled normally is the existing
-    // submitted contract; anything anomalous in this window lands here.
+    // PR-C §3 two-phase submit, extended by #451 (r20): the click is OUT —
+    // but a click completing the path is NOT evidence the ATS accepted the
+    // POST (r20's ledger said "Submitted ✓" while the live form sat filled
+    // and unposted). Before recording `submitted`, the live page must show
+    // EVIDENCE — navigation, DOM success markers, or the form's absence with
+    // no validation errors. Anything unverifiable is UNKNOWN_SUBMIT.
     try {
       await Promise.resolve(
         page.waitForLoadState?.('domcontentloaded', { timeout: 10_000 })
       ).catch(() => {});
-      const marker = await Promise.resolve(
-        page.evaluate(() => window.location.href)
-      ).catch(() => null);
-      if (page.isClosed?.() || marker === null || marker === undefined) {
+      if (page.isClosed?.()) {
         throw new Error('page died after the submit click');
+      }
+      const evidence = await Promise.resolve(
+        page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
+      ).catch(() => null);
+      const verdict = submitEvidenceVerdict(preClickUrl, evidence as never);
+      if (verdict.kind === 'failed') {
+        // The form rejected the click client-side (validation errors, still
+        // on the form) — nothing was posted; honest FAILED, retryable.
+        applyStore.setState(jobId, 'failed', verdict.reason ?? 'the form rejected the submission');
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+      if (verdict.kind !== 'submitted') {
+        // Unverifiable → UNKNOWN_SUBMIT (needs verification), never submitted.
+        throw new Error(`no submission evidence after the click — ${verdict.reason ?? 'acceptance unverifiable'}`);
       }
       applyStore.setState(jobId, 'submitted');
       applyStore.markApplied(jobId);

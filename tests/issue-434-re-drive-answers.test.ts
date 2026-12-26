@@ -67,6 +67,7 @@ describe('managed drive: orphan question handles (Ashby location)', () => {
         const a = arg as { kind: string };
         if (a.kind === 'managedMark') return { marked: true };
         if (a.kind === 'managedSync') return true;
+        if (a.kind === 'managedVerify') return { value: 'Amsterdam' }; // sticky
         return null;
       },
       locator: (sel: string) => ({

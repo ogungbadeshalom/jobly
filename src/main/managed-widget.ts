@@ -119,6 +119,15 @@ export const MANAGED_WIDGET_SYNC_SCRIPT = (a: {
   return true;
 };
 
+/** In-page: the LIVE value of the currently marked managed widget (r20 #451 —
+ * the drive must verify its value stuck on the real control). */
+export const MANAGED_WIDGET_VERIFY_SCRIPT = (a: { kind: string }): { value: string } => {
+  const w = document.querySelector('[data-jobly-managed-target="1"]') as
+    | HTMLInputElement
+    | null;
+  return { value: w ? (w.value ?? '') : '' };
+};
+
 /**
  * Drive a managed widget for the scraped field `id` when that id resolves to
  * a hidden/zero-size companion. Returns true ONLY when the drive ran — the
@@ -153,6 +162,26 @@ export async function driveManagedWidget(
       sel: fieldSelector(id),
       value
     });
+    // r20 (#451 companion): the drive must STICK — Ashby's controlled
+    // combobox resets uncommitted text, leaving the required location empty
+    // on the live form while the drive reported success. Verify the widget's
+    // live value; on a reset, re-commit via the native setter + events and
+    // verify again. Still empty → report FALSE (the honest failure the
+    // pre-submit gate's live-DOM check backstops).
+    const verify = async (): Promise<string> => {
+      const r = (await page.evaluate(MANAGED_WIDGET_VERIFY_SCRIPT, {
+        kind: 'managedVerify'
+      })) as { value?: string } | null;
+      return (r?.value ?? '').trim();
+    };
+    if ((await verify()) === '') {
+      await page.evaluate(MANAGED_WIDGET_SYNC_SCRIPT, {
+        kind: 'managedSync',
+        sel: '[data-jobly-managed-target="1"]',
+        value
+      });
+      if ((await verify()) === '') return false; // the value did not stick
+    }
     return true;
   } catch {
     return false;
