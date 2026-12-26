@@ -125,14 +125,14 @@ describe('issue #354: chat-initiated runs render chat cards, not the modal', () 
     for (const fn of queueListeners) fn(ROWS);
     await screen.findByTestId('run-cards');
 
-    fireEvent.click(screen.getByTestId('run-detach'));
+    fireEvent.click(screen.getByTestId('run-status-detach'));
     // The cards collapse to the one-line pill (the container stays; it is
     // where the pill renders — C-Hybrid step 5 design).
-    expect(screen.queryByTestId('run-card-j2')).toBeNull();
+    expect(screen.queryByTestId('run-status-card')).toBeNull();
     expect(screen.getByTestId('run-detach-pill')).toBeTruthy();
     // Re-attach restores the cards.
     fireEvent.click(screen.getByTestId('run-detach-pill'));
-    expect(screen.getByTestId('run-card-j2')).toBeTruthy();
+    expect(screen.getByTestId('run-status-card')).toBeTruthy();
   });
 });
 

@@ -94,19 +94,19 @@ describe('detach wiring in App', () => {
     };
   }
 
-  it('[Detach] collapses the run cards to the pill; tapping re-attaches', async () => {
+  it('[Detach] collapses the run-status card to the pill; tapping re-attaches', async () => {
     const { utils, fireQueue, fireRunChat } = mountWithRun();
     await screen.findByTestId('empty-headline');
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
-    expect(await screen.findByTestId('run-card-j2')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('run-detach'));
-    expect(screen.queryByTestId('run-card-j2')).toBeNull();
+    expect(await screen.findByTestId('run-status-card')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('run-status-detach'));
+    expect(screen.queryByTestId('run-status-card')).toBeNull();
     const pill = screen.getByTestId('run-detach-pill');
     expect(pill.textContent).toContain('Run #4');
     expect(pill.textContent).toContain('2'); // live counts from the broadcast
     fireEvent.click(pill);
-    expect(screen.getByTestId('run-card-j2')).toBeTruthy();
+    expect(screen.getByTestId('run-status-card')).toBeTruthy();
     expect(utils.container.textContent).not.toContain('tap to re-attach');
   });
 
@@ -122,8 +122,8 @@ describe('detach wiring in App', () => {
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
     // runChat/queue state flushes in a microtask outside act — await the
-    // pill's Detach affordance before clicking (findByTestId polls).
-    fireEvent.click(await screen.findByTestId('run-detach'));
+    // card's Detach affordance before clicking (findByTestId polls).
+    fireEvent.click(await screen.findByTestId('run-status-detach'));
     await waitFor(() => expect(attachedReports[attachedReports.length - 1]).toBe(false));
   });
 
@@ -138,12 +138,12 @@ describe('detach wiring in App', () => {
     await screen.findByTestId('empty-headline');
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
-    fireEvent.click(await screen.findByTestId('run-detach'));
+    fireEvent.click(await screen.findByTestId('run-status-detach'));
     expect(screen.getByTestId('run-detach-pill')).toBeTruthy();
     reattach?.();
     // onReattach flips runDetached in a microtask outside act — await the
-    // cards' return (findByTestId polls) instead of a sync getByTestId.
-    expect(await screen.findByTestId('run-card-j2')).toBeTruthy();
+    // card's return (findByTestId polls) instead of a sync getByTestId.
+    expect(await screen.findByTestId('run-status-card')).toBeTruthy();
   });
 });
 

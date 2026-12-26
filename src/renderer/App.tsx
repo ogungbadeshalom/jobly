@@ -45,7 +45,8 @@ import type { ApplicationRow } from '../main/apply-queue';
 import { ApplyErrorBoundary } from './apply-error-boundary';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import { dropRunningActivity, runningExecutionIds } from './activity-stop';
-import RunCard, { applyEventBelongsTo, RunDetachPill, runCounts } from './RunCard';
+import { applyEventBelongsTo, RunDetachPill, runCounts } from './RunCard';
+import RunStatusCard from './RunStatusCard';
 import RunProgressModal, { RunIndicator } from './RunProgressModal';
 import { CoalescedDeltaBuffer } from './coalesced-delta-buffer';
 import { MemoizedMessageRow } from './message-row';
@@ -1581,37 +1582,21 @@ export default function App(): React.ReactElement {
                     />
                   );
                 })()
-              ) : runLive ? (
-                <button
-                  type="button"
-                  className="link-btn"
-                  data-testid="run-detach"
-                  onClick={() => setRunDetached(true)}
-                >
-                  Detach
-                </button>
               ) : null}
-              {!runDetached &&
-                applyQueue.map((r) => (
-                <RunCard
-                  key={r.job_id}
-                  row={r}
-                  expanded={
-                    // Issue #362: exactly ONE card is expanded — the active one
-                    // (filling, or awaiting-review so the "Needs you ⏸" blocker
-                    // is visible without a click).
-                    (r.state === 'filling' || r.state === 'awaiting-review') &&
-                    !applyQueue.some(
-                      (o) =>
-                        o !== r &&
-                        (o.state === 'filling' || o.state === 'awaiting-review') &&
-                        applyQueue.indexOf(o) < applyQueue.indexOf(r)
-                    )
+              {/* CANARY r30 Option A: ONE grouped run-status card replaces the
+                  per-row RunCard list — the head (icon + label + pill), the
+                  context line, the divider, the per-job labeled chips, and the
+                  actions row (statuses first, actions last). All states
+                  adaptive; the jammed glyph split into icon + label. */}
+              {!runDetached && (
+                <RunStatusCard
+                  rows={applyQueue}
+                  runId={runChat.runId}
+                  activeJobId={
+                    applyQueue.find((r) => r.state === 'filling' || r.state === 'awaiting-review')?.job_id ?? null
                   }
-                  events={activityEvents.filter(
-                    (e) => e.executionId === `apply-${runChat.runId}-${r.job_id}` || e.executionId === r.job_id
-                  )}
-                  blocker={applyBlocker?.jobId === r.job_id ? applyBlocker : null}
+                  runLive={runLive}
+                  blocker={applyBlocker ?? null}
                   onContinue={(jobId, answer) => {
                     void window.jobly.continueAfterBlocker(jobId);
                     setApplyBlocker(null);
@@ -1620,9 +1605,10 @@ export default function App(): React.ReactElement {
                       return q.slice(1);
                     });
                   }}
+                  onDetach={() => setRunDetached(true)}
                   onStop={() => void stopEntireRun()}
                 />
-              ))}
+              )}
             </div>
           )}
           <AgentActivity events={activityEvents} running={streaming} />

@@ -1780,3 +1780,50 @@ body {
 }
 .run-detach-pill:hover { border-color: var(--accent); color: var(--text); }
 .run-detach-pill-paused { border-color: var(--warning-line); color: var(--warning); }
+
+/* ── CANARY r30 Option A: the grouped run-status card ── */
+.run-status-card {
+  background: var(--surface2); border: 1px solid var(--accent-soft, var(--border));
+  border-radius: 10px; padding: 10px 12px; margin-top: 12px;
+}
+.run-status-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.run-status-title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: var(--fs-sm); min-width: 0; }
+.run-status-icon { flex: 0 0 auto; }
+.run-status-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-status-pill {
+  display: inline-flex; align-items: center; flex: 0 0 auto;
+  border-radius: 999px; padding: 2.5px 9px;
+  font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.2px;
+}
+.run-status-pill.amber { color: var(--warning); background: var(--warning-soft); border: 1px solid var(--warning-line); }
+.run-status-pill.red { color: var(--danger); background: var(--danger-soft); border: 1px solid var(--danger-line); }
+.run-status-pill.green { color: var(--success); background: var(--accent-soft); border: 1px solid var(--success-line); }
+.run-status-pill.accent { color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.run-status-ctx { color: var(--muted); font-size: var(--fs-sm); margin-top: 5px; }
+.run-status-divider { border-top: 1px solid var(--border); margin: 9px -12px; }
+.run-status-rows { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--bg);
+  border-radius: 999px; padding: 4px 10px;
+  font-size: var(--fs-sm); color: var(--text); white-space: nowrap;
+}
+.chip.red { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
+.chip.amber { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-line); }
+.chip.green { color: var(--success); background: var(--accent-soft); border-color: var(--success-line); }
+.chip-icon { flex: 0 0 auto; }
+.chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-status-blocker { width: 100%; margin-top: 4px; }
+.run-status-blocker p { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--text); }
+.run-status-blocker input {
+  width: 100%; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 7px; padding: 6px 9px; color: var(--text); font-size: var(--fs-sm);
+}
+.run-status-actions { display: flex; justify-content: flex-end; align-items: center; gap: 7px; margin-top: 10px; }
+.run-status-actions .btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--border); background: var(--surface2);
+  color: var(--text); border-radius: 7px; padding: 4.5px 11px;
+  font-size: var(--fs-sm); cursor: pointer;
+}
+.run-status-actions .btn.danger { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }

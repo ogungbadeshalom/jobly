@@ -66,7 +66,7 @@ describe('issue #403: Detach control gated on run-live', () => {
     await screen.findByTestId('empty-headline');
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
-    expect(await screen.findByTestId('run-detach')).toBeTruthy();
+    expect(await screen.findByTestId('run-status-detach')).toBeTruthy();
   });
 
   it('run ends → Detach control no longer rendered', async () => {
