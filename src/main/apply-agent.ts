@@ -2119,7 +2119,6 @@ export class ApplyAgent {
     // every scraped required id plus every supplied answer id; resume ids
     // are covered by attachment (#449's rigor). The ladder's report and the
     // live DOM disagree — the DOM wins.
-    const requiredIds = this.lastFillPlan?.requiredIds ?? [];
     const suppliedIds = reviewAnswers.map((a) => a.id);
     const idsToCheck = Array.from(
       new Set([
