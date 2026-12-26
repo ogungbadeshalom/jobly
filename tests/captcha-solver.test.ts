@@ -82,6 +82,7 @@ describe('sitekey extraction per widget type', () => {
   it('extracts the sitekey from the rendered recaptcha iframe k= parameter (r23b shape)', () => {
     const html =
       '<div class="g-recaptcha" data-sitekey=""></div>' +
+      '<script>grecaptcha.enterprise.execute()</script>' +
       '<iframe src="https://www.google.com/recaptcha/api2/anchor?ar=1&k=IFRAMEKEY1234567890123456&co=aHR0cy4.&hl=en" title="recaptcha"></iframe>';
     const w = extractCaptchaWidget(html);
     expect(w).toEqual({

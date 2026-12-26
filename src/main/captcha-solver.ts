@@ -46,9 +46,11 @@ const RENDER_SITEKEY_RE = /(?:grecaptcha|hcaptcha|turnstile)\.render\([\s\S]{0,3
 // config blob — no data-sitekey attribute and no grecaptcha.render call in
 // the served HTML. The universal key is a Google reCAPTCHA key.
 const CONFIG_SITEKEY_RE = /"recaptcha(?:Universal)?(?:Public)?SiteKey"\s*:\s*"([^"]+)"/i;
-// reCAPTCHA v3 loads api.js with render=<sitekey> (v2 explicit-render uses
-// render=explicit; a v2 widget div never carries a bare sitekey render).
-const V3_RENDER_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)[^&"'\s>]+/i;
+// reCAPTCHA v3 loads api.js (or ENTERPRISE.js) with render=<sitekey> (v2
+// explicit-render uses render=explicit; a v2 widget div never carries a bare
+// sitekey render).
+const V3_RENDER_RE =
+  /recaptcha\/(?:api|enterprise)\.js\?[^"'\s>]*\brender=(?!explicit\b)[^&"'\s>]+/i;
 // The v3 sitekey may ONLY appear in the api.js render param (no widget div,
 // no render() call, no config blob — the r18 Joko page's second essay form).
 const V3_APIJS_SITEKEY_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)([^&"'\s>]+)/i;
@@ -115,7 +117,15 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
       enterprise: enterprise || undefined
     };
   }
-  return { kind: 'recaptcha', sitekey: m[1], enterprise: enterprise || undefined };
+  // The Ashby universal-key pattern: the config blob + the enterprise handle
+  // is the MEASURED v3-enterprise shape (r19/r20 submitted version=v3 jobs).
+  const v3ish = enterprise && CONFIG_SITEKEY_RE.test(html);
+  return {
+    kind: 'recaptcha',
+    sitekey: m[1],
+    recaptchaV3: v3ish || undefined,
+    enterprise: enterprise || undefined
+  };
 }
 
 /** ── Key redaction (hard rule) — re-exported from the shared registry ─── */
