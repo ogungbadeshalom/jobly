@@ -2044,6 +2044,9 @@ export class ApplyAgent {
       waitUntil: 'domcontentloaded',
       timeout: this.deps.navigationTimeoutMs ?? DEFAULT_NAVIGATION_TIMEOUT_MS
     });
+    // The re-drive's destination — the same url the run originally landed on
+    // (the per-ATS attribution stays the real ATS, never the listing).
+    this.destinationUrls.set(jobId, page.url());
     const ready = await waitForFormReady(page, { url });
     if (!ready.ok) {
       throw new Error(`the form did not reload at ${url} (${ready.error})`);

@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { JSDOM } from 'jsdom';
 import { fillWithReadback } from '../src/main/dom-readback';
+import { fieldSelector } from '../src/main/field-selector';
 import type { LadderState } from '../src/main/dom-readback';
+
+const window = new JSDOM().window;
 
 /**
  * Canary round-1/r26 — the Recruitee hosted form (MEASURED live, The Talent
@@ -139,5 +143,88 @@ describe('canary r26 — the Recruitee Radix/React ladder', () => {
     );
     expect(res.ok).toBe(false);
     expect(res.reason).toMatch(/did not take|React/i);
+  });
+
+  // ── r28 (#463): the MEASURED anatomy — every field is 0×0 (offsetParent
+  // null) behind a display:none ANCESTOR; the fields' own style is visible.
+  // locator.fill waits for actionability → TIMES OUT (~60s/field — the
+  // measured 3-minute fill) → the throw escaped Rung 0 before the
+  // native-setter rung that the live commit test PROVED works. The ladder:
+  // Rung 0's actionability failure falls through, and the native-setter rung
+  // lands the value.
+  it('a HIDDEN-CONTAINER form (0×0 fields) lands values through the native-setter rung — Rung 0 never throws through', async () => {
+    const field: RadixField = { dom: '', state: '', nativeCommits: true };
+    const log: string[] = [];
+    // The measured hidden-form behavior: locator.fill NEVER returns (the
+    // actionability wait) — it rejects after the caller's timeout window.
+    const page = radixPage(field, log);
+    (page as { locator: unknown }).locator = (sel: string) => {
+      log.push(`locator ${sel.slice(0, 30)}`);
+      return {
+        count: async () => 1,
+        first: () => ({
+          count: async () => 1,
+          click: async () => {
+            throw new Error('locator.fill: timeout 30000ms exceeded — element is not visible');
+          },
+          press: async () => {
+            throw new Error('locator.press: timeout 30000ms exceeded — element is not visible');
+          },
+          fill: async (v: string) => {
+            void v;
+            throw new Error('locator.fill: timeout 30000ms exceeded — element is not visible');
+          },
+          pressSequentially: async (v: string) => {
+            void v;
+            throw new Error('locator.pressSequentially: timeout 30000ms exceeded — element is not visible');
+          },
+          type: async (v: string) => {
+            void v;
+            throw new Error('locator.type: timeout 30000ms exceeded — element is not visible');
+          }
+        })
+      };
+    };
+    const state: LadderState = { screenshots: [] };
+    const res = await fillWithReadback(
+      page as never,
+      'candidate.name',
+      'Ada Lovelace',
+      state
+    );
+    expect(res.ok).toBe(true); // the native-setter rung landed it
+    expect(field.dom).toBe('Ada Lovelace');
+    expect(state.nativeSets).toContain(fieldSelector('candidate.name'));
+    // No screenshot flood: the ladder never reached the capture.
+    expect(state.screenshots.length).toBe(0);
+  });
+});
+
+describe('canary r28 — the hidden-container fixture mirrors the live DOM', () => {
+  it('the measured anatomy: a display:none ancestor hides every field (0×0 rects, visible own style)', () => {
+    const dom = new JSDOM(
+      `<html><body>
+        <div style="display:none">
+          <form class="sc-1ntuzce-6">
+            <input type="text" name="candidate.name" required>
+          </form>
+        </div>
+      </body></html>`
+    );
+    const input = dom.window.document.querySelector('input[name="candidate.name"]')!;
+    // jsdom mirrors the browser: the ancestor's display:none gives a 0×0
+    // rect and null offsetParent even though the field's own style is clear.
+    expect(input.getBoundingClientRect().width).toBe(0);
+    expect(input.getBoundingClientRect().height).toBe(0);
+    expect(input.offsetParent).toBeNull();
+    // And the native setter + input dispatch commits (the r28 live commit
+    // test's mechanism, reproduced in jsdom).
+    const setter = Object.getOwnPropertyDescriptor(
+      (window.HTMLInputElement.prototype),
+      'value'
+    )?.set;
+    setter?.call(input, 'CDP Native Set Test');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    expect((input as HTMLInputElement).value).toBe('CDP Native Set Test');
   });
 });
