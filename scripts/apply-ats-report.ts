@@ -26,6 +26,8 @@ export interface AtsReportRow {
   attempts: number;
   /** Distinct jobs that reached `submitted`. */
   submitted: number;
+  /** Distinct jobs whose submission record was corrected (r20d/#458). */
+  corrected: number;
   /** Distinct jobs with any failed entry (step-level or terminal). */
   failed: number;
   /** Distinct jobs parked at the review gate (the canary stop point). */
@@ -41,12 +43,14 @@ const TERMINAL_STEPS = new Set([
   'UNKNOWN_SUBMIT',
   'AWAITING_REVIEW',
   'CANCELLED',
-  'EXCLUDED-SKIP'
+  'EXCLUDED-SKIP',
+  'CORRECTED'
 ]);
 
 interface AtsBucket {
   attempts: Set<string>;
   submitted: Set<string>;
+  corrected: Set<string>;
   failed: Set<string>;
   awaitingReview: Set<string>;
   /** step → distinct job ids that failed there. */
@@ -63,6 +67,7 @@ function bucketFor(
     b = {
       attempts: new Set(),
       submitted: new Set(),
+      corrected: new Set(),
       failed: new Set(),
       awaitingReview: new Set(),
       failedSteps: new Map()
@@ -72,16 +77,21 @@ function bucketFor(
   return b;
 }
 
-/** Aggregate journal entries into per-ATS rows. Pure — tests pin it. */
+/** Aggregate journal entries into per-ATS rows. Pure — tests pin it.
+ * Job-level outcomes are NEWEST-WINS (the journal is append-only, so the
+ * last entry per job is the truth): a job whose final entry is a #458
+ * CORRECTION counts as corrected — never as submitted (the r20d false
+ * positive must not inflate the success numbers). Step-level failures still
+ * accumulate across the job's history for the failed-steps breakdown. */
 export function buildAtsReport(entries: JournalEntry[]): AtsReportRow[] {
   const byAts = new Map<string, AtsBucket>();
+  /** jobId → the LAST (newest) entry — append-only journal, newest wins. */
+  const newest = new Map<string, JournalEntry>();
   for (const e of entries) {
     if (!e || typeof e !== 'object' || !e.jobId) continue;
     const b = bucketFor(byAts, e.ats);
     b.attempts.add(e.jobId);
-    if (e.result === 'submitted') b.submitted.add(e.jobId);
-    if (e.result === 'failed') b.failed.add(e.jobId);
-    if (e.result === 'awaiting-review') b.awaitingReview.add(e.jobId);
+    newest.set(e.jobId, e);
     if (e.result === 'failed' && !TERMINAL_STEPS.has(e.step)) {
       let jobs = b.failedSteps.get(e.step);
       if (!jobs) {
@@ -90,6 +100,14 @@ export function buildAtsReport(entries: JournalEntry[]): AtsReportRow[] {
       }
       jobs.add(e.jobId);
     }
+  }
+
+  for (const [jobId, last] of newest) {
+    const b = bucketFor(byAts, last.ats);
+    if (last.result === 'submitted') b.submitted.add(jobId);
+    else if (/corrected/i.test(last.result)) b.corrected.add(jobId);
+    else if (last.result === 'failed') b.failed.add(jobId);
+    else if (last.result === 'awaiting-review') b.awaitingReview.add(jobId);
   }
 
   const rows: AtsReportRow[] = [];
@@ -109,6 +127,7 @@ export function buildAtsReport(entries: JournalEntry[]): AtsReportRow[] {
       ats,
       attempts: b.attempts.size,
       submitted: b.submitted.size,
+      corrected: b.corrected.size,
       failed: b.failed.size,
       awaitingReview: b.awaitingReview.size,
       failedSteps
@@ -134,7 +153,7 @@ function main(): void {
   }
   const pad = (s: string, n: number) => s.padEnd(n);
   console.log(
-    `${pad('ATS', 16)}${pad('attempts', 10)}${pad('submitted', 11)}${pad('failed', 8)}${pad('review', 8)}failed steps`
+    `${pad('ATS', 16)}${pad('attempts', 10)}${pad('submitted', 11)}${pad('corrected', 11)}${pad('failed', 8)}${pad('review', 8)}failed steps`
   );
   for (const r of rows) {
     const steps =
@@ -143,9 +162,9 @@ function main(): void {
         : '—';
     console.log(
       `${pad(r.ats, 16)}${pad(String(r.attempts), 10)}${pad(String(r.submitted), 11)}${pad(
-        String(r.failed),
-        8
-      )}${pad(String(r.awaitingReview), 8)}${steps}`
+        String(r.corrected),
+        11
+      )}${pad(String(r.failed), 8)}${pad(String(r.awaitingReview), 8)}${steps}`
     );
   }
 }

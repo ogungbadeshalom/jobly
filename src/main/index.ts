@@ -2114,6 +2114,18 @@ function registerIpc(): void {
           trimmed
         )
       );
+      // The durable LEDGER reversal: the newest record per jobId wins, so this
+      // 'corrected' line un-counts the earlier 'submitted' claim in every
+      // aggregate (recoverLastRunCounts / the analytics dashboard).
+      if (runOutcomesFile) {
+        appendRunOutcome(runOutcomesFile, {
+          jobId: row.job_id,
+          title: row.title,
+          company: row.company,
+          outcome: 'corrected',
+          reason: trimmed
+        });
+      }
       applyStore!.correctSubmittedRow(String(jobId ?? ''), trimmed);
       for (const win of BrowserWindow.getAllWindows()) {
         safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());

@@ -60,6 +60,9 @@ export interface RunOutcomeCountsView {
   failed: number;
   skipped: number;
   cancelled: number;
+  /** r20d/#458: corrected false-positive submissions — never counted as
+   * submitted (the newest-wins ledger reversal). */
+  corrected: number;
 }
 
 interface Props {

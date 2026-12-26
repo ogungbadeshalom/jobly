@@ -13,7 +13,7 @@ import path from 'node:path';
  * reversed by a later cancellation.
  */
 
-export type RunOutcome = 'submitted' | 'failed' | 'skipped' | 'cancelled';
+export type RunOutcome = 'submitted' | 'failed' | 'skipped' | 'cancelled' | 'corrected';
 
 export interface RunOutcomeRecord {
   t: number;
@@ -29,6 +29,9 @@ export interface RunOutcomeCounts {
   failed: number;
   skipped: number;
   cancelled: number;
+  /** r20d/#458: a corrected false-positive submission — the owner confirmed
+   * the record was wrong. Never counted as submitted (newest-wins). */
+  corrected: number;
 }
 
 /** Queue states that are worth a ledger line, and what they map to. */
@@ -72,7 +75,13 @@ export function recoverLastRunCounts(file: string): RunOutcomeCounts | null {
     }
   }
   if (byJob.size === 0) return null;
-  const counts: RunOutcomeCounts = { submitted: 0, failed: 0, skipped: 0, cancelled: 0 };
+  const counts: RunOutcomeCounts = {
+    submitted: 0,
+    failed: 0,
+    skipped: 0,
+    cancelled: 0,
+    corrected: 0
+  };
   for (const rec of byJob.values()) {
     if (rec.outcome in counts) counts[rec.outcome as keyof RunOutcomeCounts]++;
   }
