@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeAll } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /**
@@ -37,6 +38,40 @@ describe('browser-use sidecar driver', () => {
     expect(driverMod.sidecarPath()).toBe('C:/x/sidecar.exe');
     delete process.env.JOBBY_BROWSER_USE_SIDECAR;
     expect(driverMod.sidecarPath()).toMatch(/browser-use-sidecar/);
+  });
+
+  it('packaged builds resolve the sidecar from extraResources (<resources>/browser-use-sidecar/)', () => {
+    delete process.env.JOBBY_BROWSER_USE_SIDECAR;
+    const fake = mkdtempSync(join(tmpdir(), 'jobly-sidecar-pkg-'));
+    // electron-builder extraResources layout the packaging config ships:
+    // <resources>/browser-use-sidecar/browser-use-sidecar.exe
+    mkdirSync(join(fake, 'browser-use-sidecar'), { recursive: true });
+    writeFileSync(join(fake, 'browser-use-sidecar', 'browser-use-sidecar.exe'), 'exe');
+    const proc = process as unknown as { resourcesPath?: string };
+    const prev = proc.resourcesPath;
+    proc.resourcesPath = fake;
+    try {
+      expect(driverMod.sidecarPath()).toBe(
+        join(fake, 'browser-use-sidecar', 'browser-use-sidecar.exe')
+      );
+    } finally {
+      if (prev === undefined) delete proc.resourcesPath;
+      else proc.resourcesPath = prev;
+      rmSync(fake, { recursive: true, force: true });
+    }
+  });
+
+  it('dev (no packaged bundle next to resourcesPath) still resolves the dist/ bundle under cwd', () => {
+    delete process.env.JOBBY_BROWSER_USE_SIDECAR;
+    const proc = process as unknown as { resourcesPath?: string };
+    const prev = proc.resourcesPath;
+    proc.resourcesPath = tmpdir(); // exists, but carries no sidecar bundle
+    try {
+      expect(driverMod.sidecarPath()).toMatch(/dist[/\\]browser-use-sidecar[/\\]browser-use-sidecar\.exe$/);
+    } finally {
+      if (prev === undefined) delete proc.resourcesPath;
+      else proc.resourcesPath = prev;
+    }
   });
 
   it('health probe: available when the sidecar responds to ping', async () => {

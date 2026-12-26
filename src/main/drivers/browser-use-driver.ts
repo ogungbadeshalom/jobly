@@ -26,11 +26,24 @@ import readline from 'node:readline';
 import type { Driver, DriverLocator, DriverPage } from '../driver';
 
 /** Where the PyInstaller sidecar bundle lives (owner-approved layout:
- * dist/browser-use-sidecar/). Env override for tests/dev. */
+ * dist/browser-use-sidecar/). Env override for tests/dev.
+ * Packaging decision (owner, 2026-12-26): the exe SHIPS via electron-builder
+ * extraResources at <resources>/browser-use-sidecar/ — a packaged build must
+ * never silently degrade to CDP just because cwd points somewhere else. */
 export function sidecarPath(): string {
   const override = process.env.JOBBY_BROWSER_USE_SIDECAR?.trim();
   if (override) return override;
-  return path.join(process.cwd(), 'dist', 'browser-use-sidecar', 'browser-use-sidecar.exe');
+  const exe = 'browser-use-sidecar.exe';
+  // Packaged builds: extraResources lands the bundle next to the app's
+  // resources. resourcesPath exists inside Electron (dev or packaged);
+  // plain node (tests) skips this rung.
+  const resourcesPath = (process as { resourcesPath?: string }).resourcesPath;
+  if (resourcesPath) {
+    const packaged = path.join(resourcesPath, 'browser-use-sidecar', exe);
+    if (fs.existsSync(packaged)) return packaged;
+  }
+  // Dev: the locally built bundle (browser-use-sidecar/build-sidecar.py).
+  return path.join(process.cwd(), 'dist', 'browser-use-sidecar', exe);
 }
 
 /** How to launch a given sidecar artifact: the PyInstaller .exe runs
