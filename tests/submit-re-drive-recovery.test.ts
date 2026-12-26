@@ -168,7 +168,12 @@ async function makeAgent(html: string) {
 }
 
 describe('r18 re-drive recovery (#434)', () => {
-  it('a stale review page re-drives: re-open the recorded URL, wait readiness, replay the recorded fill plan + review answers, submit', async () => {
+  // These are full agent runs (navigate → readiness → scrape → fills →
+  // review park → submit → evidence) — legitimately ~2.5-3s each, and under
+  // CI's parallel load they repeatedly tipped over the 5s global default
+  // (r6/r31: the same file flaked at this boundary on branches that do not
+  // touch it). A realistic timeout, not a slower assertion.
+  it('a stale review page re-drives: re-open the recorded URL, wait readiness, replay the recorded fill plan + review answers, submit', { timeout: 20_000 }, async () => {
     const { agent, store, freshPages } = await makeAgent(FORM_HTML);
     await agent.processJob(JOB.id);
     expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
@@ -207,7 +212,7 @@ describe('r18 re-drive recovery (#434)', () => {
     expect(recovery.record.submitClicks).toBe(1);
   });
 
-  it('clickSubmit does not die at "no form" on a formless (Ashby-style) page', async () => {
+  it('clickSubmit does not die at "no form" on a formless (Ashby-style) page', { timeout: 20_000 }, async () => {
     const { clickSubmit } = await import('../src/main/driver');
     const { page, record } = makeAshbyPage(FORM_HTML);
     const res = await clickSubmit(page as never);
@@ -215,7 +220,7 @@ describe('r18 re-drive recovery (#434)', () => {
     expect(record.submitClicks).toBe(1);
   });
 
-  it('a live page already on the recorded URL skips recovery (guard regression)', async () => {
+  it('a live page already on the recorded URL skips recovery (guard regression)', { timeout: 20_000 }, async () => {
     const { agent, store, freshPages } = await makeAgent(FORM_HTML);
     await agent.processJob(JOB.id);
     expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
