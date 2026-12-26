@@ -401,10 +401,13 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     expect(store.getByJobId(job.id)!.state).toBe('failed');
   });
 
-  it('the resume ATTACHMENT covers the required resume file field (r20 live blocker)', async () => {
+  it('the resume ATTACHMENT covers the required resume field (r20 live blocker)', async () => {
     // Ashby marks the resume upload required. The plan excludes file fields
     // from `fields` by design (they attach natively) — the gate must count
     // the attachment as covering that requirement, not report it missing.
+    // LIVE MEASURED (r20c): Ashby's resume field scrapes with a TEXT-ish
+    // type, not 'file' — so the coverage must match the field by ID, not by
+    // the file type.
     const html = `
       <html><body>
         <div id="form" role="tabpanel">
@@ -414,7 +417,7 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
           </div>
           <div class="ashby-application-form-field-entry">
             <label for="_systemfield_resume">Resume</label>
-            <input id="_systemfield_resume" name="_systemfield_resume" type="file" required>
+            <input id="_systemfield_resume" name="_systemfield_resume" type="text" required>
           </div>
           <button type="submit">Submit Application</button>
         </div>
@@ -442,8 +445,8 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     const agent = new ApplyAgent({
       applyStore: store,
       profileDir: 'X:\\irrelevant',
-      // The profile HAS a resume — the plan records resumePath + the file
-      // field's scraped id.
+      // The profile HAS a resume — the plan records resumePath + the field's
+      // scraped id.
       getProfile: (() => ({
         name: 'Ada Lovelace',
         email: 'ada@example.com',

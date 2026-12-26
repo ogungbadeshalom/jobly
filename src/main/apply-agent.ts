@@ -2048,12 +2048,15 @@ export class ApplyAgent {
         ...reviewAnswers.map((a) => a.id),
         ...(this.lastFillPlan?.fields ?? []).map((f) => f.id)
       ]);
-      // r20 (#434): the resume ATTACHMENT satisfies the resume file field's
-      // requirement — the plan's resumePath IS its answer, so the field must
-      // not be reported as "genuinely missing" (it is excluded from
-      // plan.fields by design: file inputs attach natively).
-      if (this.lastFillPlan?.resumePath && this.lastFillPlan?.resumeFieldId) {
-        covered.add(this.lastFillPlan.resumeFieldId);
+      // r20 (#434): the resume ATTACHMENT satisfies the resume requirement —
+      // the plan's resumePath IS its answer. Ashby's resume field scrapes
+      // with a text-ish type (not 'file'), so match the requirement by ID
+      // instead of relying on the scraped type. (Live-measured r20c: the
+      // type-based lookup missed → the gate refused a fully-prepared form.)
+      if (this.lastFillPlan?.resumePath) {
+        for (const rid of requiredIds) {
+          if (/resume/i.test(rid)) covered.add(rid);
+        }
       }
       const missing = requiredIds.filter((id) => !covered.has(id));
       if (missing.length > 0) {
