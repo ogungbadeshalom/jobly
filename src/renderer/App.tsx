@@ -675,6 +675,18 @@ export default function App(): React.ReactElement {
     setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
   };
 
+  // Issue #457: correct a submitted row — owner-confirmed by reason; the
+  // audit trail records the claim + the correction and the listing becomes
+  // re-queueable. The result flows back to the row's correction strip.
+  const correctApplication = async (jobId: string, reason: string) => {
+    const res = (await window.jobly.correctApplication(jobId, reason)) as {
+      ok: boolean;
+      error?: string;
+    };
+    setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
+    return res;
+  };
+
   // Issue #172: global stop — cancel the current job AND every queued job.
   // The modal's confirm step has already happened; the main handler does the
   // cancel-all and broadcasts the queue, which drives the "run stopped" end
@@ -1659,6 +1671,7 @@ export default function App(): React.ReactElement {
             onVerify={verifyUnknown}
             onRetry={retryApplication}
             onRemove={removeApplication}
+            onCorrect={correctApplication}
             onToggleExcluded={toggleExcluded}
             onLearn={learnAnswer}
             onDismissReview={() => setApplyReview(null)}

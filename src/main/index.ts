@@ -22,7 +22,7 @@ import {
   recoverLastRunCounts,
   runOutcomesFilePath
 } from './apply-run-outcomes';
-import { ApplyJournal } from './apply-journal';
+import { ApplyJournal, correctionJournalEntry } from './apply-journal';
 import { ApplyScheduler } from './apply-scheduler';
 import { classifyTaxonomy } from './failure-taxonomy';
 import { summarizeAppState, LastJobsSnapshot } from './app-state';
@@ -2060,6 +2060,38 @@ function registerIpc(): void {
     try {
       blockerRegistry?.clear(String(jobId ?? ''));
       applyStore!.removeRow(String(jobId ?? ''));
+      for (const win of BrowserWindow.getAllWindows()) {
+        safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+  });
+
+  // Issue #457 (r21): the correction path for submitted rows — owner-
+  // confirmed by reason, with the audit trail recorded BEFORE the row is
+  // removed: the original claim stays on record (the earlier SUBMITTED
+  // journal entry) and the correction is appended beside it. Silent deletion
+  // is not acceptable. After the correction the duplicate guard unblocks and
+  // the listing is re-queueable.
+  ipcMain.handle('apply:correct-row', (_e, jobId: string, reason: string) => {
+    try {
+      const trimmed = String(reason ?? '').trim();
+      if (!trimmed) {
+        return { ok: false, error: 'a correction reason is required — the audit trail records why the record is being corrected' };
+      }
+      const row = applyStore!.getByJobId(String(jobId ?? ''));
+      if (!row || row.state !== 'submitted') {
+        return { ok: false, error: 'only submitted rows can be corrected' };
+      }
+      applyJournal.append(
+        correctionJournalEntry(
+          { jobId: row.job_id, title: row.title, company: row.company, url: row.url },
+          trimmed
+        )
+      );
+      applyStore!.correctSubmittedRow(String(jobId ?? ''), trimmed);
       for (const win of BrowserWindow.getAllWindows()) {
         safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
       }

@@ -864,6 +864,36 @@ export class ApplyStore {
   }
 
   /**
+   * Issue #457 (r21): the correction path for submitted rows. A false-
+   * positive `submitted` (r20d) was immutable: removeRow refuses and the
+   * duplicate guard blocks re-queueing the listing forever. The correction
+   * is owner-confirmed BY REASON — the caller must record the claim + the
+   * correction in the journal (silent deletion is not acceptable) — and this
+   * removes the row AND its dedupe keys so the listing is re-queueable.
+   * Returns the claim facts for the audit-trail entry.
+   */
+  correctSubmittedRow(
+    jobId: string,
+    reason: string
+  ): { jobId: string; title: string; company: string; url: string } {
+    const trimmed = (reason ?? '').trim();
+    const row = this.getByJobId(jobId);
+    if (!row) throw new Error(`unknown application ${jobId}`);
+    if (row.state !== 'submitted') {
+      throw new Error(`only submitted rows can be corrected — ${jobId} is ${row.state}`);
+    }
+    if (!trimmed) {
+      throw new Error(
+        'a correction reason is required — the audit trail records why the submission record is being corrected'
+      );
+    }
+    this.db.run('DELETE FROM applied_keys WHERE job_id = ?', [jobId]);
+    this.db.run('DELETE FROM applications WHERE job_id = ?', [jobId]);
+    this.flush();
+    return { jobId: row.job_id, title: row.title, company: row.company, url: row.url };
+  }
+
+  /**
    * Issue #154: flip a submitted row to 'interview' with a preview of the
    * matched email. Enforces the transition (only submitted → interview) so
    * the scan can never overreach into queued/filling rows.
