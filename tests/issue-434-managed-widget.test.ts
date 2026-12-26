@@ -361,6 +361,7 @@ describe('wiring: the ladder and fillOne route managed widgets through the drive
         const a = arg as { kind: string };
         if (a.kind === 'managedMark') return { marked: true };
         if (a.kind === 'managedSync') return true;
+        if (a.kind === 'managedVerify') return { value: 'Amsterdam' }; // sticky
         return null;
       },
       locator: (sel: string) => ({
