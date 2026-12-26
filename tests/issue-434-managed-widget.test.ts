@@ -126,7 +126,7 @@ describe('driveManagedWidget (fake page, behavior)', () => {
   it('clicks, clears, per-char types, presses Enter, and syncs the hidden companion', async () => {
     const page = fakePage('Amsterdam'); // the value stuck on the widget
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', { selectPollMs: 50 });
-    expect(ok).toBe(true);
+    expect(ok).toBe('ok');
     expect(page.calls).toEqual([
       'click [data-jobly-managed-target="1"]',
       'fill [data-jobly-managed-target="1"]=', // clear-first
@@ -136,23 +136,23 @@ describe('driveManagedWidget (fake page, behavior)', () => {
     expect(page.hidden.value).toBe('Amsterdam');
   });
 
-  it('reports FALSE when the driven value did not stick on the widget (r20)', async () => {
+  it("reports 'failed' when the driven value did not stick on the widget (r20)", async () => {
     const page = fakePage(''); // the controlled widget reset the value
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', { selectPollMs: 50 });
-    expect(ok).toBe(false);
+    expect(ok).toBe('failed');
   });
 
-  it('reports FALSE when the widget value cannot be verified', async () => {
+  it("reports 'failed' when the widget value cannot be verified", async () => {
     const page = fakePage(null);
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', { selectPollMs: 50 });
-    expect(ok).toBe(false);
+    expect(ok).toBe('failed');
   });
 
-  it('returns false when nothing is marked (never drives blind)', async () => {
+  it("returns 'not-marked' when nothing is marked (never drives blind)", async () => {
     const page = fakePage('Amsterdam');
     (page as { evaluate: unknown }).evaluate = async () => ({ marked: false });
     const ok = await driveManagedWidget(page as never, 'email', 'x', { selectPollMs: 50 });
-    expect(ok).toBe(false);
+    expect(ok).toBe('not-marked');
     expect(page.calls).toEqual([]);
   });
 
@@ -175,7 +175,7 @@ describe('driveManagedWidget (fake page, behavior)', () => {
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', {
       selectPollMs: 50
     });
-    expect(ok).toBe(true);
+    expect(ok).toBe('ok');
     // The option was SELECTED — no blind Enter after it.
     expect(page.calls).not.toContain('press [data-jobly-managed-target="1"]=Enter');
   });
@@ -196,7 +196,7 @@ describe('driveManagedWidget (fake page, behavior)', () => {
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', {
       selectPollMs: 50
     });
-    expect(ok).toBe(true);
+    expect(ok).toBe('ok');
     expect(page.calls).toContain('press [data-jobly-managed-target="1"]=Enter');
   });
 
@@ -240,7 +240,7 @@ describe('driveManagedWidget (fake page, behavior)', () => {
     const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', {
       selectPollMs: 20
     });
-    expect(ok).toBe(true);
+    expect(ok).toBe('ok');
     expect(marks).toBeGreaterThanOrEqual(2); // the re-mark happened
     void renderedValue;
   });
