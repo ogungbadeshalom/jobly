@@ -99,14 +99,14 @@ describe('detach wiring in App', () => {
     await screen.findByTestId('empty-headline');
     fireRunChat({ runId: 'run-4', chatId: null });
     fireQueue(ROWS);
-    expect(await screen.findByTestId('run-card-j2')).toBeTruthy();
+    expect(await screen.findByTestId('run-status-card')).toBeTruthy();
     fireEvent.click(screen.getByTestId('run-detach'));
-    expect(screen.queryByTestId('run-card-j2')).toBeNull();
+    expect(screen.queryByTestId('run-status-card')).toBeNull();
     const pill = screen.getByTestId('run-detach-pill');
     expect(pill.textContent).toContain('Run #4');
     expect(pill.textContent).toContain('2'); // live counts from the broadcast
     fireEvent.click(pill);
-    expect(screen.getByTestId('run-card-j2')).toBeTruthy();
+    expect(screen.getByTestId('run-status-card')).toBeTruthy();
     expect(utils.container.textContent).not.toContain('tap to re-attach');
   });
 
@@ -143,7 +143,7 @@ describe('detach wiring in App', () => {
     reattach?.();
     // onReattach flips runDetached in a microtask outside act — await the
     // cards' return (findByTestId polls) instead of a sync getByTestId.
-    expect(await screen.findByTestId('run-card-j2')).toBeTruthy();
+    expect(await screen.findByTestId('run-status-card')).toBeTruthy();
   });
 });
 

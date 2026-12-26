@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import React from 'react';
 import PlanCard from '../src/renderer/PlanCard';
-import RunCard from '../src/renderer/RunCard';
+import RunStatusCard from '../src/renderer/RunStatusCard';
 import { buildPlanCard } from '../src/main/apply-plan';
 import type { ApplicationRowView } from '../src/renderer/ApplyPanel';
 
@@ -29,30 +29,32 @@ describe('#362 — run cards show per-job states, one Filling at a time', () => 
     error: ''
   });
 
-  it('the active job shows Filling ●; waiting jobs show Queued', () => {
+  it('r33: the active job shows the Running pill (once); waiting jobs show Queued chips', () => {
     const { container } = render(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(RunCard, { row: row('j1', 'filling'), expanded: true }),
-        React.createElement(RunCard, { row: row('j2', 'queued'), expanded: false }),
-        React.createElement(RunCard, { row: row('j3', 'queued'), expanded: false })
-      )
+      React.createElement(RunStatusCard, {
+        rows: [row('j1', 'filling'), row('j2', 'queued'), row('j3', 'queued')],
+        runLive: true
+      })
     );
-    expect(container.textContent).toContain('Filling ●');
+    expect(container.textContent).toContain('Filling the application form');
     expect(container.textContent).toContain('Queued');
-    expect((container.textContent.match(/Filling ●/g) ?? []).length).toBe(1);
+    // Exactly ONE active-state pill — the waiting rows are chips, never a
+    // second "Running".
+    expect((container.textContent.match(/Running/g) ?? []).length).toBe(1);
+    expect((container.textContent.match(/Queued:/g) ?? []).length).toBe(2);
   });
 
-  it('a guided review hold shows Needs you ⏸', () => {
+  it('a guided review hold shows the amber Needs you pill', () => {
     const { container } = render(
-      React.createElement(RunCard, {
-        row: row('j1', 'awaiting-review'),
-        expanded: true,
+      React.createElement(RunStatusCard, {
+        rows: [row('j1', 'awaiting-review')],
+        runLive: true,
         blocker: { jobId: 'j1', kind: 'needs-user', message: 'Review before submit' }
       })
     );
-    expect(container.textContent).toContain('Needs you ⏸');
+    expect(container.textContent).toContain('Needs you');
+    expect(container.textContent).toContain('Paused — waiting for you (the form is filled)');
+    expect(screen.getByTestId('run-card-blocker')).toBeTruthy();
   });
 });
 

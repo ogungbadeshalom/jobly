@@ -1780,3 +1780,66 @@ body {
 }
 .run-detach-pill:hover { border-color: var(--accent); color: var(--text); }
 .run-detach-pill-paused { border-color: var(--warning-line); color: var(--warning); }
+
+/* ── r33: the grouped run-status card (the owner-approved Option A from
+   docs/mockups/run-status-options.html) — ONE Plan-style card replaces the
+   scattered cluster: header (glyph + title + status pill), context line,
+   divider, then status chips left and the real Detach/Stop buttons right. ── */
+.run-status-card {
+  border: 1px solid var(--accent-line, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+  max-width: 720px;
+}
+.rss-header {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; background: none; border: none; padding: 0;
+  color: var(--text); cursor: pointer; text-align: left;
+  font: inherit;
+}
+.rss-glyph { flex: 0 0 auto; font-size: var(--fs-sm); width: 16px; text-align: center; }
+.rss-glyph-filling { color: var(--accent); }
+.rss-glyph-needs-user { color: var(--warning); }
+.rss-glyph-failed { color: var(--danger); }
+.rss-glyph-unknown-submit { color: var(--muted); }
+.rss-glyph-queued { color: var(--muted); }
+.rss-glyph-submitted { color: var(--success); }
+.rss-title { flex: 1 1 auto; font-weight: 600; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rss-pill {
+  flex: 0 0 auto; border-radius: 999px; padding: 2px 9px;
+  font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.2px;
+  border: 1px solid var(--border);
+}
+.rss-pill-accent { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.rss-pill-amber { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-line); }
+.rss-pill-red { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
+.rss-pill-gray { color: var(--muted); background: var(--surface2); border-color: var(--border); }
+.rss-pill-green { color: var(--success); background: var(--success-soft, var(--surface2)); border-color: var(--success-line); }
+.rss-context { margin: 5px 0 0 24px; color: var(--muted); font-size: var(--fs-xs); }
+.rss-divider { border-top: 1px solid var(--border); margin: 9px -12px; }
+.rss-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rss-chip-list { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.rss-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--surface2);
+  border-radius: 999px; padding: 3px 10px;
+  font-size: var(--fs-2xs); color: var(--text); white-space: nowrap;
+}
+.rss-chip-failed { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
+.rss-chip-needs-user { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-line); }
+.rss-chip-unknown-submit { color: var(--muted); background: var(--surface2); border-color: var(--border); }
+.rss-chip-queued { color: var(--muted); background: var(--surface2); border-color: var(--border); }
+.rss-chip-submitted { color: var(--success); background: var(--success-soft, var(--surface2)); border-color: var(--success-line); }
+.rss-actions { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; }
+.rss-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--border); background: var(--surface2);
+  color: var(--text); border-radius: 7px; padding: 4px 11px;
+  font-size: var(--fs-xs); cursor: pointer;
+}
+.rss-btn:hover { border-color: var(--accent); }
+.rss-btn-danger { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
+.rss-btn-danger:hover { border-color: var(--danger); }
+.rss-body { margin-top: 10px; }

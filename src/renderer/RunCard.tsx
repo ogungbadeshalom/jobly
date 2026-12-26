@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import AgentActivity, { type ActivityEventView } from './AgentActivity';
+import React from 'react';
 import type { ApplicationRowView } from './ApplyPanel';
 
 /**
@@ -46,15 +45,6 @@ export function cardStateFor(state: ApplicationRowView['state']): RunCardState {
       return 'queued';
   }
 }
-
-const STATE_LABEL: Record<RunCardState, string> = {
-  submitted: 'Submitted ✓',
-  filling: 'Filling ●',
-  queued: 'Queued',
-  'needs-user': 'Needs you ⏸',
-  failed: 'Failed ✗',
-  'unknown-submit': 'Unknown SUBMIT ?'
-};
 
 /**
  * Apply executions are re-keyed `apply-${runId}-${jobId}` so the chat prefix
@@ -142,87 +132,5 @@ export function RunDetachPill({
         <>▶ Run #{n} running in background — {done}/{total} · tap to re-attach</>
       )}
     </button>
-  );
-}
-
-export interface RunCardProps {
-  row: ApplicationRowView;
-  /** ONLY the active job's card is expanded (collapsed by default). */
-  expanded: boolean;
-  /** Live activity stream for this job (rendered inside the expanded card). */
-  events?: ActivityEventView[];
-  /** Needs-you blocker for this job — renders inline in the card. */
-  blocker?: { jobId: string; kind?: string; message: string } | null;
-  /** User answered inline — value may be '' (CAPTCHA/OTP: just continue). */
-  onContinue?: (jobId: string, answer: string) => void;
-  /** [Stop run] → the existing epoch transaction (apply:cancel-all). */
-  onStop?: () => void;
-}
-
-export default function RunCard({
-  row,
-  expanded,
-  events = [],
-  blocker,
-  onContinue,
-  onStop
-}: RunCardProps): React.ReactElement {
-  const [open, setOpen] = useState(expanded);
-  const [answer, setAnswer] = useState('');
-  const cardState = cardStateFor(row.state);
-  const isExpanded = expanded || open;
-
-  return (
-    <section className={`run-card run-card-${cardState}`} data-testid={`run-card-${row.job_id}`}>
-      <button
-        type="button"
-        className="run-card-header"
-        aria-expanded={isExpanded}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="run-card-state">{STATE_LABEL[cardState]}</span>
-        <span className="run-card-title">
-          <span className="run-card-company">{row.company}</span>
-          {' — '}
-          <span className="run-card-title-text">{row.title}</span>
-        </span>
-      </button>
-      {cardState === 'failed' && row.error && (
-        <p className="run-card-error">{row.error}</p>
-      )}
-      {isExpanded && (
-        <div className="run-card-body">
-          {events.length > 0 && (
-            <AgentActivity events={events} running={cardState === 'filling'} defaultExpanded />
-          )}
-          {cardState === 'needs-user' && blocker && (
-            <div className="run-card-blocker" data-testid="run-card-blocker">
-              <p>{blocker.message}</p>
-              <input
-                data-testid="run-card-answer-input"
-                value={answer}
-                placeholder="Your answer…"
-                onChange={(e) => setAnswer(e.target.value)}
-              />
-              <button
-                type="button"
-                className="apply-submit"
-                data-testid="run-card-answer-continue"
-                onClick={() => onContinue?.(row.job_id, answer)}
-              >
-                Answer &amp; continue
-              </button>
-            </div>
-          )}
-          {onStop && (
-            <footer className="run-card-footer">
-              <button type="button" className="link-btn" data-testid="run-card-stop" onClick={onStop}>
-                Stop run
-              </button>
-            </footer>
-          )}
-        </div>
-      )}
-    </section>
   );
 }
