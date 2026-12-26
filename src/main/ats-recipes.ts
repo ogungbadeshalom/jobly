@@ -17,6 +17,8 @@ export type AtsName =
   | 'lever'
   | 'workable'
   | 'smartrecruiters'
+  | 'bamboohr'
+  | 'recruitee'
   | 'workday';
 
 /** Minimal field shape recipes consume (subset of FormField). */
@@ -49,6 +51,11 @@ const URL_PATTERNS: Array<{ ats: AtsName; test: RegExp }> = [
   { ats: 'lever', test: /jobs\.lever\.co|lever\.co/i },
   { ats: 'workable', test: /apply\.workable\.com|workable\.com/i },
   { ats: 'smartrecruiters', test: /jobs\.smartrecruiters\.com|smartrecruiters\.com/i },
+  // Item 1 (ATS evidence baseline): the canary-matrix ATS set must be
+  // recognizable — bamboohr hosts careers on <company>.bamboohr.com
+  // (secure.bamboohr.com for the ATS app), recruitee on <company>.recruitee.com.
+  { ats: 'bamboohr', test: /bamboohr\.com/i },
+  { ats: 'recruitee', test: /recruitee\.com|recruitee\.io/i },
   // PR-G: Workday hosts (myworkdayjobs.com / wdN.myworkdayjobs.com) get the
   // page-level dwell + combobox recipe.
   { ats: 'workday', test: /myworkdayjobs\.com|myworkdaysite\.com|workday\.com/i },
@@ -96,6 +103,8 @@ export const RECIPES: Record<AtsName, AtsRecipe | null> = {
   lever: null,
   workable: null,
   smartrecruiters: null,
+  bamboohr: null,
+  recruitee: null,
   // PR-G: Workday's field naming is covered by ats-resolver's
   // data-automation-id map; the recipe stays a stub (the input-realism
   // behaviors for Workday — dwell, combobox — live in input-realism.ts).
