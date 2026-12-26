@@ -175,4 +175,62 @@ describe('PR-F readback ladder', () => {
     expect(res.ok).toBe(true);
     expect(state.nativeSets).toEqual([]); // no ladder rungs needed
   });
+
+  // ── canary-1 (Recruitee): the hosted form PRE-FILLS the tel field with the
+  // country prefix ("+31" — measured live). The agent types the national
+  // number into it, so the landed value is prefix + intent — the strict
+  // equality verdict failed every tel fill (the canary's zero-landed run).
+  it('a tel field with a pre-filled prefix verifies when the value ends with the intent', async () => {
+    const telSel = fieldSelector('candidate.phone');
+    const state: LadderState = { screenshots: [] };
+    let fieldsValue = '+31'; // the widget's pre-filled prefix
+    const page = {
+      locator: (s: string) => {
+        const isTel = s.includes('candidate.phone');
+        return {
+          count: async () => (isTel ? 1 : 0),
+          first: () => ({
+            count: async () => 1,
+            click: async () => {},
+            press: async () => {},
+            fill: async (v: string) => {
+              if (isTel) fieldsValue = '+31' + v; // the widget keeps its prefix
+            },
+            pressSequentially: async (v: string) => {
+              if (isTel) fieldsValue = '+31' + v;
+            },
+            type: async (v: string) => {
+              if (isTel) fieldsValue = '+31' + v;
+            }
+          })
+        };
+      },
+      keyboard: { insertText: async () => {} },
+      evaluate: async (_fn: unknown, arg: unknown) => {
+        const a = arg as { kind: string; sel: string };
+        if (a.kind === 'readback') {
+          return {
+            found: true,
+            value: fieldsValue,
+            type: 'tel', // the field's type rides the payload
+            selectedLabel: null,
+            ariaInvalid: false,
+            valid: true,
+            alertText: null,
+            identity: 'input#candidate.phone',
+            occludedBy: null
+          };
+        }
+        if (a.kind === 'nativeSet') {
+          fieldsValue = '+31' + String(a.value ?? '');
+          return true;
+        }
+        return null;
+      }
+    };
+    const res = await fillWithReadback(page as never, 'candidate.phone', '612345678', state);
+    expect(res.ok).toBe(true);
+    expect(fieldsValue).toBe('+31612345678');
+    void telSel;
+  });
 });

@@ -34,6 +34,9 @@ export interface ReadbackResult {
 interface ReadbackPayload {
   found: boolean;
   value?: string;
+  /** The field's type attribute ('tel' etc.) — the verdict needs it for
+   * pre-filled-prefix widgets (Recruitee's "+31" tel, canary-1). */
+  type?: string | null;
   selectedLabel?: string | null;
   ariaInvalid?: boolean;
   valid?: boolean;
@@ -96,6 +99,7 @@ export const READBACK_SCRIPT = (a: {
   return {
     found: true,
     value: el.value,
+    type: el.getAttribute('type'),
     selectedLabel,
     ariaInvalid: el.getAttribute('aria-invalid') === 'true',
     valid,
@@ -124,11 +128,17 @@ const NATIVE_SET_SCRIPT = (args: { sel: string; value: string }): boolean => {
   return true;
 };
 
-/** Verdict: fill is verified only when value matches intent AND no complaint. */
+/** Verdict: fill is verified only when value matches intent AND no complaint.
+ * Tel fields with a pre-filled country prefix (Recruitee's "+31" — canary-1)
+ * verify on a SUFFIX match: the widget keeps its prefix and the typed intent
+ * lands after it. */
 function verdict(rb: ReadbackPayload, intent: string): ReadbackResult {
   if (!rb.found) return { ok: false, reason: 'field not found' };
   if (rb.occludedBy) return { ok: false, reason: `field covered by ${rb.occludedBy}` };
-  const landed = rb.value === intent || (rb.selectedLabel !== null && rb.selectedLabel === intent);
+  const landed =
+    rb.value === intent ||
+    (rb.selectedLabel !== null && rb.selectedLabel === intent) ||
+    (rb.type === 'tel' && intent.trim() !== '' && (rb.value ?? '').endsWith(intent.trim()));
   if (!landed) return { ok: false, reason: 'value did not take' };
   if (rb.ariaInvalid) return { ok: false, reason: 'aria-invalid after fill' };
   if (rb.alertText) return { ok: false, reason: `validation alert: ${rb.alertText}` };

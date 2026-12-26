@@ -362,7 +362,9 @@ async function makeAgent(html: string, record: PageRecord) {
 }
 
 describe('gate semantics: only genuinely missing REQUIRED answers refuse', () => {
-  it('an OPTIONAL supplied answer that fails does not refuse — the row submits and the failure is narrated', async () => {
+  // The full-flow tests (processJob + submit + the evidence probe) run the
+  // whole fill/verify chain on jsdom — they need more than the 5s default.
+  it('an OPTIONAL supplied answer that fails does not refuse — the row submits and the failure is narrated', { timeout: 20_000 }, async () => {
     const record: PageRecord = { gotos: [], submitClicks: 0, blockedNativeSetFor: 'failfield' };
     const { agent, store, freshPages, job, activities } = await makeAgent(formHtml(false), record);
     await agent.processJob(job.id);
@@ -381,7 +383,7 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     console.log('[diagnostic] freshPages:', freshPages.length, 'submitClicks:', record.submitClicks);
   });
 
-  it('a REQUIRED supplied answer that fails refuses (needs-human)', async () => {
+  it('a REQUIRED supplied answer that fails refuses (needs-human)', { timeout: 20_000 }, async () => {
     const record: PageRecord = { gotos: [], submitClicks: 0, blockedNativeSetFor: 'failfield' };
     const { agent, store, job } = await makeAgent(formHtml(true), record);
     await agent.processJob(job.id);
@@ -393,7 +395,7 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     expect(store.getByJobId(job.id)!.state).toBe('failed');
   });
 
-  it('a REQUIRED answer that was never supplied refuses (genuinely missing)', async () => {
+  it('a REQUIRED answer that was never supplied refuses (genuinely missing)', { timeout: 20_000 }, async () => {
     const record: PageRecord = { gotos: [], submitClicks: 0, blockedNativeSetFor: 'failfield' };
     const { agent, store, job } = await makeAgent(formHtml(true), record);
     await agent.processJob(job.id);
@@ -403,7 +405,7 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     expect(store.getByJobId(job.id)!.state).toBe('failed');
   });
 
-  it('the resume ATTACHMENT covers the required resume field (r20 live blocker)', async () => {
+  it('the resume ATTACHMENT covers the required resume field (r20 live blocker)', { timeout: 20_000 }, async () => {
     // Ashby marks the resume upload required. The plan excludes file fields
     // from `fields` by design (they attach natively) — the gate must count
     // the attachment as covering that requirement, not report it missing.

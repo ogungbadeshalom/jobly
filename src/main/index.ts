@@ -720,8 +720,11 @@ async function initStore(): Promise<void> {
           result: state,
           taxonomy: state === 'failed' ? classifyTaxonomy(row.error) : null,
           detail: row.error || undefined,
-          // Item 1 (ATS evidence baseline): the per-ATS report groups on this.
-          url: row.url
+          // Item 1 (ATS evidence baseline) + r21 (#463 canary-1): the per-ATS
+          // report groups on this — attribute the DESTINATION (the post-
+          // redirect ATS the run actually applied on) when known; the listing
+          // url fingerprints as 'unknown'.
+          url: agent!.destinationUrl(jobId) ?? row.url
         });
       }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
