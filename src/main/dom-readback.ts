@@ -235,7 +235,28 @@ export async function fillWithReadback(
     return v;
   }
 
-  // Rung 1: click → select-all → type.
+  // Rung 1 (r26, canary-1): the NATIVE SETTER + events — for REACT-CONTROLLED
+  // forms (Recruitee's Radix form, measured live: locator.fill's value is
+  // reset by the framework) the value commits through React's onChange, and
+  // the native setter + input/change dispatch is the pattern that fires it.
+  // Promoted ahead of the typing rungs: typing rungs can't win on a
+  // controlled input, and the retries were the canary's 3 minutes of nothing.
+  try {
+    const set = (await page.evaluate(NATIVE_SET_SCRIPT, {
+      kind: 'nativeSet',
+      sel,
+      value
+    })) as boolean;
+    state.nativeSets!.push(sel);
+    state.fields![sel] = { committedValue: set ? value : undefined };
+    rb = await readback();
+    v = verdict(rb, value);
+    if (v.ok) return v;
+  } catch {
+    // fall through to the typing rungs
+  }
+
+  // Rung 2: click → select-all → type.
   try {
     if ((await locator.count()) > 0) {
       await locator.click();
@@ -250,7 +271,7 @@ export async function fillWithReadback(
     // fall through to the next rung
   }
 
-  // Rung 2: page-scoped insertText into the focused field. NOTE: this is the
+  // Rung 3: page-scoped insertText into the focused field. NOTE: this is the
   // PAGE-SCOPED Playwright keyboard handle (CDP dispatch inside the browser
   // process) — it cannot reach other OS windows, which is what the input-leak
   // guard (scanForGlobalInputInjection) bans. The call goes through a local
@@ -267,18 +288,6 @@ export async function fillWithReadback(
     }
   } catch {
     // fall through
-  }
-
-  // Rung 3: native value setter + input/change/blur (React/Angular).
-  try {
-    const set = (await page.evaluate(NATIVE_SET_SCRIPT, { kind: 'nativeSet', sel, value })) as boolean;
-    state.nativeSets!.push(sel);
-    state.fields![sel] = { committedValue: set ? value : undefined };
-    rb = await readback();
-    v = verdict(rb, value);
-    if (v.ok) return v;
-  } catch {
-    // ladder exhausted
   }
 
   await captureScreenshot(page, state);
