@@ -31,7 +31,10 @@ export interface ApplyCandidate {
  *  1. href matches /apply|applyUrl/ (strongest signal — Workday, iCIMS, ADP)
  *  2. visible text matches /^\s*(apply|apply now|apply manually|start your application|apply for this job)\b/i
  *  3. accessible name matches apply (Greenhouse job-boards: <button type="button" aria-label="Apply"> — often icon-only or with a styled span)
- *  4. class/id/data attributes mention apply (data-automation-id="ApplyButton")
+ *  4. a data-automation-id/apply-token marker (Workday's ApplyButton) — r26:
+ *     TIGHTENED to control-identity markers only; the old loose
+ *     "attrs contain apply + short text" rule false-matched unrelated
+ *     controls (Workato: 'Applying for German Citizenship').
  */
 export function looksLikeApplyControl(el: Element): boolean {
   const tag = el.tagName;
@@ -50,8 +53,12 @@ export function looksLikeApplyControl(el: Element): boolean {
   // often icon-only or wraps a styled span, so the text match alone misses.
   const aria = (el.getAttribute('aria-label') ?? '').trim();
   if (/^apply\b/i.test(aria)) return true;
-  const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${el.className} ${el.id}`;
-  return /apply/i.test(attrs) && text.length < 60;
+  // r26: control-identity markers only — data-automation-id (Workday), or an
+  // apply TOKEN in the id/class (apply-btn, btn--apply, ApplyButton).
+  const dataAuto = el.getAttribute('data-automation-id') ?? '';
+  if (/apply/i.test(dataAuto)) return true;
+  const tokens = `${el.id} ${el.className}`;
+  return /\bapply\b|apply[-_]?btn|btn[-_]?apply/i.test(tokens);
 }
 
 /** Build a Playwright-usable selector for one candidate element. */
@@ -85,13 +92,16 @@ export function findApplyCandidate(doc: {
     const text = (el.textContent ?? '').trim();
     const href = (el.getAttribute('href') ?? '').trim();
     // Playwright-usable selector, most specific that still resolves uniquely
-    // enough to click: id → href → text.
+    // enough to click: id → href → EXACT text. r26 (Workato): a bare
+    // `text=Apply` is a SUBSTRING match — the click landed on the first
+    // element merely CONTAINING "Apply" ('Applying for German Citizenship').
+    // The quoted form is an exact-text match.
     const selector =
       el.id
         ? `#${cssPathEscape(el.id)}`
         : href
           ? `a[href="${href.replace(/"/g, '\\"')}"]`
-          : `text=${text}`;
+          : `text="${text}"`;
     const c: ApplyCandidate = { text, href, selector };
     if (href && /apply|applyurl/i.test(href) && !hrefHit) hrefHit = c;
     else if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text) && !textHit) textHit = c;

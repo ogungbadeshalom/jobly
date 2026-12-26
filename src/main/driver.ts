@@ -367,17 +367,29 @@ export async function findApplyCandidateOnPage(
           const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${
             typeof el.className === 'string' ? el.className : ''
           } ${el.id}`;
-          const isAttr = /apply/i.test(attrs) && text.length < 60;
+          // r26: control-identity markers only (data-automation-id, or an
+          // apply token in the id/class) — the old loose contains-apply rule
+          // false-matched unrelated controls (Workato).
+          const isAttr =
+            (/apply/i.test(el.getAttribute('data-automation-id') ?? '') ||
+              /\bapply\b|apply[-_]?btn|btn[-_]?apply/i.test(`${el.id} ${
+                typeof el.className === 'string' ? el.className : ''
+              }`)) &&
+            text.length < 60;
           if (!(hrefRe.test(href) || textRe.test(text) || isAttr || ariaRe.test(aria))) continue;
           const cssEsc = (v: string) => v.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
           const selector = el.id
             ? `#${cssEsc(el.id)}`
             : href
               ? `a[href="${href.replace(/"/g, '\\"')}"]`
-              : `text=${text}`;
+              : `text="${text}"`;
           const c = { text, href, selector };
           if (href && hrefRe.test(href) && !hrefHit) hrefHit = c;
-          else if ((textRe.test(text) || ariaRe.test(aria)) && !textHit) textHit = c;
+          else if (
+            (textRe.test(text) || ariaRe.test(aria) || isAttr) &&
+            !textHit
+          )
+            textHit = c;
           else if (isAttr && !attrHit) attrHit = c;
         }
         return hrefHit ?? textHit ?? attrHit;
