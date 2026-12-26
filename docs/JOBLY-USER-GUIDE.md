@@ -261,7 +261,7 @@ If a row says **Submitted ✓** but you know the application never went through 
 2. Type **why** the record is being corrected (mandatory — the reason is recorded).
 3. Click **Confirm — not submitted**.
 
-What happens: the row is removed, the audit trail keeps **both** the original claim and your correction reason (nothing is silently deleted), and the listing can be **applied to again** — the duplicate guard no longer blocks it.
+What happens: the row is removed, the audit trail keeps **both** the original claim and your correction reason (nothing is silently deleted), the **Analytics** view shows the job under **Corrected** — never counted as a submission — and the listing can be **applied to again** — the duplicate guard no longer blocks it.
 
 At the top, the header shows the queue count and, after any run, a **"Last run:"** line — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"*. This summary survives closing and reopening the app: it's read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened.
 
