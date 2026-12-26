@@ -30,7 +30,8 @@ export interface ApplyCandidate {
  * Does an element look like an Apply control? Heuristics, in strength order:
  *  1. href matches /apply|applyUrl/ (strongest signal — Workday, iCIMS, ADP)
  *  2. visible text matches /^\s*(apply|apply now|apply manually|start your application|apply for this job)\b/i
- *  3. class/id/data attributes mention apply (data-automation-id="ApplyButton")
+ *  3. accessible name matches apply (Greenhouse job-boards: <button type="button" aria-label="Apply"> — often icon-only or with a styled span)
+ *  4. class/id/data attributes mention apply (data-automation-id="ApplyButton")
  */
 export function looksLikeApplyControl(el: Element): boolean {
   const tag = el.tagName;
@@ -45,6 +46,10 @@ export function looksLikeApplyControl(el: Element): boolean {
   if (href && /apply|applyurl/i.test(href)) return true;
   const text = (el.textContent ?? '').trim();
   if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text)) return true;
+  // Greenhouse job-boards (canary-1): aria-label="Apply" — the control is
+  // often icon-only or wraps a styled span, so the text match alone misses.
+  const aria = (el.getAttribute('aria-label') ?? '').trim();
+  if (/^apply\b/i.test(aria)) return true;
   const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${el.className} ${el.id}`;
   return /apply/i.test(attrs) && text.length < 60;
 }
@@ -59,6 +64,11 @@ export function applyCandidateToSelector(c: ApplyCandidate): string {
  * iframe's document — the caller iterates frames; iCIMS's Apply lives in
  * #icims_content_iframe). Preference: href match > text match > attr match.
  * Returns null when the page has no apply-type control.
+ *
+ * Canary-1 (#463) board-root fallback: a Greenhouse job-boards ROOT page has
+ * NO Apply control — only job links (`/jobs/<numeric id>`). When nothing
+ * else matches, the first such job link is surfaced as the candidate: the
+ * hop navigates to the job, whose own page carries the real Apply control.
  */
 export function findApplyCandidate(doc: {
   querySelectorAll: (sel: string) => ArrayLike<Element>;
@@ -69,6 +79,7 @@ export function findApplyCandidate(doc: {
   let hrefHit: ApplyCandidate | null = null;
   let textHit: ApplyCandidate | null = null;
   let attrHit: ApplyCandidate | null = null;
+  let jobLinkHit: ApplyCandidate | null = null;
   for (const el of candidates) {
     if (!looksLikeApplyControl(el)) continue;
     const text = (el.textContent ?? '').trim();
@@ -86,7 +97,23 @@ export function findApplyCandidate(doc: {
     else if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text) && !textHit) textHit = c;
     else if (!attrHit) attrHit = c;
   }
-  return hrefHit ?? textHit ?? attrHit;
+  if (hrefHit ?? textHit ?? attrHit) return hrefHit ?? textHit ?? attrHit;
+  // Canary-1 board-root fallback: a Greenhouse job link (/jobs/<numeric id>)
+  // navigates to the page that carries the real Apply control.
+  const jobLink = Array.from(doc.querySelectorAll('a[href*="/jobs/"]')).find((a) => {
+    const href = a.getAttribute('href') ?? '';
+    return /\/jobs\/\d/i.test(href);
+  });
+  if (jobLink) {
+    const href = (jobLink.getAttribute('href') ?? '').trim();
+    const text = (jobLink.textContent ?? '').trim();
+    return {
+      text: text || href,
+      href,
+      selector: `a[href="${href.replace(/"/g, '\\"')}"]`
+    };
+  }
+  return null;
 }
 
 /** CSS ident/string escape usable in Node (CSS.escape is browser-only). */

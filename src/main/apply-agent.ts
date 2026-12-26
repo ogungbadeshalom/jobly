@@ -707,6 +707,10 @@ export class ApplyAgent {
    * interface (default: CDP-attach driver). */
   private driver: Driver | null = null;
   private page: DriverPage | null = null;
+  /** r21 (#463 canary-1): the post-redirect DESTINATION url per job — the
+   * /apply redirect lands on the real ATS, and the per-ATS analytics must
+   * attribute the run there (the listing url fingerprints as 'unknown'). */
+  private destinationUrls = new Map<string, string>();
   /** r18 re-drive (#434): the exact fill plan of the run currently parked at
    * awaiting-review — mapped field ids/values + resume paths + the recorded
    * URL. doSubmit's recovery replays it to rebuild the reviewed form when the
@@ -987,6 +991,13 @@ export class ApplyAgent {
    * driver is live or the session was reattached (not ours to kill). */
   spawnedPid(): number | undefined {
     return this.driver?.spawnedPid?.();
+  }
+
+  /** r21 (#463 canary-1): the post-redirect destination url recorded for a
+   * job (the real ATS page the /apply redirect landed on), or null — the
+   * journal attributes the run to THIS url's fingerprint. */
+  destinationUrl(jobId: string): string | null {
+    return this.destinationUrls.get(jobId) ?? null;
   }
 
   /**
@@ -1306,6 +1317,17 @@ export class ApplyAgent {
         type: 'tool_completed',
         operation: 'waitForFormReady',
         detail: `form ready with ${ready.fields} field(s)`
+      });
+      // r21 (#463 canary-1): the DESTINATION is known here — the /apply
+      // redirect landed on the real ATS (job-boards.greenhouse.io, recruitee,
+      // …), which is where the per-ATS analytics must attribute this run.
+      // The listing url fingerprints as 'unknown'; the destination does not.
+      this.destinationUrls.set(jobId, page.url());
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_completed',
+        operation: 'applyDestination',
+        detail: `applying on ${fingerprintAts(page.url())} (${page.url()})`
       });
 
       const scrape = await scrapeFields(page);

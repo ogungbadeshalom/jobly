@@ -349,6 +349,7 @@ export async function findApplyCandidateOnPage(
         const els = Array.from(document.querySelectorAll(sel));
         const hrefRe = /apply|applyurl/i;
         const textRe = /^apply\b|^apply now\b|^apply manually\b|^start your application\b/i;
+        const ariaRe = /^apply\b/i;
         let hrefHit: { text: string; href: string; selector: string } | null = null;
         let textHit: { text: string; href: string; selector: string } | null = null;
         let attrHit: { text: string; href: string; selector: string } | null = null;
@@ -362,11 +363,12 @@ export async function findApplyCandidateOnPage(
           if (!isRole && tag !== 'A' && tag !== 'BUTTON' && !isInput) continue;
           const href = (el.getAttribute('href') ?? '').trim();
           const text = (el.textContent ?? '').trim();
+          const aria = (el.getAttribute('aria-label') ?? '').trim();
           const attrs = `${el.getAttribute('data-automation-id') ?? ''} ${
             typeof el.className === 'string' ? el.className : ''
           } ${el.id}`;
           const isAttr = /apply/i.test(attrs) && text.length < 60;
-          if (!(hrefRe.test(href) || textRe.test(text) || isAttr)) continue;
+          if (!(hrefRe.test(href) || textRe.test(text) || isAttr || ariaRe.test(aria))) continue;
           const cssEsc = (v: string) => v.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
           const selector = el.id
             ? `#${cssEsc(el.id)}`
@@ -375,7 +377,7 @@ export async function findApplyCandidateOnPage(
               : `text=${text}`;
           const c = { text, href, selector };
           if (href && hrefRe.test(href) && !hrefHit) hrefHit = c;
-          else if (textRe.test(text) && !textHit) textHit = c;
+          else if ((textRe.test(text) || ariaRe.test(aria)) && !textHit) textHit = c;
           else if (isAttr && !attrHit) attrHit = c;
         }
         return hrefHit ?? textHit ?? attrHit;
@@ -400,6 +402,25 @@ export async function findApplyCandidateOnPage(
       const r = await probeOne(frame);
       if (r) return r;
     }
+  }
+  // Canary-1 (#463): a Greenhouse job-boards ROOT page has no Apply control —
+  // only job links. Surface the first job link (/jobs/<numeric id>) as the
+  // candidate: the hop navigates to the job, whose own page carries the real
+  // Apply control.
+  const jobLink = await page
+    .evaluate(() => {
+      const a = Array.from(document.querySelectorAll('a[href*="/jobs/"]')).find((x) =>
+        /\/jobs\/\d/i.test(x.getAttribute('href') ?? '')
+      );
+      return a ? { href: a.getAttribute('href') ?? '', text: (a.textContent ?? '').trim() } : null;
+    })
+    .catch(() => null);
+  if (jobLink && jobLink.href) {
+    return {
+      text: jobLink.text || jobLink.href,
+      href: jobLink.href,
+      selector: `a[href="${jobLink.href.replace(/"/g, '\\"')}"]`
+    };
   }
   return null;
 }
