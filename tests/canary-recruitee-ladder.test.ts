@@ -34,6 +34,7 @@ function radixPage(field: RadixField, log: string[]) {
       return {
         count: async () => 1,
         first: () => ({
+          count: async () => 1,
           click: async () => void log.push('click'),
           press: async (k: string) => void log.push(`press ${k}`),
           // locator.fill: sets the DOM value; React's controlled state
