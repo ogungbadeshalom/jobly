@@ -1898,7 +1898,20 @@ export class ApplyAgent {
     const widget =
       htmlWidget ??
       (html ? null : await page.evaluate(() => document.documentElement.outerHTML).then((h) => extractCaptchaWidget(String(h))).catch(() => null));
-    if (!widget) return false;
+    if (!widget) {
+      // r23 (#457 follow-ups): NEVER bail silently — record the explicit
+      // no-widget verdict naming every variant that was checked, so the job
+      // log shows WHY no solver ran (r23b: a render with no config blob and
+      // no api.js render param bailed silently for ~19s).
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_failed',
+        operation: 'captchaWidgetNotFound',
+        detail:
+          'no captcha widget found in this render — checked: data-sitekey, grecaptcha.render, config-blob sitekey, api.js/enterprise.js render param, widget-iframe k= parameter'
+      });
+      return false;
+    }
     const pageUrl = page.url();
     this.deps.onActivity?.({
       executionId: jobId,
@@ -1915,6 +1928,9 @@ export class ApplyAgent {
         // r18 (#434 gap 2): v3 widgets must submit the v3 job type — 2Captcha
         // rejects the v2-style job for a score-based recaptcha (~27s live).
         recaptchaV3: widget.recaptchaV3 === true,
+        // r23: the ENTERPRISE flavor (grecaptcha.enterprise measured on
+        // Ashby) — flags the in.php job with enterprise=1.
+        enterprise: widget.enterprise === true,
         action: widget.action,
         // r18: the solver's own default is 240s — passing a hard 120s here
         // overrode the bump on every production call.
