@@ -137,7 +137,9 @@ function fakePage(opts: { url?: string; gotoDelay?: number } = {}) {
         state.lastFill[selector] = v;
       },
       click: async () => {
-        state.clicks += 1;
+        // A FIELD interaction (the ladder's select-all click, #451's Rung-0
+        // fall-through) — never counted as a submit click; only the form's
+        // submit button increments state.clicks.
       },
       evaluate: async () => 'input',
       getAttribute: async () => 'text',
