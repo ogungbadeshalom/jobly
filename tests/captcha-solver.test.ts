@@ -59,6 +59,54 @@ describe('sitekey extraction per widget type', () => {
     expect(extractCaptchaWidget('<form><input name="email"></form>')).toBeNull();
   });
 
+  // ── r23 (#457 follow-ups): extraction must be stable across Ashby's render
+  // variants — r20's render exposed the config-blob key; r23b's exposed none
+  // of the previously-handled variants. The enterprise flavor loads
+  // recaptcha/enterprise.js?render=<key> and the rendered widget iframe
+  // carries the sitekey as its k= parameter; the grecaptcha.enterprise
+  // handle marks the enterprise flavor (measured live: execute/ready/
+  // enterprise/getPageId).
+  it('extracts the sitekey from an enterprise.js render param and marks enterprise', () => {
+    const html =
+      '<script src="https://www.google.com/recaptcha/enterprise.js?render=ENTKEY12345678901234567890"></script>' +
+      '<script>window.__S={"recaptchaUniversalPublicSiteKey":"ENTKEY12345678901234567890"}</script>';
+    const w = extractCaptchaWidget(html);
+    expect(w).toEqual({
+      kind: 'recaptcha',
+      sitekey: 'ENTKEY12345678901234567890',
+      recaptchaV3: true,
+      enterprise: true
+    });
+  });
+
+  it('extracts the sitekey from the rendered recaptcha iframe k= parameter (r23b shape)', () => {
+    const html =
+      '<div class="g-recaptcha" data-sitekey=""></div>' +
+      '<script>grecaptcha.enterprise.execute()</script>' +
+      '<iframe src="https://www.google.com/recaptcha/api2/anchor?ar=1&k=IFRAMEKEY1234567890123456&co=aHR0cy4.&hl=en" title="recaptcha"></iframe>';
+    const w = extractCaptchaWidget(html);
+    expect(w).toEqual({
+      kind: 'recaptcha',
+      sitekey: 'IFRAMEKEY1234567890123456',
+      enterprise: true
+    });
+  });
+
+  it('marks enterprise when the page uses the grecaptcha.enterprise handle', () => {
+    const html =
+      '<script>window.__S={"recaptchaUniversalPublicSiteKey":"6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ"}</script>' +
+      '<script>grecaptcha.enterprise.execute()</script>';
+    const w = extractCaptchaWidget(html);
+    expect(w).toMatchObject({ kind: 'recaptcha', enterprise: true });
+    expect((w as { recaptchaV3?: boolean }).recaptchaV3).toBe(true);
+  });
+
+  it('still returns null for a render with no extractable variant — the caller records the verdict explicitly', () => {
+    expect(
+      extractCaptchaWidget('<div id="form"><p>no captcha markers at all</p></div>')
+    ).toBeNull();
+  });
+
   // ── r18 (#434 gap 2): Ashby loads reCAPTCHA v3 (score-based, no user
   // challenge) via api.js?render=<sitekey>. 2Captcha REJECTS a v3 job
   // submitted without version=v3 (~27s live) — the widget must say v3 so the
@@ -278,6 +326,50 @@ describe('solveCaptcha (2Captcha REST client, mocked HTTP)', () => {
     });
     const submitUrl = seenUrls.find((u) => u.includes('in.php')) ?? '';
     expect(submitUrl).toContain('min_score=0.5');
+  });
+
+  // ── r23: the Ashby universal key is ENTERPRISE (grecaptcha.enterprise
+  // measured live) — the enterprise flag must reach the in.php job
+  // (enterprise=1 per 2Captcha's enterprise parameters).
+  it('an enterprise v3 job carries enterprise=1 alongside version=v3', async () => {
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        seenUrls.push(String(url));
+        if (String(url).includes('in.php')) {
+          return new Response(JSON.stringify({ status: 1, request: 'reqEnt' }));
+        }
+        return new Response(JSON.stringify({ status: 1, request: 'TOKEN_ENT' }));
+      }) as unknown as typeof fetch
+    );
+    const token = await solveCaptcha({
+      apiKey: KEY,
+      kind: 'recaptcha',
+      sitekey: 'ENTKEY',
+      pageUrl: 'https://jobs.ashbyhq.com/x/application',
+      recaptchaV3: true,
+      enterprise: true,
+      pollIntervalMs: 1,
+      deadlineMs: 5_000
+    });
+    expect(token).toBe('TOKEN_ENT');
+    const submitUrl = seenUrls.find((u) => u.includes('in.php')) ?? '';
+    expect(submitUrl).toContain('enterprise=1');
+    expect(submitUrl).toContain('version=v3');
+    expect(submitUrl).toContain('min_score=0.3');
+    // And a non-enterprise job never carries the flag.
+    seenUrls.length = 0;
+    await solveCaptcha({
+      apiKey: KEY,
+      kind: 'recaptcha',
+      sitekey: 'rk1',
+      pageUrl: 'https://x.example',
+      recaptchaV3: true,
+      pollIntervalMs: 1,
+      deadlineMs: 5_000
+    });
+    expect((seenUrls.find((u) => u.includes('in.php')) ?? '')).not.toContain('enterprise=1');
   });
 });
 

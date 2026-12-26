@@ -31,6 +31,10 @@ export interface CaptchaWidget {
   recaptchaV3?: boolean;
   /** The page's grecaptcha.execute action (v3 only; 2Captcha default: verify). */
   action?: string;
+  /** r23: the ENTERPRISE flavor — Ashby loads grecaptcha.enterprise (measured
+   * live: execute/ready/enterprise/getPageId). 2Captcha flags enterprise jobs
+   * with enterprise=1 (in.php). */
+  enterprise?: boolean;
 }
 
 /** ── Sitekey extraction (from page HTML) ──────────────────────────────── */
@@ -42,25 +46,57 @@ const RENDER_SITEKEY_RE = /(?:grecaptcha|hcaptcha|turnstile)\.render\([\s\S]{0,3
 // config blob — no data-sitekey attribute and no grecaptcha.render call in
 // the served HTML. The universal key is a Google reCAPTCHA key.
 const CONFIG_SITEKEY_RE = /"recaptcha(?:Universal)?(?:Public)?SiteKey"\s*:\s*"([^"]+)"/i;
-// reCAPTCHA v3 loads api.js with render=<sitekey> (v2 explicit-render uses
-// render=explicit; a v2 widget div never carries a bare sitekey render).
-const V3_RENDER_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)[^&"'\s>]+/i;
+// reCAPTCHA v3 loads api.js (or ENTERPRISE.js) with render=<sitekey> (v2
+// explicit-render uses render=explicit; a v2 widget div never carries a bare
+// sitekey render).
+const V3_RENDER_RE =
+  /recaptcha\/(?:api|enterprise)\.js\?[^"'\s>]*\brender=(?!explicit\b)[^&"'\s>]+/i;
 // The v3 sitekey may ONLY appear in the api.js render param (no widget div,
 // no render() call, no config blob — the r18 Joko page's second essay form).
 const V3_APIJS_SITEKEY_RE = /recaptcha\/api\.js\?[^"'\s>]*\brender=(?!explicit\b)([^&"'\s>]+)/i;
 // v3 executes with an action bound to the token: grecaptcha.execute(key, {action: "..."}).
 const V3_ACTION_RE = /grecaptcha\.execute\([^)]*?\{\s*action\s*:\s*['"]([^'"]+)['"]/i;
+// r23: the ENTERPRISE flavor loads recaptcha/enterprise.js?render=<key> (and
+// the page uses the grecaptcha.enterprise handle — measured live).
+const ENTERPRISE_JS_SITEKEY_RE =
+  /recaptcha\/enterprise\.js\?[^"'\s>]*\brender=(?!explicit\b)([^&"'\s>]+)/i;
+// r23b: the RENDERED widget's iframe carries the sitekey as its k= parameter
+// even when the served HTML exposes no other marker.
+const IFRAME_K_SITEKEY_RE =
+  /recaptcha\/api[^"'\s>]*\?[^\s"'>]*[?&]k=([A-Za-z0-9_-]{20,})/i;
+// The enterprise handle marks the flavor regardless of which variant carried
+// the sitekey (measured live: grecaptcha.enterprise.execute/ready/getPageId).
+const ENTERPRISE_HANDLE_RE = /\bgrecaptcha\.enterprise\b|recaptcha\/enterprise\.js/i;
 
-/** Extract the widget kind + sitekey from widget markup. Null when absent. */
+/** Extract the widget kind + sitekey from widget markup. Null when absent —
+ * the CALLER records the no-widget verdict explicitly (never silent). */
 export function extractCaptchaWidget(html: string): CaptchaWidget | null {
+  const enterprise = ENTERPRISE_HANDLE_RE.test(html);
   const m = DATA_SITEKEY_RE.exec(html) ?? RENDER_SITEKEY_RE.exec(html) ?? CONFIG_SITEKEY_RE.exec(html);
   if (!m) {
     // No classic sitekey marker — a v3 page may still declare the sitekey
-    // solely in the api.js render param. That is a v3 widget by definition.
-    const v3 = V3_APIJS_SITEKEY_RE.exec(html);
+    // solely in the api.js/enterprise.js render param. That is a v3 widget
+    // by definition.
+    const v3 = V3_APIJS_SITEKEY_RE.exec(html) ?? ENTERPRISE_JS_SITEKEY_RE.exec(html);
     if (v3) {
       const action = V3_ACTION_RE.exec(html)?.[1];
-      return { kind: 'recaptcha', sitekey: v3[1], recaptchaV3: true, action };
+      return {
+        kind: 'recaptcha',
+        sitekey: v3[1],
+        recaptchaV3: true,
+        action,
+        enterprise: enterprise || undefined
+      };
+    }
+    // r23b: the rendered widget's IFRAME carries the sitekey as its k=
+    // parameter even when the served HTML exposes no other marker.
+    const iframe = IFRAME_K_SITEKEY_RE.exec(html);
+    if (iframe) {
+      return {
+        kind: 'recaptcha',
+        sitekey: iframe[1],
+        enterprise: enterprise || undefined
+      };
     }
     return null;
   }
@@ -73,9 +109,23 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
   }
   if (V3_RENDER_RE.test(html)) {
     const action = V3_ACTION_RE.exec(html)?.[1];
-    return { kind: 'recaptcha', sitekey: m[1], recaptchaV3: true, action };
+    return {
+      kind: 'recaptcha',
+      sitekey: m[1],
+      recaptchaV3: true,
+      action,
+      enterprise: enterprise || undefined
+    };
   }
-  return { kind: 'recaptcha', sitekey: m[1] };
+  // The Ashby universal-key pattern: the config blob + the enterprise handle
+  // is the MEASURED v3-enterprise shape (r19/r20 submitted version=v3 jobs).
+  const v3ish = enterprise && CONFIG_SITEKEY_RE.test(html);
+  return {
+    kind: 'recaptcha',
+    sitekey: m[1],
+    recaptchaV3: v3ish || undefined,
+    enterprise: enterprise || undefined
+  };
 }
 
 /** ── Key redaction (hard rule) — re-exported from the shared registry ─── */
@@ -98,6 +148,9 @@ export interface SolveOptions {
    * scores above 0.3 are "almost impossible" — Ashby's universal key came
    * back ERROR_CAPTCHA_UNSOLVABLE at the default after ~162s. Default 0.3. */
   minScore?: number;
+  /** r23: the ENTERPRISE flavor — flags the in.php job with enterprise=1
+   * (2Captcha's enterprise parameter for both v2 and v3 reCAPTCHA). */
+  enterprise?: boolean;
   /** Bounded deadline (240s default since r18). */
   deadlineMs?: number;
   pollIntervalMs?: number;
@@ -146,6 +199,11 @@ export async function solveCaptcha(opts: SolveOptions): Promise<string> {
     // r19: ERROR_CAPTCHA_UNSOLVABLE at the 0.4 default — the docs note
     // scores above 0.3 are "almost impossible"; send the working score.
     params.set('min_score', String(opts.minScore ?? 0.3));
+  }
+  // r23: the ENTERPRISE flavor — 2Captcha's in.php flags enterprise jobs with
+  // enterprise=1 (both v2 and v3 reCAPTCHA; docs: 2captcha.com/2captcha-api).
+  if (opts.kind === 'recaptcha' && opts.enterprise) {
+    params.set('enterprise', '1');
   }
   const submitRes = (await (await fetchImpl(`https://2captcha.com/in.php?${params.toString()}`)).json()) as {
     status: number;

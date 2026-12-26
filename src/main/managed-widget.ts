@@ -128,6 +128,36 @@ export const MANAGED_WIDGET_VERIFY_SCRIPT = (a: { kind: string }): { value: stri
   return { value: w ? (w.value ?? '') : '' };
 };
 
+/** In-page: find the type-ahead dropdown option matching the typed value
+ * (exact or prefix, case-insensitive) and CLICK it. One shot — the NODE side
+ * polls this (an in-page busy-wait would freeze the page's main thread and
+ * with it the dropdown's own rendering). r23 (#457 follow-ups): blind Enter
+ * does not commit Ashby's combobox value — the matching option must be
+ * selected. */
+export const MANAGED_SELECT_SCRIPT = (a: {
+  kind: string;
+  value: string;
+}): { found: boolean; optionText: string } => {
+  const wanted = a.value.trim().toLowerCase();
+  const nodes = Array.from(
+    document.querySelectorAll(
+      '[role=option], [role=listbox] li, [class*="option" i], [class*="autocomplete"] li, [class*="dropdown"] li, [class*="menu"] [class*="item" i]'
+    )
+  ) as HTMLElement[];
+  for (const n of nodes) {
+    const t = (n.textContent || '').trim().toLowerCase();
+    if (!t) continue;
+    if (t === wanted || t.startsWith(wanted)) {
+      const r = n.getBoundingClientRect();
+      if (r.width > 0 || r.height > 0) {
+        n.click();
+        return { found: true, optionText: (n.textContent || '').trim() };
+      }
+    }
+  }
+  return { found: false, optionText: '' };
+};
+
 /**
  * Drive a managed widget for the scraped field `id` when that id resolves to
  * a hidden/zero-size companion. Returns true ONLY when the drive ran — the
@@ -138,7 +168,8 @@ export const MANAGED_WIDGET_VERIFY_SCRIPT = (a: { kind: string }): { value: stri
 export async function driveManagedWidget(
   page: ManagedWidgetPage,
   id: string,
-  value: string
+  value: string,
+  opts?: { selectPollMs?: number }
 ): Promise<boolean> {
   let marked = false;
   try {
@@ -156,7 +187,27 @@ export async function driveManagedWidget(
     await widget.click({ timeout: 5_000 });
     await widget.fill('');
     await widget.pressSequentially(value, { delay: 25 });
-    await widget.press('Enter');
+    // r23 (#457 follow-ups): Ashby's combobox is a TYPE-AHEAD — the value
+    // only commits when the matching dropdown OPTION is selected; blind
+    // Enter leaves the required location empty on the live form. Poll the
+    // finder (node-side sleeps keep the page free to render the dropdown)
+    // and click the match; fall back to Enter when no option appears.
+    let selected = false;
+    const selectDeadline = Date.now() + (opts?.selectPollMs ?? 3_000);
+    while (Date.now() < selectDeadline) {
+      const r = (await page.evaluate(MANAGED_SELECT_SCRIPT, {
+        kind: 'managedSelect',
+        value
+      })) as { found?: boolean; optionText?: string } | null;
+      if (r?.found) {
+        selected = true;
+        break;
+      }
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    if (!selected) {
+      await widget.press('Enter');
+    }
     await page.evaluate(MANAGED_WIDGET_SYNC_SCRIPT, {
       kind: 'managedSync',
       sel: fieldSelector(id),
