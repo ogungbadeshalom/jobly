@@ -133,7 +133,20 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
       url: () => currentUrl,
       isClosed: () => false,
       close: async () => {},
-      evaluate: async () => ({ form: true, fields: 1 }),
+      // The readiness probe (function) and the scrape (collectFields string)
+      // both need honest answers: the form is ready and scrapes one field.
+      evaluate: async (fn: unknown) => {
+        if (typeof fn === 'string') {
+          return {
+            ok: true,
+            fields: [
+              { id: 'email', label: 'Email', nameAttr: 'email', type: 'email', required: false }
+            ],
+            submitText: 'Apply'
+          };
+        }
+        return { form: true, fields: 1 };
+      },
       frames: () => [],
       waitForLoadState: async () => {},
       waitForTimeout: async () => {},
@@ -141,6 +154,7 @@ describe('canary-1 fix 3 — post-redirect destination attribution', () => {
       locator: () => ({
         count: async () => 0,
         first: () => ({
+          count: async () => 0,
           click: async () => {},
           fill: async () => {},
           pressSequentially: async () => {},

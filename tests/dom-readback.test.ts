@@ -190,6 +190,7 @@ describe('PR-F readback ladder', () => {
         return {
           count: async () => (isTel ? 1 : 0),
           first: () => ({
+            count: async () => 1,
             click: async () => {},
             press: async () => {},
             fill: async (v: string) => {
