@@ -1,13 +1,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { findApplyCandidate } from '../src/main/apply-hop';
+import { fillOne } from '../src/main/driver';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { Buffer } from 'node:buffer';
-import {
-  fingerprintAts
-} from '../src/main/ats-recipes';
-import { findApplyCandidate } from '../src/main/apply-hop';
+import { fingerprintAts } from '../src/main/ats-recipes';
 import { correctionJournalEntry } from '../src/main/apply-journal';
 
 const dirs: string[] = [];
@@ -65,6 +64,44 @@ describe('canary-1 fix 2 — Greenhouse job-boards Apply discovery', () => {
     const c = findApplyCandidate(dom.window.document);
     expect(c).not.toBeNull();
     expect((c as { href: string }).href).toContain('/jobs/');
+  });
+
+  // ── r26 (Workato, the embedded flavor): the matcher found the real Apply
+  // button but built a BARE `text=Apply` selector — Playwright's text engine
+  // does substring matching, so the click landed on the first element
+  // CONTAINING "Apply" ("Applying for German Citizenship" — a citizenship
+  // question), never on the button. The selector must be EXACT.
+  it('the text selector is EXACT — a page element merely containing "Apply" never hijacks the click', () => {
+    const dom = new JSDOM(
+      `<html><body>
+        <p>Applying for German Citizenship — how long do you need to live in Germany?</p>
+        <button type="button" class="btn btn--pill" aria-label="Apply">Apply</button>
+      </body></html>`
+    );
+    const c = findApplyCandidate(dom.window.document);
+    expect(c).not.toBeNull();
+    // The built selector must not substring-match the question paragraph.
+    expect((c as { selector: string }).selector).toBe('text="Apply"');
+  });
+
+  // ── r26: the loose ATTR match (any element whose class/id/automation-id
+  // contains "apply" with <60 chars of text) false-matched unrelated
+  // controls. The attr match requires an apply-CONTROL marker.
+  it('a link whose text mentions "Applying" but whose attrs are not an apply control is NOT a candidate', () => {
+    const dom = new JSDOM(
+      `<html><body>
+        <a href="/germany/citizenship" class="faq-link">Applying for German Citizenship</a>
+      </body></html>`
+    );
+    expect(findApplyCandidate(dom.window.document)).toBeNull();
+  });
+
+  it('a Workday-style data-automation-id Apply button still matches (the attr match kept, tightened)', () => {
+    const dom = new JSDOM(
+      `<html><body><button data-automation-id="ApplyButton">Continue</button></body></html>`
+    );
+    const c = findApplyCandidate(dom.window.document);
+    expect(c).not.toBeNull();
   });
 });
 
