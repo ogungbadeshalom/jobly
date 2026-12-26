@@ -22,6 +22,9 @@ export interface ResolverField {
   id: string;
   label: string;
   nameAttr: string;
+  /** Item 3: the captured data-automation-id (or Workday data-metadata-id)
+   * when the scrape found one — the site-authored semantic contract. */
+  automationId: string | null;
   ariaLabel: string | null;
   placeholder: string | null;
   type: string;
@@ -205,8 +208,58 @@ export const WORKDAY_AUTOMATION_MAP = new Map<string, SemanticKey>([
   // widgets
   ['workdaySkills', 'experience.skills'],
   ['educationSection_degree', 'education.degree'],
-  ['educationSection_school', 'education.school']
+  ['educationSection_school', 'education.school'],
+  // Item 3 (reference: g-kolipak/workday-job-application-automation, MIT):
+  // Workday nests real inputs inside generic widget wrappers —
+  //   [data-automation-id='textInput'][data-metadata-id='textInput.jobHistoryCompany']
+  //     > input[data-automation-id='textInputBox']
+  // The scrape resolves the wrapper's data-metadata-id onto the field, and
+  // the GENERIC wrapper ids below must never resolve as semantic contracts.
+  ['textInput.jobHistoryCompany', 'experience.company']
 ]);
+
+/**
+ * Item 3 — the Workday flow contract (selector intelligence, NOT a
+ * dependency). Reference: g-kolipak/workday-job-application-automation
+ * (MIT) — its live flow pins the two-hop entry and the wizard page order;
+ * each wizard page ends in a Next-equivalent control followed by a
+ * load-state wait before the next scrape (its `wait_for_load_state("load")`
+ * after every "Next").
+ */
+export const WORKDAY_FLOW = {
+  /** Two-hop entry — matches the APPLY-HOP contract (MAX_APPLY_HOPS = 2):
+   * hop 1 clicks the tenant's Apply control, hop 2 opens the wizard
+   * ("Apply manually" when Workday offers the account-vs-manual fork). */
+  entry: ['apply-cta', 'apply-manually'],
+  /** Wizard pages in the reference flow order. */
+  pages: [
+    'resume-upload',
+    'job-history',
+    'eligibility',
+    'demographics',
+    'personal-info',
+    'review-submit'
+  ],
+  /** What ends every wizard page (the navigation contract per page). */
+  pageEndsWith: 'next-equivalent + load-state wait',
+  /** Widget recipes mined from the reference (how each control is driven). */
+  widgetRecipes: {
+    dropdown: 'open by label, pick via role=option; Workday nests the clickable div inside the option — click the nested div, never the option text alone',
+    textInput: 'the visible input is the INNER data-automation-id="textInputBox"; field identity comes from the wrapper data-metadata-id (e.g. textInput.jobHistoryCompany)',
+    fileUpload: 'plain input[type="file"] — setInputFiles; the resume page is the FIRST wizard page'
+  },
+  /**
+   * Expected breakage classes the canary probes watch for (item 3
+   * instrumentation in the apply agent's hop/fill paths):
+   *  - iframe-switch: the frame set changes across a hop (the wizard moved
+   *    into/out of a frame) — locators cached against the old context die.
+   *  - rerender: Workday's virtualized DOM re-renders between hops — a
+   *    filled field's readback fails or the field vanishes; re-scrape.
+   *  - consent-wall: the cookie/consent banner REAPPEARS mid-flow (hop > 0)
+   *    and must be dismissed again before the next probe.
+   */
+  breakageClasses: ['iframe-switch', 'rerender', 'consent-wall']
+} as const;
 
 /** Score one field against the rules table. Deterministic. */
 export function resolveField(f: ResolverField): ResolveResult {
@@ -214,8 +267,11 @@ export function resolveField(f: ResolverField): ResolveResult {
   if (isHoneypot(f)) return { key: null, confidence: 0, source: null };
 
   // 1. Workday data-automation-id: an explicit, site-authored semantic
-  //    contract — highest confidence available.
-  const automationId = /data-automation-id/i.test(f.nameAttr ?? '') ? f.nameAttr : f.nameAttr;
+  //    contract — highest confidence available. Item 3: the lookup runs
+  //    against the CAPTURED data-automation-id / data-metadata-id (the old
+  //    seam tested the name attribute only, so the map could never fire on
+  //    real Workday DOM); the name attribute stays as the legacy fallback.
+  const automationId = f.automationId ?? f.nameAttr;
   const mapped = WORKDAY_AUTOMATION_MAP.get(automationId);
   if (mapped) {
     return { key: mapped, confidence: 0.95, source: 'workday-map' };

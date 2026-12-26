@@ -446,7 +446,7 @@ import {
 } from './drivers/cdp-driver';
 import type { CdpDriver } from './drivers/cdp-driver';
 import { createDriver } from './driver';
-import { findApplyCandidate, MAX_APPLY_HOPS, nextApplyHopAction } from './apply-hop';
+import { findApplyCandidate, MAX_APPLY_HOPS, nextApplyHopAction, detectIframeSwitch } from './apply-hop';
 import {
   detectCaptchaField,
   detectCaptchaInHtml,
@@ -1169,10 +1169,37 @@ export class ApplyAgent {
       // already clicked and the page did not advance.
       const applyHops = Math.max(0, this.deps.maxApplyHops ?? MAX_APPLY_HOPS);
       const seenCandidateKeys = new Set<string>();
+      // Item 3: Workday breakage probes — the canary matrix reads these.
+      // The wizard moves between frames across hops, its virtualized DOM
+      // re-renders, and the consent wall reappears mid-flow (WORKDAY_FLOW
+      // breakageClasses). Each detection journals as a step-level entry via
+      // the shell (item 1), so the per-ATS report shows WHICH class hit.
+      const workdayFlow = fingerprintAts(row.url) === 'workday';
+      const frameSnapshot = () => {
+        const frames = typeof page.frames === 'function' ? page.frames() : [];
+        return {
+          count: frames.length,
+          urls: frames.map((f) => {
+            try {
+              return f.url();
+            } catch {
+              return '';
+            }
+          })
+        };
+      };
       for (let hop = 0; hop < applyHops; hop++) {
         // Cookie/consent walls (Workday, ADP) mask the Apply control and the
         // form — dismiss first (live verification, issue #109).
-        await dismissConsentWall(page).catch(() => {});
+        const dismissed = await dismissConsentWall(page).catch(() => false);
+        if (workdayFlow && hop > 0 && dismissed) {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_failed',
+            operation: 'workdayFlowProbe',
+            detail: 'consent-wall: the consent wall reappeared mid-flow and was dismissed again'
+          });
+        }
         const candidate = await findApplyCandidateOnPage(page).catch(() => null);
         const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
         const decision = nextApplyHopAction({
@@ -1190,6 +1217,7 @@ export class ApplyAgent {
           operation: 'clickApply',
           detail: `hop ${hop + 1}: clicking "${candidate!.text.slice(0, 40)}"`
         });
+        const framesBefore = workdayFlow ? frameSnapshot() : null;
         try {
           await clickApplyCandidate(page, candidate!);
         } catch {
@@ -1208,6 +1236,14 @@ export class ApplyAgent {
         // SPA hops (Workday's wizard opens as an in-page modal): give the app
         // real time to mount the next screen.
         await page.waitForTimeout(3_000);
+        if (workdayFlow && framesBefore && detectIframeSwitch(framesBefore, frameSnapshot())) {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_failed',
+            operation: 'workdayFlowProbe',
+            detail: 'iframe-switch: the frame set changed across the hop — cached locators are stale'
+          });
+        }
       }
 
       // Issue #104: iCIMS (and other JS-rendered ATS pages) mount the form
@@ -1388,8 +1424,13 @@ export class ApplyAgent {
           id: f.id,
           label: f.label ?? '',
           nameAttr: f.nameAttr ?? '',
-          ariaLabel: null,
-          placeholder: null,
+          // Item 3: the captured Workday contract id + the #432 question
+          // hints — the resolver scores aria/placeholder, and the map fires
+          // on data-automation-id instead of a name attribute Workday
+          // usually leaves empty.
+          automationId: f.automationId ?? null,
+          ariaLabel: f.ariaLabel ?? null,
+          placeholder: f.placeholder ?? null,
           type: f.type,
           options: f.options ?? []
         });
@@ -1521,6 +1562,11 @@ export class ApplyAgent {
       const finalUnmapped = stillUnmapped.filter((f) => !tier2Ids.has(f.id));
 
       let fillOk = false;
+      // Item 3: Workday rerender probe — the virtualized DOM re-renders
+      // between hops, so a just-scraped field can vanish before its fill.
+      // One probe per job; the journal dedupes per step.
+      let rerenderProbed = false;
+      const workdayRow = fingerprintAts(row.url) === 'workday';
       // Tier 0 + Issue #158: deterministic fills (recipe-resolved and
       // semantic-resolver) join the fill set before any LLM-derived ones
       // (deterministic-first).
@@ -1540,7 +1586,17 @@ export class ApplyAgent {
         for (const m of textFills) {
           if (checkCancel()) return; // v12 D3: cooperative cancel between steps
           const res = await fillOne(page, m.field.id, m.value as string, realism).catch(() => ({ ok: false }));
-          if (res.ok) fillOk = true;
+          if (res.ok) {
+            fillOk = true;
+          } else if (workdayRow && !rerenderProbed) {
+            rerenderProbed = true;
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_failed',
+              operation: 'workdayRerenderProbe',
+              detail: `rerender suspected: field "${m.field.id}" failed the fill (virtualized DOM may have re-rendered it away)`
+            });
+          }
         }
       }
 

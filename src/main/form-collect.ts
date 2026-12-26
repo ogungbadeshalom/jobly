@@ -48,6 +48,14 @@ export interface CollectedField {
   ariaLabel?: string;
   inputMode?: string;
   maxLength?: string;
+  /**
+   * Item 3: the Workday semantic contract — the element's
+   * data-automation-id, or the closest data-metadata-id when the element
+   * carries only a GENERIC wrapper id (Workday nests the real input inside
+   * [data-automation-id="textInput"][data-metadata-id="…"] >
+   * input[data-automation-id="textInputBox"]). Null when neither exists.
+   */
+  automationId?: string | null;
 }
 
 /** What one scope's collection yields. */
@@ -221,7 +229,8 @@ export function collectFields(doc: Document): CollectResult {
             (r) => (r as HTMLInputElement).required || !!r.getAttribute('aria-required')
           ),
           options: options.length > 0 ? options : undefined,
-          ariaLabel: el.getAttribute('aria-label') || undefined
+          ariaLabel: el.getAttribute('aria-label') || undefined,
+          automationId: automationIdFor(el)
         });
         continue;
       }
@@ -280,6 +289,7 @@ export function collectFields(doc: Document): CollectResult {
         ariaLabel: el.getAttribute('aria-label') || undefined,
         inputMode: el.getAttribute('inputmode') || undefined,
         maxLength: el.getAttribute('maxlength') || undefined,
+        automationId: automationIdFor(el),
         options:
           el.tagName === 'SELECT'
             ? Array.from((el as HTMLSelectElement).options).map((o) => o.textContent!.trim())
@@ -291,6 +301,17 @@ export function collectFields(doc: Document): CollectResult {
 
   const submitTextOf = (scope: ParentNode): string =>
     ((scope.querySelector('[type=submit], button') as HTMLElement | null)?.textContent || '');
+
+  /** Item 3: generic Workday widget ids — never a semantic contract. */
+  const GENERIC_WORKDAY_WIDGET_IDS =
+    /^(textInput|textInputBox|checkboxPanel|radioPanel|toggle|selectBox)$/i;
+  const automationIdFor = (el: Element): string | null => {
+    const own = el.getAttribute('data-automation-id');
+    if (own && !GENERIC_WORKDAY_WIDGET_IDS.test(own)) return own;
+    const wrapper = el.closest('[data-metadata-id]');
+    const metaId = wrapper?.getAttribute('data-metadata-id');
+    return metaId ?? own ?? null;
+  };
 
   // Issue #431: enumerate every <form>; the first APPLICATION form wins.
   const forms = Array.from(doc.querySelectorAll('form')) as HTMLFormElement[];
