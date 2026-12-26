@@ -86,7 +86,7 @@ describe('managed drive: orphan question handles (Ashby location)', () => {
       'Amsterdam',
       { selectPollMs: 50 }
     );
-    expect(ok).toBe(true);
+    expect(ok).toBe('ok');
     expect(typed).toEqual(['fill=', 'type=Amsterdam', 'press=Enter']);
   });
 

@@ -190,14 +190,25 @@ export async function fillWithReadback(
     return { ok: true };
   }
 
-  // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
-  // can't take a locator.fill — drive the visible widget first; if the drive
-  // ran, the readback verdict decides, and a failed drive falls through to
-  // the ladder (whose failure the caller reports honestly).
-  if (await driveManagedWidget(page as never, id, value)) {
+  // r18 (#434 gap 3) + r24 (#457 follow-ups): a hidden companion (Ashby's
+  // managed location widget) can't take a locator.fill — drive the visible
+  // widget first. Tri-state: 'ok' → the readback verdict confirms; 'failed'
+  // → the value did not stick — report it HONESTLY and return; the ladder's
+  // rungs (insertText-into-focused, native setter) would type uncommitted
+  // text into the combobox and the marked-widget readback would report it as
+  // landed — the exact r24 false success. 'not-marked' → the ladder runs.
+  const drive = await driveManagedWidget(page as never, id, value);
+  if (drive === 'ok') {
     rb = await readback();
     v = verdict(rb, value);
     if (v.ok) return v;
+    return { ok: false, reason: 'the managed widget value did not stick' };
+  }
+  if (drive === 'failed') {
+    return {
+      ok: false,
+      reason: 'the managed widget value did not stick — not submitting an uncommitted value'
+    };
   }
 
   // Rung 0: normal fill + readback verify.

@@ -429,9 +429,15 @@ export async function fillOne(
     // UUID question handles) and threw the whole locator.
     const locator = page.locator(fieldSelector(id)).first();
     if ((await locator.count()) === 0) return { ok: false };
-    // r18 (#434 gap 3): a hidden companion (Ashby's managed location widget)
-    // can't be filled directly — drive the visible widget instead.
-    if (await driveManagedWidget(page, id, value)) return { ok: true };
+    // r18 (#434 gap 3) + r24: a hidden companion (Ashby's managed location
+    // widget) can't be filled directly — drive the visible widget instead.
+    // Tri-state: 'failed' reports honestly (the ladder must not mask a
+    // non-sticking type-ahead); 'not-marked' falls through.
+    const drive = await driveManagedWidget(page, id, value);
+    if (drive === 'ok') return { ok: true };
+    if (drive === 'failed') {
+      return { ok: false, reason: 'the managed widget value did not stick' };
+    }
     // PR-G: Workday comboboxes take the click→type→listbox→Enter recipe —
     // never a selectOption-style fill. Non-combobox fields fall through.
     if (realism) {
