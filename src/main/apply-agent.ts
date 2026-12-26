@@ -701,6 +701,15 @@ export function agentWindowMatchesJob(windowUrl: string, jobUrl: string): boolea
   return norm(windowUrl) === norm(jobUrl);
 }
 
+/**
+ * PART 2 captcha failsafe: the row note marking a parked needs-you row.
+ * Written on the awaiting-review transition when the form's captcha could
+ * not be solved autonomously; the owner solves the captcha in the review
+ * browser and approves (the r25 completion pattern).
+ */
+const CAPTCHA_WAITING_NOTE =
+  'CAPTCHA — waiting for you: solve it in the review browser, then approve to submit. The run moved on to the next job.';
+
 export class ApplyAgent {
   private deps: AgentDeps;
   /** C-Hybrid Phase 1: the browser is reached ONLY through the Driver
@@ -711,6 +720,11 @@ export class ApplyAgent {
    * /apply redirect lands on the real ATS, and the per-ATS analytics must
    * attribute the run there (the listing url fingerprints as 'unknown'). */
   private destinationUrls = new Map<string, string>();
+  /** PART 2 captcha failsafe: rows parked awaiting-review with an unsolved
+   * captcha — jobId → title. Pruned at each emission (rows that left the
+   * review gate drop out); the aggregated needs-you notification lists them
+   * all. One stubborn captcha never stalls the batch — the queue advances. */
+  private captchaWaitingRows = new Map<string, string>();
   /** r18 re-drive (#434): the exact fill plan of the run currently parked at
    * awaiting-review — mapped field ids/values + resume paths + the recorded
    * URL. doSubmit's recovery replays it to rebuild the reviewed form when the
@@ -1658,17 +1672,20 @@ export class ApplyAgent {
             .evaluate(() => document.documentElement.outerHTML)
             .catch(() => '');
       const captchaDetected = !!captchaField || detectCaptchaInHtml(String(captchaHtml));
-      if (captchaDetected && !(await this.tryAutoSolveCaptcha(jobId, page, String(captchaHtml)))) {
-        // Owner directive (r17 round): NO blocking captcha modal — the user
-        // never needs to see it. The agent proceeds automatically: the submit
-        // either passes (invisible recaptcha scores in-page) or the row fails
-        // with the real site error. Telemetry stays in the job log.
+      // PART 2 captcha failsafe: no autonomous solve (no key / solver error /
+      // timeout) → the row parks at the review gate as a distinct needs-you
+      // row ("CAPTCHA — waiting for you", below) instead of pretending the
+      // submission can go out unsolved (the r17 wording). The filled form and
+      // review payload stay live (the r25 pattern); the queue still advances.
+      const captchaNeedsHuman =
+        captchaDetected && !(await this.tryAutoSolveCaptcha(jobId, page, String(captchaHtml)));
+      if (captchaNeedsHuman) {
         this.deps.onActivity?.({
           executionId: jobId,
           type: 'waiting_input',
           operation: 'captchaDetected',
           detail:
-            'CAPTCHA detected on the form — proceeding without solving; the submission may be rejected if the site requires a solved captcha.'
+            'CAPTCHA detected on the form — no autonomous solve available; the row will wait for you at the review gate.'
         });
       }
 
@@ -1844,8 +1861,13 @@ export class ApplyAgent {
         resumeFieldId: scrape.fields.find((f) => f.type === 'file')?.id ?? null,
         requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id)
       };
-      applyStore.setState(jobId, 'awaiting-review');
+      applyStore.setState(
+        jobId,
+        'awaiting-review',
+        captchaNeedsHuman ? CAPTCHA_WAITING_NOTE : ''
+      );
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+      if (captchaNeedsHuman) this.emitCaptchaWaiting(jobId);
 
       this.deps.onActivity?.({
         executionId: jobId,
@@ -1882,6 +1904,38 @@ export class ApplyAgent {
   /** User approved — fill the review answers in, then click submit. */
   submit(jobId: string, answers: Record<string, string> = {}): Promise<void> {
     return this.singleFlight(() => this.doSubmit(jobId, answers));
+  }
+
+  /**
+   * PART 2 captcha failsafe: the aggregated needs-you notification. ONE
+   * event listing EVERY row currently parked at the review gate with an
+   * unsolved captcha (stale entries — rows that left the gate — are pruned
+   * here). The owner solves each captcha in its review browser and approves;
+   * the run never stalls on a stubborn captcha.
+   */
+  private emitCaptchaWaiting(jobId: string): void {
+    const store = this.deps.applyStore;
+    for (const id of [...this.captchaWaitingRows.keys()]) {
+      const row = store.getByJobId(id);
+      if (!row || row.state !== 'awaiting-review' || !(row.error ?? '').includes('CAPTCHA — waiting for you')) {
+        this.captchaWaitingRows.delete(id);
+      }
+    }
+    const row = store.getByJobId(jobId);
+    this.captchaWaitingRows.set(jobId, row?.title ?? jobId);
+    const entries = [...this.captchaWaitingRows.entries()].map(([id, title]) => {
+      const r = store.getByJobId(id);
+      return `${title} (${r?.url ?? ''})`;
+    });
+    this.deps.onActivity?.({
+      executionId: jobId,
+      type: 'waiting_input',
+      operation: 'captchaWaiting',
+      detail:
+        entries.length === 1
+          ? `CAPTCHA waiting for you — ${entries[0]}. Solve it in the review browser, then approve to submit. The run continued to the next job.`
+          : `CAPTCHA waiting for you — ${entries.length} rows: ${entries.join('; ')}. Solve each in its review browser, then approve. The run continued past these rows.`
+    });
   }
 
   /**
