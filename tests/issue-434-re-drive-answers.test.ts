@@ -83,7 +83,8 @@ describe('managed drive: orphan question handles (Ashby location)', () => {
     const ok = await driveManagedWidget(
       page as never,
       '8187262b-5430-4273-81f0-8f78214e8cd8',
-      'Amsterdam'
+      'Amsterdam',
+      { selectPollMs: 50 }
     );
     expect(ok).toBe(true);
     expect(typed).toEqual(['fill=', 'type=Amsterdam', 'press=Enter']);

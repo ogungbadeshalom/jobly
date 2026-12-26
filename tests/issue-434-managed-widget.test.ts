@@ -125,7 +125,7 @@ describe('driveManagedWidget (fake page, behavior)', () => {
 
   it('clicks, clears, per-char types, presses Enter, and syncs the hidden companion', async () => {
     const page = fakePage('Amsterdam'); // the value stuck on the widget
-    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', { selectPollMs: 50 });
     expect(ok).toBe(true);
     expect(page.calls).toEqual([
       'click [data-jobly-managed-target="1"]',
@@ -138,22 +138,66 @@ describe('driveManagedWidget (fake page, behavior)', () => {
 
   it('reports FALSE when the driven value did not stick on the widget (r20)', async () => {
     const page = fakePage(''); // the controlled widget reset the value
-    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', { selectPollMs: 50 });
     expect(ok).toBe(false);
   });
 
   it('reports FALSE when the widget value cannot be verified', async () => {
     const page = fakePage(null);
-    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam');
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', { selectPollMs: 50 });
     expect(ok).toBe(false);
   });
 
   it('returns false when nothing is marked (never drives blind)', async () => {
     const page = fakePage('Amsterdam');
     (page as { evaluate: unknown }).evaluate = async () => ({ marked: false });
-    const ok = await driveManagedWidget(page as never, 'email', 'x');
+    const ok = await driveManagedWidget(page as never, 'email', 'x', { selectPollMs: 50 });
     expect(ok).toBe(false);
     expect(page.calls).toEqual([]);
+  });
+
+  // ── r23 (#457 follow-ups): Ashby's combobox is a TYPE-AHEAD — blind Enter
+  // does not commit the value; the matching dropdown option must be selected
+  // (clicked) before the sync/verify.
+  it('selects the matching dropdown option when the type-ahead offers one — no blind Enter', async () => {
+    const page = fakePage('Amsterdam');
+    (page as { evaluate: unknown }).evaluate = async (fn: unknown, arg: unknown) => {
+      const a = arg as { kind: string; value?: string };
+      if (a.kind === 'managedMark') return { marked: true };
+      if (a.kind === 'managedSelect') return { found: true, optionText: 'Amsterdam' };
+      if (a.kind === 'managedSync') {
+        page.hidden.value = a.value as string;
+        return true;
+      }
+      if (a.kind === 'managedVerify') return { value: 'Amsterdam' };
+      return null;
+    };
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', {
+      selectPollMs: 50
+    });
+    expect(ok).toBe(true);
+    // The option was SELECTED — no blind Enter after it.
+    expect(page.calls).not.toContain('press [data-jobly-managed-target="1"]=Enter');
+  });
+
+  it('falls back to Enter when no dropdown option matches, and still verifies', async () => {
+    const page = fakePage('Amsterdam');
+    (page as { evaluate: unknown }).evaluate = async (fn: unknown, arg: unknown) => {
+      const a = arg as { kind: string; value?: string };
+      if (a.kind === 'managedMark') return { marked: true };
+      if (a.kind === 'managedSelect') return { found: false };
+      if (a.kind === 'managedSync') {
+        page.hidden.value = a.value as string;
+        return true;
+      }
+      if (a.kind === 'managedVerify') return { value: 'Amsterdam' };
+      return null;
+    };
+    const ok = await driveManagedWidget(page as never, '_systemfield_location', 'Amsterdam', {
+      selectPollMs: 50
+    });
+    expect(ok).toBe(true);
+    expect(page.calls).toContain('press [data-jobly-managed-target="1"]=Enter');
   });
 });
 
