@@ -192,7 +192,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget, driveRadioChoice } from './managed-widget';
+import { driveManagedWidget, driveRadioChoice, MANAGED_WIDGET_SYNC_SCRIPT, HIDDEN_FIELD_CHECK_SCRIPT } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -462,6 +462,28 @@ export async function fillOne(
     // UUID question handles) and threw the whole locator.
     const locator = page.locator(fieldSelector(id)).first();
     if ((await locator.count()) === 0) return { ok: false };
+    // r29 (#463): a field hidden by a display:none ANCESTOR (Recruitee's
+    // form — every field 0×0, offsetParent null) makes locator.fill WAIT for
+    // actionability → THROWS, killing the whole fill. The native setter +
+    // events COMMITS on those fields (the r28 live commit test). Pre-check
+    // the geometry and route hidden fields to the native-setter commit.
+    const geometry = (await page
+      .evaluate(
+        HIDDEN_FIELD_CHECK_SCRIPT,
+        { kind: 'hiddenCheck', sel: fieldSelector(id) }
+      )
+      .catch(() => null)) as { present?: boolean; hidden?: boolean } | null;
+    if (geometry?.hidden) {
+      const committed = await page
+        .evaluate(MANAGED_WIDGET_SYNC_SCRIPT, {
+          kind: 'managedSync',
+          sel: fieldSelector(id),
+          value
+        })
+        .catch(() => false);
+      if (committed) return { ok: true };
+      // The commit refused — fall through to the honest locator failure.
+    }
     // r18 (#434 gap 3) + r24: a hidden companion (Ashby's managed location
     // widget) can't be filled directly — drive the visible widget instead.
     // Tri-state: 'failed' reports honestly (the ladder must not mask a

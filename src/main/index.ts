@@ -800,7 +800,11 @@ async function initStore(): Promise<void> {
               result: 'failed',
               taxonomy: classifyTaxonomy(event.detail ?? ''),
               detail: event.detail,
-              url: stepRow.url
+              // r29 (#463): the FAILURE-path entries attribute the
+              // post-redirect destination too — the step entries and the
+              // terminal entry must agree, or the per-ATS report splits a
+              // single run across 'unknown' and the real ATS.
+              url: agent!.destinationUrl(event.executionId) ?? stepRow.url
             });
           }
         }
