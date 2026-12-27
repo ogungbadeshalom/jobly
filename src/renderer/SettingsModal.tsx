@@ -37,6 +37,22 @@ export interface SettingsView {
   };
 }
 
+/** v1.0 licensing: the license:status readout (parsed payload fields only —
+ * the raw token never crosses IPC). */
+export interface LicenseStatusView {
+  gateEnabled: boolean;
+  activated: boolean;
+  license: {
+    licensee: string;
+    licenseId: string;
+    expires: string | null;
+    machineBound: boolean;
+    features: string[];
+  } | null;
+  trial: { startedAt: string; daysRemaining: number } | null;
+  publicKeyConfigured: boolean;
+}
+
 const TABS = [
   'Profile',
   'Resume',
@@ -88,6 +104,11 @@ export default function SettingsModal(props: {
   });
   const [licenseKey, setLicenseKey] = useState('');
   const [credits] = useState(0);
+  // v1.0 licensing (docs/DESIGN-auth-and-licensing.md): the Billing tab's
+  // activation state, fetched per tab open.
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusView | null>(null);
+  const [licenseBusy, setLicenseBusy] = useState(false);
+  const [licenseMsg, setLicenseMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   // Issue #156: learned-answers export/import state (Settings → Data).
   const [portabilityMsg, setPortabilityMsg] = useState<string | null>(null);
   const [portabilityBusy, setPortabilityBusy] = useState(false);
@@ -146,6 +167,62 @@ export default function SettingsModal(props: {
     if (open) refreshMemoryStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // v1.0 licensing: fetch the license status when the Billing tab opens (and
+  // after activate/deactivate) — the readout for the tab's state block.
+  useEffect(() => {
+    if (open && tab === 'Billing') {
+      window.jobly
+        .licenseStatus?.()
+        .then((s) => setLicenseStatus(s as LicenseStatusView))
+        .catch(() => setLicenseStatus(null));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tab]);
+
+  const refreshLicenseStatus = async () => {
+    try {
+      setLicenseStatus((await window.jobly.licenseStatus?.()) as LicenseStatusView);
+    } catch {
+      setLicenseStatus(null);
+    }
+  };
+
+  const activateLicenseKey = async () => {
+    const key = licenseKey.trim();
+    if (!key || licenseBusy) return;
+    setLicenseBusy(true);
+    setLicenseMsg(null);
+    try {
+      const res = (await window.jobly.activateLicense?.(key)) as { ok: boolean; error?: string };
+      if (res?.ok) {
+        setLicenseKey('');
+        setLicenseMsg({ kind: 'ok', text: 'License activated.' });
+      } else {
+        setLicenseMsg({ kind: 'error', text: res?.error ?? 'Activation failed.' });
+      }
+    } catch {
+      setLicenseMsg({ kind: 'error', text: 'Activation failed.' });
+    } finally {
+      setLicenseBusy(false);
+      void refreshLicenseStatus();
+    }
+  };
+
+  const deactivateLicenseKey = async () => {
+    if (licenseBusy) return;
+    setLicenseBusy(true);
+    setLicenseMsg(null);
+    try {
+      await window.jobly.deactivateLicense?.();
+      setLicenseMsg({ kind: 'ok', text: 'License deactivated.' });
+    } catch {
+      setLicenseMsg({ kind: 'error', text: 'Deactivation failed.' });
+    } finally {
+      setLicenseBusy(false);
+      void refreshLicenseStatus();
+    }
+  };
 
   // Issue #189: destructive actions are two-step — first click arms (label
   // changes to a confirm prompt), second click on the armed button executes.
@@ -536,6 +613,40 @@ export default function SettingsModal(props: {
             {settings && tab === 'Billing' && (
               <div className="form-col">
                 <h3>License activation</h3>
+                {/* v1.0 licensing (docs/DESIGN-auth-and-licensing.md §4.1):
+                    the placeholder became real — paste, verify locally (the
+                    machine-bound Ed25519 check), persist encrypted. */}
+                {licenseStatus && (
+                  <div className="hint" data-testid="license-status">
+                    {licenseStatus.activated && licenseStatus.license ? (
+                      <>
+                        <p>
+                          Licensed to <strong>{licenseStatus.license.licensee}</strong> (
+                          {licenseStatus.license.licenseId})
+                        </p>
+                        <p>
+                          {licenseStatus.license.expires
+                            ? `Expires ${licenseStatus.license.expires}`
+                            : 'Perpetual license'}
+                          {licenseStatus.license.machineBound ? ' · bound to this machine' : ''}
+                        </p>
+                      </>
+                    ) : licenseStatus.trial ? (
+                      <p>
+                        Trial: <strong>{licenseStatus.trial.daysRemaining}</strong> day
+                        {licenseStatus.trial.daysRemaining === 1 ? '' : 's'} remaining.
+                      </p>
+                    ) : (
+                      <p>No license activated.</p>
+                    )}
+                    {!licenseStatus.publicKeyConfigured && (
+                      <p>Activation is unavailable in this build (license public key not configured).</p>
+                    )}
+                    {licenseStatus.gateEnabled && !licenseStatus.activated && (
+                      <p>Apply automation requires a valid license{licenseStatus.trial ? ' (or an active trial)' : ''}.</p>
+                    )}
+                  </div>
+                )}
                 <label htmlFor="lic-key">License key</label>
                 <input
                   id="lic-key"
@@ -543,9 +654,26 @@ export default function SettingsModal(props: {
                   onChange={(e) => setLicenseKey(e.target.value)}
                   placeholder="Paste your license key"
                 />
-                <button className="primary-btn" disabled>
-                  Activate (coming soon)
-                </button>
+                <div className="hint">
+                  <button
+                    className="primary-btn"
+                    onClick={() => void activateLicenseKey()}
+                    disabled={licenseBusy || licenseKey.trim().length === 0}
+                  >
+                    {licenseBusy ? 'Activating…' : 'Activate'}
+                  </button>
+                  {licenseStatus?.activated && (
+                    <button onClick={() => void deactivateLicenseKey()} disabled={licenseBusy}>
+                      Deactivate
+                    </button>
+                  )}
+                </div>
+                {licenseMsg && (
+                  <p className="hint" role="status">
+                    {licenseMsg.kind === 'ok' ? '' : '⚠ '}
+                    {licenseMsg.text}
+                  </p>
+                )}
                 <h3>Credits</h3>
                 <p className="credits-line">
                   Credits balance: <strong>{credits}</strong>
