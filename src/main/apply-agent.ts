@@ -2288,7 +2288,12 @@ export class ApplyAgent {
       // type-based lookup missed → the gate refused a fully-prepared form.)
       if (this.lastFillPlan?.resumePath) {
         for (const rid of requiredIds) {
-          if (/resume/i.test(rid)) covered.add(rid);
+          // r7 canary (r38 follow-up): the Recruitee family names its resume
+          // file field `candidate.cv` — a genuinely-attached resume (the plan's
+          // resumePath) must cover it too, else the gate refuses a fully
+          // prepared form with "candidate.cv have no answer" (measured live:
+          // the FileList held the real PDF while the verdict fired).
+          if (/resume|cv/i.test(rid)) covered.add(rid);
         }
       }
       const missing = requiredIds.filter((id) => !covered.has(id));
