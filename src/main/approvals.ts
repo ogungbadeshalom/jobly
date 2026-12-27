@@ -32,6 +32,8 @@ export function validateApprovalJob(job: unknown): {
    */
   ceFitScore: number | null;
   matchedKeywords: string[];
+  /** r42 resume tailoring: the job description (the tailoring input). */
+  description: string;
 } {
   if (!job || typeof job !== 'object') {
     throw new Error('jobs:approve: payload must be an object');
@@ -63,6 +65,9 @@ export function validateApprovalJob(job: unknown): {
   // ordering hint, kept strictly separate from the 0-100 local fit.
   const rawCe = typeof j.ceFitScore === 'number' ? j.ceFitScore : j.ce_fit_score;
   return {
+    // r42 resume tailoring: the description rides the approval (the
+    // tailoring input downstream); missing/non-string → ''.
+    description: typeof j.description === 'string' ? j.description : '',
     id: j.id as string,
     title: j.title as string,
     company: j.company as string,
@@ -147,6 +152,7 @@ export class ApprovalStore {
       );
     `);
     this.ensureCeFitScoreColumn();
+    this.ensureDescriptionColumn();
   }
 
   /**
@@ -157,6 +163,14 @@ export class ApprovalStore {
     const cols = this.all<{ name: string }>("PRAGMA table_info('approvals')");
     if (cols.length === 0 || cols.some((c) => c.name === 'ce_fit_score')) return;
     this.db.run('ALTER TABLE approvals ADD COLUMN ce_fit_score INTEGER');
+  }
+
+  /** r42 resume tailoring: the job description rides the approval (the
+   * tailoring input downstream). ADD COLUMN — no-op when present. */
+  private ensureDescriptionColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('approvals')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'description')) return;
+    this.db.run("ALTER TABLE approvals ADD COLUMN description TEXT NOT NULL DEFAULT ''");
   }
 
   private flush(): void {
@@ -184,11 +198,13 @@ export class ApprovalStore {
     url: string;
     source: string;
     fit?: { score: number; matchedKeywords: string[] } | null;
+    /** r42 resume tailoring: the job description (the tailoring input). */
+    description?: string;
   }): void {
     const safe = validateApprovalJob(job);
     this.db.run(
-      `INSERT INTO approvals (job_id, title, company, location, url, source, fit_score, ce_fit_score, matched_keywords)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO approvals (job_id, title, company, location, url, source, fit_score, ce_fit_score, matched_keywords, description)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(job_id) DO NOTHING`,
       [
         safe.id,
@@ -199,7 +215,8 @@ export class ApprovalStore {
         safe.source,
         safe.fitScore,
         safe.ceFitScore,
-        JSON.stringify(safe.matchedKeywords)
+        JSON.stringify(safe.matchedKeywords),
+        safe.description
       ]
     );
     this.flush();

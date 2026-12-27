@@ -12,6 +12,10 @@ import type { BrowserContext } from 'playwright-core';
 import { execSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { tailorResume } from './resume-tailor';
+import { buildDocx } from './resume-docx';
 import path from 'node:path';
 import type { Driver, DriverPage } from './driver';
 import {
@@ -526,6 +530,20 @@ export interface AgentDeps {
   locateModelPrefs?: () => { locateModel?: string | null };
   applyStore: ApplyStore;
   getProfile: () => ProfileData | null;
+  /**
+   * r42 resume tailoring: the parsed base resume (the tailoring input).
+   * Null when no resume is uploaded.
+   */
+  getResumeProfile?: () => Promise<{
+    title: string;
+    skills: string[];
+    summary: string;
+    text: string;
+    contactLine: string;
+  } | null>;
+  /** r42 resume tailoring: the preference read per-run (the same seam as
+   * captchaApiKey). False/absent = the original resume attaches. */
+  resumeTailoring?: () => boolean;
   learnedLookup: (question: string) => string | null;
   /** v2: Settings-wins lookup — checked before learnedLookup when set. */
   settingsLookup?: (question: string) => string | null;
@@ -1733,9 +1751,89 @@ export class ApplyAgent {
         }
       }
 
+      // r42 resume tailoring: when the preference is on and the job
+      // description is available, tailor the resume for THIS application —
+      // the tailored document is what attaches and what the review gate
+      // shows; the original file is never modified. ANY tailoring failure
+      // (the LLM error, the no-invention violation, the write) → the
+      // ORIGINAL resume attaches and the review payload notes the fallback.
+      let attachResumePath = profile.resumePath;
+      let tailoredResume: ReviewPayload['tailoredResume'] = undefined;
+      if (
+        attachResumePath &&
+        this.deps.resumeTailoring?.() === true &&
+        (row.jobDescription ?? '').trim() !== '' &&
+        this.deps.getResumeProfile
+      ) {
+        this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'resumeTailoring' });
+        const rp = await this.deps.getResumeProfile().catch(() => null);
+        if (rp && rp.text.trim() !== '') {
+          const res = await tailorResume(
+            {
+              title: rp.title,
+              skills: rp.skills,
+              summary: rp.summary,
+              text: rp.text,
+              contactLine: [rp.contactLine].filter(Boolean).join(''),
+              jobDescription: row.jobDescription ?? '',
+              jobTitle: row.title
+            },
+            (prompt) => this.deps.llmCall!(prompt)
+          );
+          if (res.ok && res.tailored) {
+            try {
+              const dir = join(tmpdir(), 'jobly-tailored-resumes');
+              fs.mkdirSync(dir, { recursive: true });
+              const outPath = join(dir, `${jobId}-tailored.docx`);
+              fs.writeFileSync(
+                outPath,
+                buildDocx({
+                  contactLine: rp.contactLine,
+                  title: rp.title,
+                  summary: res.tailored.summary,
+                  sections: res.tailored.sections
+                })
+              );
+              attachResumePath = outPath;
+              tailoredResume = {
+                mode: 'tailored',
+                note: `Resume tailored for this application (${row.title}) — the original file is untouched.`
+              };
+              this.deps.onActivity?.({
+                executionId: jobId,
+                type: 'tool_completed',
+                operation: 'resumeTailoring',
+                detail: 'the tailored resume generated and attached for review'
+              });
+            } catch (err) {
+              tailoredResume = {
+                mode: 'original',
+                note: `Resume tailoring failed (${String((err as Error).message ?? err)}) — the ORIGINAL resume attaches.`
+              };
+            }
+          } else {
+            tailoredResume = {
+              mode: 'original',
+              note: `Resume tailoring failed (${res.error ?? 'unknown'}) — the ORIGINAL resume attaches.`
+            };
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_failed',
+              operation: 'resumeTailoring',
+              detail: tailoredResume.note
+            });
+          }
+        } else {
+          tailoredResume = {
+            mode: 'original',
+            note: 'Resume tailoring skipped — the parsed resume text is unavailable.'
+          };
+        }
+      }
+
       if (profile.resumePath) {
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'attachResume' });
-        const attach = await attachResume(page, profile.resumePath, profile.coverLetterPath).catch(
+        const attach = await attachResume(page, attachResumePath, profile.coverLetterPath).catch(
           () => ({ attached: false, resumeInputPresent: false })
         );
         if (attach.attached) {
@@ -1843,7 +1941,8 @@ export class ApplyAgent {
         // Issue #157: memory-derived company context, shown in the review
         // panel so the user sees what the agent knows before submitting.
         companyContext: companyContext || null,
-        formTarget: { url: page.url(), title: pageTitle }
+        formTarget: { url: page.url(), title: pageTitle },
+        tailoredResume
       };
       if (unansweredRequired.length > 0) {
         this.deps.onActivity?.({
