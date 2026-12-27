@@ -711,7 +711,7 @@ async function initStore(): Promise<void> {
       }
       // PR-J: per-application journal — one line per terminal step with the
       // honest taxonomy value alongside the free-form detail.
-      if (row && applyJournal && (state === 'failed' || state === 'submitted' || state === 'unknown-submit' || state === 'awaiting-review')) {
+      if (row && applyJournal && (state === 'failed' || state === 'submitted' || state === 'unknown-submit' || state === 'awaiting-review' || state === 'skipped')) {
         applyJournal.append({
           jobId,
           title: row.title,
