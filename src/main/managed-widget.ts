@@ -354,3 +354,163 @@ export async function driveRadioChoice(
   }
   return 'unregistered';
 }
+
+/** In-page: drive CHECKBOX(ES) belonging to the field id to the state the
+ * answer expresses, by CLICKING the interactive handle — canary r7 (#463
+ * defect C): the Radix checkboxes render as 0×0 hidden inputs whose styled
+ * LABEL carries the interaction; the ladder's direct clicks never land.
+ * The click goes to the LABEL first (closest label → label[for] → the
+ * input), mirroring the radio label-match route, and the result is verified
+ * via `checked` — never assumed.
+ *
+ * Match semantics:
+ *  - MULTIPLE boxes share the field (a Radix checkbox group by name, or the
+ *    sibling boxes of one question container): the answer matches the OPTION
+ *    label — the same route as the radios (closest label → label[for] → the
+ *    3-hop container climb for label-less Radix groups). No label matches →
+ *    clicked:false (the honest no-match).
+ *  - ONE box (a consent checkbox): the answer is the CHECK INTENT — a
+ *    negative answer (no/false/off/decline) drives unchecked, anything else
+ *    drives checked.
+ * The state is TOGGLE-AWARE: a box already at the target state is left alone
+ * (a blind click would flip it OFF). */
+export const CHECKBOX_CLICK_SCRIPT = (a: {
+  kind: string;
+  qid: string;
+  answer: string;
+}): { clicked: boolean; checked: boolean } => {
+  const expected = !/^(no|n|false|0|off|decline|declined)$/i.test(a.answer.trim());
+  const qidEsc = a.qid.replace(/"/g, '\\"');
+  const collect = (): HTMLInputElement[] => {
+    const byId = document.getElementById(a.qid);
+    const seed = byId instanceof HTMLInputElement && byId.type === 'checkbox' ? byId : null;
+    if (seed) {
+      // The seed expands to its GROUP: a named seed pulls every box sharing
+      // the name (the Radix group anatomy — the scrape keys ONE box's id);
+      // a nameless seed pulls its container's sibling boxes. A group keyed
+      // by one member's id must still match by option label.
+      if (seed.name) {
+        const named = [
+          ...document.querySelectorAll(
+            'input[type=checkbox][name="' + seed.name.replace(/"/g, '\\"') + '"]'
+          )
+        ] as HTMLInputElement[];
+        if (named.length > 0) return named;
+      }
+      const container = seed.closest('fieldset, .radix-field, form, div');
+      const siblings = container
+        ? ([...container.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[])
+        : [];
+      return siblings.length > 0 ? siblings : [seed];
+    }
+    const byName = [
+      ...document.querySelectorAll('input[type=checkbox][name="' + qidEsc + '"]')
+    ] as HTMLInputElement[];
+    if (byName.length > 0) return byName;
+    // The label[for] anatomy: the styled label exists but the input carries
+    // a different id (Radix re-ids the hidden input).
+    const label = document.querySelector('label[for="' + qidEsc + '"]');
+    const controlled = label
+      ? (label.control as Element | null)
+      : null;
+    if (controlled instanceof HTMLInputElement && controlled.type === 'checkbox') {
+      return [controlled];
+    }
+    // The sibling-boxes anatomy: the checkboxes inside the question container
+    // the label[for] belongs to.
+    if (label) {
+      const container = label.closest('fieldset, .radix-field, form, div');
+      const siblings = container
+        ? ([...container.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[])
+        : [];
+      if (siblings.length > 0) return siblings;
+    }
+    return [];
+  };
+  const labelTextOf = (box: HTMLInputElement): string => {
+    const closest = box.closest('label');
+    const forLabel = box.id ? document.querySelector('label[for="' + box.id + '"]') : null;
+    let t = (
+      closest?.innerText ??
+      closest?.textContent ??
+      forLabel?.innerText ??
+      forLabel?.textContent ??
+      ''
+    ).trim();
+    if (!t) {
+      // The Radix label-less anatomy (measured r20 for radios, r7 for
+      // checkboxes): the option text is a sibling inside the option
+      // container — climb up to 3 hops and take the first short text.
+      let hop = box.parentElement;
+      for (let hops = 0; hop && hops < 3; hops++) {
+        const text = ((hop as HTMLElement).innerText ?? hop.textContent ?? '').trim();
+        if (text && text.length <= 140) {
+          t = text;
+          break;
+        }
+        hop = hop.parentElement;
+      }
+    }
+    return t;
+  };
+  const boxes = collect();
+  if (boxes.length === 0) return { clicked: false, checked: false };
+  // The group: match by option label. The single box: the answer is intent.
+  const targets =
+    boxes.length === 1
+      ? boxes
+      : boxes.filter((b) => {
+          const label = labelTextOf(b).toLowerCase();
+          const answer = a.answer.trim().toLowerCase();
+          return label === answer || label.includes(answer);
+        });
+  if (targets.length === 0) return { clicked: false, checked: false };
+  let allAtTarget = true;
+  for (const box of targets) {
+    if (box.checked === expected) continue; // toggle-aware: never flip off
+    const clickTarget =
+      box.closest('label') ??
+      (box.id ? document.querySelector('label[for="' + box.id + '"]') : null) ??
+      box;
+    (clickTarget as HTMLElement).click();
+    if (box.checked !== expected) allAtTarget = false;
+  }
+  return { clicked: targets.length > 0, checked: allAtTarget };
+};
+
+/**
+ * Canary r7 (#463 defect C): answer a CHECKBOX field by CLICKING the
+ * interactive handle — the label-match route, mirroring driveRadioChoice —
+ * verifying via `checked` and retrying with backoff. 'ok' when every target
+ * box reports the requested state; 'no-match' when no box/label matched the
+ * answer; 'unregistered' when the click never registered after the retries.
+ */
+export async function driveCheckboxChoice(
+  page: ManagedWidgetPage,
+  id: string,
+  value: string,
+  delay?: (ms: number) => Promise<void>
+): Promise<'ok' | 'no-match' | 'unregistered'> {
+  const RETRIES = 3;
+  const BACKOFF_MS = [250, 500, 1000];
+  const sleep = delay ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let i = 0; i < RETRIES; i++) {
+    let r: { clicked: boolean; checked: boolean } | null = null;
+    try {
+      r = (await page.evaluate(CHECKBOX_CLICK_SCRIPT, {
+        kind: 'checkboxClick',
+        qid: id,
+        answer: value
+      })) as { clicked: boolean; checked: boolean } | null;
+    } catch {
+      return 'no-match'; // no checkbox resolved / evaluate refused
+    }
+    if (r && !r.clicked) {
+      // No box matched the answer — retrying cannot match what is not there.
+      return 'no-match';
+    }
+    if (r && r.checked) return 'ok';
+    if (i < RETRIES - 1) await sleep(BACKOFF_MS[i] ?? 1000);
+  }
+  return 'unregistered';
+}
