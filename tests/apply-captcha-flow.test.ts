@@ -76,6 +76,13 @@ function makeFixture(html: string): Fx {
       return el as never;
     }) as unknown as Page['locator'],
     evaluate: (async (fn: unknown, arg: unknown) => {
+      if (typeof arg === 'string') {
+        // hasInjectedCaptchaToken — the response-field probe (the field id as
+        // a plain string arg). No token sits in this fixture's field; the
+        // html-string fallback below must NOT answer this probe (a truthy
+        // junk response reads as "token present" and suppresses the skip).
+        return false;
+      }
       if (typeof fn === 'string') {
         return { ok: true, fields: [emailField()].map((f) => ({ ...f, required: false })), submitText: 'Submit' };
       }
@@ -147,20 +154,23 @@ describe('issue #297 — auto-solve flow', () => {
     store.close();
   });
 
-  it('with no key configured: NO blocker — the flow continues to review on its own', async () => {
+  it('with no key configured: NO blocker — the row SKIPS with the reason (the owner skip decision, r42)', async () => {
     const store = await tmpStore();
     store.enqueue(JOB);
     const fx = makeFixture(CAPTCHA_HTML);
     const agent = makeAgent(store, fx, { captchaApiKey: () => null });
     await agent.processJob(JOB.id);
     expect(fx.blockers).toHaveLength(0);
-    // Telemetry stays: the captcha-detected line is in the job log.
+    // Telemetry stays: the captcha-skip line is in the job log.
     expect(fx.activities.some((a) => /captcha/i.test(a.operation))).toBe(true);
-    expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
+    // The owner skip decision: unsolvable → the row skips (never needs-you,
+    // never failed), the reason recorded.
+    expect(store.getByJobId(JOB.id)!.state).toBe('skipped');
+    expect(store.getByJobId(JOB.id)!.error ?? '').toContain('unsolvable');
     store.close();
   });
 
-  it('with a key but a failed solve: NO blocker — the flow continues to review on its own', async () => {
+  it('with a key but a failed solve: NO blocker — the row SKIPS with the reason (the owner skip decision, r42)', async () => {
     registerCaptchaSecret(KEY);
     const store = await tmpStore();
     store.enqueue(JOB);
@@ -176,7 +186,8 @@ describe('issue #297 — auto-solve flow', () => {
     expect(fx.blockers).toHaveLength(0);
     // The key never leaks anywhere.
     expect(JSON.stringify(fx.blockers) + JSON.stringify(fx.activities)).not.toContain(KEY);
-    expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
+    expect(store.getByJobId(JOB.id)!.state).toBe('skipped');
+    expect(store.getByJobId(JOB.id)!.error ?? '').toContain('unsolvable');
     store.close();
   });
 

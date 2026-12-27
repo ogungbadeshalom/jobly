@@ -127,7 +127,8 @@ export const STATE_LABEL: Record<ApplicationRowView['state'], string> = {
   interview: 'Interview 🎯',
   failed: 'Failed',
   cancelled: "Won't apply",
-  'unknown-submit': 'Outcome unknown — verify manually'
+  'unknown-submit': 'Outcome unknown — verify manually',
+  skipped: 'Skipped'
 };
 
 /** v0.4.1 redesign: rows shown per section before pagination kicks in.
@@ -751,8 +752,9 @@ function ApplyRow({
             </>
           )}
           {/* Issue #188: dead failed/cancelled rows used to clog the queue
-              forever. Remove deletes the row entirely (terminal states only). */}
-          {(row.state === 'failed' || row.state === 'cancelled') && onRemove && (
+              forever. Remove deletes the row entirely (terminal states only).
+              r42: captcha-skipped rows are terminal too — removable. */}
+          {(row.state === 'failed' || row.state === 'cancelled' || row.state === 'skipped') && onRemove && (
             <button
               className="apply-remove"
               data-testid={`remove-${row.job_id}`}
@@ -838,7 +840,7 @@ function ApplyRow({
           {row.interview_preview}
         </span>
       )}
-      {row.state === 'failed' && row.error && (
+      {(row.state === 'failed' || row.state === 'skipped') && row.error && (
         <span className={compact ? 'apply-row-subtext apply-row-subtext-error' : 'apply-state state-failed'}>
           {row.error}
         </span>

@@ -81,7 +81,13 @@ function makeFixture(fields: Array<{ id: string; label: string; nameAttr: string
       };
       return el as never;
     }) as unknown as Page['locator'],
-    evaluate: (async (fn: unknown) => {
+    evaluate: (async (fn: unknown, arg: unknown) => {
+      if (typeof arg === 'string') {
+        // hasInjectedCaptchaToken — the response-field probe (the field id as
+        // a plain string arg). No token sits in this fixture's field; the
+        // html fallback must not answer this probe truthy.
+        return false;
+      }
       // collectFields scraped via stringified source; everything else gets html
       if (typeof fn === 'string') {
         return {
@@ -203,7 +209,7 @@ describe('issue #123 — OTP blocker wiring in ApplyAgent', () => {
 });
 
 describe('issue #123 — CAPTCHA wiring in ApplyAgent (r17: no blocking modal)', () => {
-  it('logs captcha detection when page HTML contains a captcha widget — NO blocker, flow continues', async () => {
+  it('logs captcha detection when page HTML contains a captcha widget — NO blocker; the row SKIPS (the owner skip decision, r42)', async () => {
     const store = await tmpStore();
     await enqueue(store);
     const fx = makeFixture(
@@ -214,7 +220,10 @@ describe('issue #123 — CAPTCHA wiring in ApplyAgent (r17: no blocking modal)',
     await agent.processJob(JOB.id);
     expect(fx.blockers).toHaveLength(0);
     expect(fx.activities.some((a) => /captcha/i.test(a.operation))).toBe(true);
-    expect(store.getByJobId(JOB.id)!.state).toBe('awaiting-review');
+    // The owner skip decision: unsolvable (no solver key) → the row skips
+    // with the reason — the run advances, nothing parks.
+    expect(store.getByJobId(JOB.id)!.state).toBe('skipped');
+    expect(store.getByJobId(JOB.id)!.error ?? '').toContain('unsolvable');
     store.close();
   });
 

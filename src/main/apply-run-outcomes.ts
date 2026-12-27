@@ -43,6 +43,10 @@ export function outcomeForState(state: string, error: string, excluded: boolean)
       return 'failed';
     case 'cancelled':
       return 'cancelled';
+    case 'skipped':
+      // The owner skip decision (r42): a captcha-skipped row is a terminal
+      // ledger outcome with its reason.
+      return 'skipped';
     case 'queued':
       // Global stop excludes queued rows — the run's own narrative counts
       // them as skipped (the state machine keeps the row 'queued').

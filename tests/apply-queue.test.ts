@@ -41,7 +41,9 @@ describe('apply queue state machine', () => {
       // Issue #248 circuit breaker: paused rows wait for user Continue/Stop.
       'paused',
       // PR-C: submit clicked, outcome unknown — manual resolution only.
-      'unknown-submit'
+      'unknown-submit',
+      // The owner skip decision (r42): an unsolvable captcha skips the job.
+      'skipped'
     ]);
   });
 

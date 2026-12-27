@@ -14,7 +14,10 @@ export type QueueState =
   | 'cancelled'
   | 'paused'
   /** PR-C: the click may have gone through — outcome unknown, manual resolution only. */
-  | 'unknown-submit';
+  | 'unknown-submit'
+  /** The owner skip decision (r42, refines #472): an unsolvable captcha →
+   * the job is skipped with the reason recorded, the run advances. */
+  | 'skipped';
 
 export const QUEUE_STATES: QueueState[] = [
   'queued',
@@ -25,7 +28,8 @@ export const QUEUE_STATES: QueueState[] = [
   'failed',
   'cancelled',
   'paused',
-  'unknown-submit'
+  'unknown-submit',
+  'skipped'
 ];
 
 /**
@@ -80,15 +84,19 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
   // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.
-  filling: ['awaiting-review', 'failed', 'cancelled'],
+  filling: ['awaiting-review', 'failed', 'cancelled', 'skipped'],
   // PR-C: 'unknown-submit' from awaiting-review — the pre-submit CAS keeps
   // the row in awaiting-review while submitting=1, so a post-click anomaly
   // transitions from there.
-  'awaiting-review': ['submitted', 'failed', 'cancelled', 'unknown-submit'],
+  'awaiting-review': ['submitted', 'failed', 'cancelled', 'unknown-submit', 'skipped'],
   submitted: ['interview'],
   interview: [],
   failed: ['queued'],
   cancelled: [],
+  // The owner skip decision (r42): a captcha-skipped row is TERMINAL — the
+  // captcha does not become solvable by retrying; a re-apply is a fresh
+  // enqueue.
+  skipped: [],
   // Issue #248 circuit breaker: a paused row returns to the queue on user
   // Continue, or is marked stopped (cancelled) by Stop. It survives restarts
   // because it lives in the same sqlite row as every other state.
@@ -292,6 +300,7 @@ export class ApplyStore {
     this.ensureFitScoreColumn();
     this.ensurePausedState();
     this.ensureUnknownSubmitState();
+    this.ensureSkippedState();
     this.ensureCeFitScoreColumn();
     this.ensureAtsColumn();
     this.db.run(`
@@ -303,7 +312,7 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused','unknown-submit')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused','unknown-submit','skipped')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
         interview_preview TEXT NOT NULL DEFAULT '',
@@ -322,6 +331,33 @@ export class ApplyStore {
     this.ensureControlTable();
     this.ensureEpochColumns();
     this.ensureAppliedKeysTable();
+    this.ensureSkippedState();
+  }
+
+  /**
+   * The owner skip decision (r42, refines #472): dbs created before the
+   * 'skipped' state carry a CHECK constraint that rejects it. SQLite can't
+   * ALTER a CHECK — rebuild the table when the constraint is stale, copying
+   * every column the table currently has. No-ops for fresh dbs. (The same
+   * recipe as ensureUnknownSubmitState/ensureInterviewMigration.)
+   */
+  private ensureSkippedState(): void {
+    const ddl = this.all<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
+    )[0];
+    if (!ddl || ddl.sql.includes("'skipped'")) return;
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0) return;
+    const colList = cols.map((c) => c.name).join(', ');
+    const createNew = ddl.sql
+      .replace('applications', 'applications_new')
+      .replace(/CHECK \(state IN \(([^)]*)\)\)/, (_m, list: string) => `CHECK (state IN (${list},"skipped"))`);
+    if (createNew === ddl.sql) return; // no CHECK found — nothing to migrate
+    this.db.run(createNew);
+    this.db.run(`INSERT INTO applications_new (${colList}) SELECT ${colList} FROM applications`);
+    this.db.run('DROP TABLE applications');
+    this.db.run('ALTER TABLE applications_new RENAME TO applications');
+    this.flush();
   }
 
   /**
@@ -464,7 +500,7 @@ export class ApplyStore {
         url TEXT NOT NULL,
         source TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued'
-          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused','unknown-submit')),
+          CHECK (state IN ('queued','filling','awaiting-review','submitted','interview','failed','cancelled','paused','unknown-submit','skipped')),
         error TEXT NOT NULL DEFAULT '',
         excluded INTEGER NOT NULL DEFAULT 0,
         interview_preview TEXT NOT NULL DEFAULT '',

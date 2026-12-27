@@ -459,6 +459,7 @@ import {
 import {
   ATS_CAPTCHA_CLASS_OVERRIDES,
   extractCaptchaWidget,
+  type CaptchaWidget,
   hasInjectedCaptchaToken,
   injectCaptchaToken,
   solveCaptcha
@@ -707,15 +708,6 @@ export function agentWindowMatchesJob(windowUrl: string, jobUrl: string): boolea
   return norm(windowUrl) === norm(jobUrl);
 }
 
-/**
- * PART 2 captcha failsafe: the row note marking a parked needs-you row.
- * Written on the awaiting-review transition when the form's captcha could
- * not be solved autonomously; the owner solves the captcha in the review
- * browser and approves (the r25 completion pattern).
- */
-const CAPTCHA_WAITING_NOTE =
-  'CAPTCHA — waiting for you: solve it in the review browser, then approve to submit. The run moved on to the next job.';
-
 export class ApplyAgent {
   private deps: AgentDeps;
   /** C-Hybrid Phase 1: the browser is reached ONLY through the Driver
@@ -730,7 +722,9 @@ export class ApplyAgent {
    * captcha — jobId → title. Pruned at each emission (rows that left the
    * review gate drop out); the aggregated needs-you notification lists them
    * all. One stubborn captcha never stalls the batch — the queue advances. */
-  private captchaWaitingRows = new Map<string, string>();
+  /** The owner skip decision (r42): the per-job captcha solve-attempt count —
+   * the evidence in the skip reason ("N× confirmed"). */
+  private captchaAttempts = new Map<string, number>();
   /** r18 re-drive (#434): the exact fill plan of the run currently parked at
    * awaiting-review — mapped field ids/values + resume paths + the recorded
    * URL. doSubmit's recovery replays it to rebuild the reviewed form when the
@@ -1683,21 +1677,27 @@ export class ApplyAgent {
             .evaluate(() => document.documentElement.outerHTML)
             .catch(() => '');
       const captchaDetected = !!captchaField || detectCaptchaInHtml(String(captchaHtml));
-      // PART 2 captcha failsafe: no autonomous solve (no key / solver error /
-      // timeout) → the row parks at the review gate as a distinct needs-you
-      // row ("CAPTCHA — waiting for you", below) instead of pretending the
-      // submission can go out unsolved (the r17 wording). The filled form and
-      // review payload stay live (the r25 pattern); the queue still advances.
-      const captchaNeedsHuman =
-        captchaDetected && !(await this.tryAutoSolveCaptcha(jobId, page, String(captchaHtml)));
-      if (captchaNeedsHuman) {
+      // The owner skip decision (r42, refines #472): an unsolvable captcha →
+      // IGNORE the form, SKIP the job — the row transitions to `skipped` with
+      // the reason (the captcha class + the evidence), the journal carries
+      // it, and the run advances to the next job. No needs-you parking, no
+      // tokenless submission. An UNDETERMINED class (no skip reason) keeps
+      // the honest deferral — the flow continues.
+      let captchaSkipReason: string | null = null;
+      if (captchaDetected) {
+        const solve = await this.tryAutoSolveCaptcha(jobId, page, String(captchaHtml));
+        captchaSkipReason = solve.skipReason;
+      }
+      if (captchaSkipReason) {
         this.deps.onActivity?.({
           executionId: jobId,
-          type: 'waiting_input',
-          operation: 'captchaDetected',
-          detail:
-            'CAPTCHA detected on the form — no autonomous solve available; the row will wait for you at the review gate.'
+          type: 'tool_failed',
+          operation: 'captchaSkipped',
+          detail: captchaSkipReason
         });
+        applyStore.setState(jobId, 'skipped', captchaSkipReason);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
       }
 
       // OTP (Part A): if the form asks for a verification code, click a
@@ -1873,13 +1873,8 @@ export class ApplyAgent {
         requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id),
         reviewIds: [...payload.fields.map((f) => f.key), ...payload.unmapped.map((u) => u.id)]
       };
-      applyStore.setState(
-        jobId,
-        'awaiting-review',
-        captchaNeedsHuman ? CAPTCHA_WAITING_NOTE : ''
-      );
+      applyStore.setState(jobId, 'awaiting-review');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-      if (captchaNeedsHuman) this.emitCaptchaWaiting(jobId);
 
       this.deps.onActivity?.({
         executionId: jobId,
@@ -1919,38 +1914,6 @@ export class ApplyAgent {
   }
 
   /**
-   * PART 2 captcha failsafe: the aggregated needs-you notification. ONE
-   * event listing EVERY row currently parked at the review gate with an
-   * unsolved captcha (stale entries — rows that left the gate — are pruned
-   * here). The owner solves each captcha in its review browser and approves;
-   * the run never stalls on a stubborn captcha.
-   */
-  private emitCaptchaWaiting(jobId: string): void {
-    const store = this.deps.applyStore;
-    for (const id of [...this.captchaWaitingRows.keys()]) {
-      const row = store.getByJobId(id);
-      if (!row || row.state !== 'awaiting-review' || !(row.error ?? '').includes('CAPTCHA — waiting for you')) {
-        this.captchaWaitingRows.delete(id);
-      }
-    }
-    const row = store.getByJobId(jobId);
-    this.captchaWaitingRows.set(jobId, row?.title ?? jobId);
-    const entries = [...this.captchaWaitingRows.entries()].map(([id, title]) => {
-      const r = store.getByJobId(id);
-      return `${title} (${r?.url ?? ''})`;
-    });
-    this.deps.onActivity?.({
-      executionId: jobId,
-      type: 'waiting_input',
-      operation: 'captchaWaiting',
-      detail:
-        entries.length === 1
-          ? `CAPTCHA waiting for you — ${entries[0]}. Solve it in the review browser, then approve to submit. The run continued to the next job.`
-          : `CAPTCHA waiting for you — ${entries.length} rows: ${entries.join('; ')}. Solve each in its review browser, then approve. The run continued past these rows.`
-    });
-  }
-
-  /**
    * Issue #123 human-in-the-loop pause: notify the UI (modal) and wait until
    * resolveBlocker is called (user solved the CAPTCHA / checked their inbox).
    * Never times out on its own — the user is in control.
@@ -1978,15 +1941,22 @@ export class ApplyAgent {
 
   /**
    * Issue #297: attempt an automated solve of the detected CAPTCHA via the
-   * user's own 2Captcha account. Returns true when a token was obtained AND
-   * injected — the run continues without the blocker modal. Any failure
-   * (no key, submit error, poll timeout, injection failure) returns false and
-   * the caller falls back to the human-in-the-loop pause; the failure reason
-   * is scrubbed of the API key before it reaches any activity surface.
+   * user's own 2Captcha account. Returns { solved, skipReason }: solved=true
+   * when a token was obtained AND injected; solved=false with a skipReason
+   * when the captcha is CONFIRMED unsolvable (the owner skip decision, r42 —
+   * the caller skips the job with this reason); solved=false with a NULL
+   * skipReason when the outcome is undetermined (no widget extractable — the
+   * r23 proceed path; the ambiguous class — the r31 deferral), and the
+   * caller proceeds exactly as before. The skip reason carries the captcha
+   * class + the attempt count + the scrubbed evidence (the API key never
+   * reaches any surface).
    */
-  private async tryAutoSolveCaptcha(jobId: string, page: DriverPage, html: string): Promise<boolean> {
+  private async tryAutoSolveCaptcha(
+    jobId: string,
+    page: DriverPage,
+    html: string
+  ): Promise<{ solved: boolean; skipReason: string | null }> {
     const apiKey = this.deps.captchaApiKey?.() ?? null;
-    if (!apiKey) return false;
     const htmlWidget = extractCaptchaWidget(html);
     // Field-detected captcha without extractable widget markup: try the common
     // h-captcha textarea case with the page url only (2Captcha needs a sitekey;
@@ -1998,7 +1968,11 @@ export class ApplyAgent {
       // r23 (#457 follow-ups): NEVER bail silently — record the explicit
       // no-widget verdict naming every variant that was checked, so the job
       // log shows WHY no solver ran (r23b: a render with no config blob and
-      // no api.js render param bailed silently for ~19s).
+      // no api.js render param bailed silently for ~19s). The owner skip
+      // decision (r42): with NO solver key the captcha is unsolvable by
+      // construction even widget-less — skip on the detection evidence; WITH
+      // a key the r23 proceed path stands (the tokenless click, the evidence
+      // verdict judges).
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'tool_failed',
@@ -2006,13 +1980,27 @@ export class ApplyAgent {
         detail:
           'no captcha widget found in this render — checked: data-sitekey, grecaptcha.render, config-blob sitekey, api.js/enterprise.js render param, widget-iframe k= parameter'
       });
-      return false;
+      if (!apiKey) {
+        return {
+          solved: false,
+          skipReason: 'captcha detected — unsolvable: no solver key configured and no widget class extractable'
+        };
+      }
+      return { solved: false, skipReason: null };
     }
     // r32: a token already sits in the live response field (the fill-time
     // solve landed) — never re-solve at submit time (a second 2Captcha job
     // would stall the submit 60-180s and pay twice for the same widget). A
     // fresh page / re-drive starts empty and re-solves normally.
-    if (await hasInjectedCaptchaToken(page, widget.kind)) return true;
+    if (await hasInjectedCaptchaToken(page, widget.kind)) return { solved: true, skipReason: null };
+    if (!apiKey) {
+      // The owner skip decision (r42): with no solver key the captcha is
+      // unsolvable by construction — skip with the class as the reason.
+      return {
+        solved: false,
+        skipReason: `${this.captchaClassLabel(widget)} — solver unsolvable, 1× confirmed (no solver key configured)`
+      };
+    }
     // r32 (r25b #434): the per-ATS job-class override — a known-ATS flavor
     // PINS the job class (the r21diag measurement: the widget class is
     // per-site constant), bypassing the render-evidence refusal when the
@@ -2044,7 +2032,7 @@ export class ApplyAgent {
         detail:
           'enterprise recaptcha widget with no class evidence in this render (no anchor checkbox, no action/min_score config) and no per-ATS class override — the solve is deferred to the submit flow, where the lazy render may expose the widget class'
       });
-      return false;
+      return { solved: false, skipReason: null };
     }
     const pageUrl = page.url();
     this.deps.onActivity?.({
@@ -2053,6 +2041,8 @@ export class ApplyAgent {
       operation: 'captchaSolve',
       detail: '2Captcha auto-solve started'
     });
+    const attempts = (this.captchaAttempts.get(jobId) ?? 0) + 1;
+    this.captchaAttempts.set(jobId, attempts);
     try {
       const token = await solveCaptcha({
         apiKey,
@@ -2075,14 +2065,19 @@ export class ApplyAgent {
         pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs
       });
       const injected = await injectCaptchaToken(page, widget.kind, token);
-      if (!injected) return false;
+      if (!injected) {
+        return {
+          solved: false,
+          skipReason: this.captchaSkipReason(pinned, jobId, attempts, 'the token injection refused')
+        };
+      }
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'tool_completed',
         operation: 'captchaSolve',
         detail: 'CAPTCHA solved automatically via 2Captcha'
       });
-      return true;
+      return { solved: true, skipReason: null };
     } catch (err) {
       // Hard rule: the API key never reaches any surface — scrub the error.
       const reason = redactCaptchaSecrets(String((err as Error).message ?? err));
@@ -2092,8 +2087,34 @@ export class ApplyAgent {
         operation: 'captchaSolve',
         detail: `2Captcha auto-solve failed — falling back to manual solve (${reason})`
       });
-      return false;
+      return {
+        solved: false,
+        skipReason: this.captchaSkipReason(pinned, jobId, attempts, reason)
+      };
     }
+  }
+
+  /** The captcha class in the owner-decision vocabulary (r42). */
+  private captchaClassLabel(widget: CaptchaWidget): string {
+    if (widget.kind === 'recaptcha') {
+      if (widget.checkbox && widget.enterprise) return 'recaptcha enterprise checkbox';
+      if (widget.checkbox) return 'recaptcha checkbox';
+      if (widget.recaptchaV3) return 'recaptcha v3 score-based';
+      if (widget.enterprise) return 'recaptcha enterprise';
+      return 'recaptcha';
+    }
+    return widget.kind; // hcaptcha / turnstile
+  }
+
+  /** The skip reason per the owner decision (r42): the captcha class + the
+   * evidence (the attempt count + the scrubbed solver error). */
+  private captchaSkipReason(
+    widget: CaptchaWidget,
+    jobId: string,
+    attempts: number,
+    evidence: string
+  ): string {
+    return `${this.captchaClassLabel(widget)} — solver unsolvable, ${attempts}× confirmed (${evidence})`;
   }
 
   /** User clicked Continue in the blocker modal — release the paused run. */
@@ -2429,7 +2450,22 @@ export class ApplyAgent {
         .evaluate(() => document.documentElement.outerHTML)
         .catch(() => '');
       if (extractCaptchaWidget(String(submitHtml))) {
-        await this.tryAutoSolveCaptcha(jobId, page, String(submitHtml));
+        // The owner skip decision (r42): a CONFIRMED unsolvable captcha at
+        // submit time (the lazy-rendered widget classified, the solver
+        // failed) → skip the row with the reason — never a tokenless click
+        // into a form that will reject it.
+        const solve = await this.tryAutoSolveCaptcha(jobId, page, String(submitHtml));
+        if (!solve.solved && solve.skipReason) {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_failed',
+            operation: 'captchaSkipped',
+            detail: solve.skipReason
+          });
+          applyStore.setState(jobId, 'skipped', solve.skipReason);
+          this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+          return;
+        }
       }
     }
     const preClickUrl = page.url();
