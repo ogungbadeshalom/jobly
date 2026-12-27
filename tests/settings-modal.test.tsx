@@ -80,7 +80,13 @@ describe('SettingsModal', () => {
   });
 
   it('Billing tab shows coming-soon stub with license input + credits display', async () => {
-    __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
+    __setApiOverride({
+      getSettings: () => Promise.resolve(settingsFixture()),
+      // v1.0 licensing: the license block is real now — the fake must provide
+      // the status readout (the "coming soon" hint remains on credits only).
+      licenseStatus: () =>
+        Promise.resolve({ gateEnabled: false, activated: false, license: null, trial: null, publicKeyConfigured: true })
+    });
     render(React.createElement(SettingsModal, { open: true, onClose: () => {} }));
     await screen.findByRole('tab', { name: 'Billing' });
     fireEvent.click(screen.getByRole('tab', { name: 'Billing' }));

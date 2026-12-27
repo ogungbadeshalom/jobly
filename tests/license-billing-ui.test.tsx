@@ -146,8 +146,10 @@ describe('Billing tab — license activation', () => {
     const input = await screen.findByLabelText('License key');
     fireEvent.change(input, { target: { value: 'bad.token' } });
     fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    // The error line renders with a ⚠ marker prefix — match the message as a
+    // substring, never an exact text node.
     await waitFor(() =>
-      expect(screen.getByText('license signature verification failed')).toBeTruthy()
+      expect(screen.getByText(/license signature verification failed/)).toBeTruthy()
     );
   });
 
