@@ -646,7 +646,20 @@ export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: stri
     // the submit button IS the form locator itself.
     const btn =
       typeof (form as unknown as { locator?: unknown }).locator === 'function'
-        ? form.locator('[type=submit], button')
+        ? // r7 canary (r38 follow-up): the plain `button` arm matched the
+          // TomSelect combobox buttons (role=combobox, type=button) — a
+          // strict-mode 5-element violation threw before any click (measured
+          // live: Delta Capita UNKNOWN_SUBMIT with the form fully prepared).
+          // Real submit controls only: explicit submits + typeless buttons
+          // (HTML default submit); the DOM-last match is the form's action
+          // button (mid-form submit-styled buttons like Recruitee's
+          // "Write it here instead" precede it).
+          (() => {
+            const l = form.locator('button[type=submit], input[type=submit], button:not([type])');
+            return typeof (l as unknown as { last?: unknown }).last === 'function'
+              ? (l as unknown as { last: () => typeof l }).last()
+              : l;
+          })()
         : form;
     if ((await btn.count()) > 0) {
       await btn.click();
