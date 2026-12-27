@@ -169,6 +169,8 @@ export interface ApplicationRow {
    * from the url for legacy rows at migration time.
    */
   ats: string | null;
+  /** r42 resume tailoring: the job description ('' when unavailable). */
+  jobDescription: string;
   created_at: string;
   updated_at: string;
   /** PR-A: run that claimed this row ('' when unclaimed). */
@@ -197,6 +199,8 @@ interface RawRow {
   ce_fit_score: number | null;
   /** Item 1: fingerprintAts(url) of the row's application URL. */
   ats: string | null;
+  /** r42 resume tailoring: the job description (empty when unscored/unavailable). */
+  job_description: string | null;
   interview_preview: string | null;
   run_id: string | null;
   epoch: number | null;
@@ -221,6 +225,7 @@ function mapRow(r: RawRow): ApplicationRow {
     fitScore: r.fit_score ?? null,
     ceFitScore: r.ce_fit_score ?? null,
     ats: r.ats ?? null,
+    jobDescription: r.job_description ?? '',
     interview_preview: r.interview_preview ?? '',
     run_id: r.run_id ?? '',
     epoch: r.epoch ?? 0,
@@ -255,6 +260,14 @@ export interface ReviewPayload {
    * is obvious to the operator instead of silent.
    */
   formTarget?: { url: string; title: string };
+  /**
+   * r42 resume tailoring: what attaches and why. mode 'tailored' = the
+   * tailored document (generated per-application, the original untouched);
+   * mode 'original' with a note = the tailoring failed and the ORIGINAL
+   * attaches (never block an application on a tailoring failure). Absent =
+   * tailoring off/no JD (the original, silently).
+   */
+  tailoredResume?: { mode: 'tailored' | 'original'; note?: string };
 }
 
 /**
@@ -319,6 +332,7 @@ export class ApplyStore {
         fit_score INTEGER,
         ce_fit_score INTEGER,
         ats TEXT,
+        job_description TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
@@ -341,6 +355,14 @@ export class ApplyStore {
    * every column the table currently has. No-ops for fresh dbs. (The same
    * recipe as ensureUnknownSubmitState/ensureInterviewMigration.)
    */
+  /** r42 resume tailoring: the job description rides the row (the tailoring
+   * input when the preference is on). ADD COLUMN — no-op when present. */
+  private ensureJobDescriptionColumn(): void {
+    const cols = this.all<{ name: string }>("PRAGMA table_info('applications')");
+    if (cols.length === 0 || cols.some((c) => c.name === 'job_description')) return;
+    this.db.run("ALTER TABLE applications ADD COLUMN job_description TEXT NOT NULL DEFAULT ''");
+  }
+
   private ensureSkippedState(): void {
     const ddl = this.all<{ sql: string }>(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'applications'"
@@ -655,6 +677,9 @@ export class ApplyStore {
      * unscored. Fallback ordering hint only — never outranks fitScore.
      */
     ceFitScore?: number | null;
+    /** r42 resume tailoring: the job description — the tailoring input when
+     * the preference is on. Empty/absent = no JD (the original attaches). */
+    jobDescription?: string | null;
   }): { enqueued: boolean; reason?: string } {
     // PR-C §Dedupe: an existing SUBMITTED/UNKNOWN_SUBMIT item with the same
     // (user, ats, canonical_req_id) key blocks the add — a duplicate of a
@@ -673,8 +698,8 @@ export class ApplyStore {
       return { enqueued: false, reason: `duplicate of existing application (${dup[0].job_id})` };
     }
     this.db.run(
-      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score, ce_fit_score, ats)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+      `INSERT INTO applications (job_id, title, company, url, source, state, fit_score, ce_fit_score, ats, job_description)
+       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
        ON CONFLICT(job_id) DO UPDATE SET
          title = excluded.title,
          company = excluded.company,
@@ -688,6 +713,7 @@ export class ApplyStore {
          fit_score = excluded.fit_score,
          ce_fit_score = excluded.ce_fit_score,
          ats = excluded.ats,
+         job_description = excluded.job_description,
          updated_at = datetime('now')`,
       [
         job.id,
@@ -701,7 +727,8 @@ export class ApplyStore {
         typeof job.ceFitScore === 'number' && Number.isFinite(job.ceFitScore)
           ? job.ceFitScore
           : null,
-        ats
+        ats,
+        (job.jobDescription ?? '').trim()
       ]
     );
     this.flush();
@@ -1297,6 +1324,8 @@ export function enqueueNewApprovals(
     fit_score: number | null;
     /** Issue #423: server cross-encoder fit (0-1), null when unscored. */
     ce_fit_score?: number | null;
+    /** r42 resume tailoring: the job description (the tailoring input). */
+    description?: string | null;
   }>
 ): void {
   for (const a of approvals) {
@@ -1308,7 +1337,8 @@ export function enqueueNewApprovals(
       url: a.url,
       source: a.source,
       fitScore: a.fit_score,
-      ceFitScore: a.ce_fit_score ?? null
+      ceFitScore: a.ce_fit_score ?? null,
+      jobDescription: a.description ?? ''
     });
   }
 }

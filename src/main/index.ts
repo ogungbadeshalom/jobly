@@ -589,6 +589,22 @@ async function initStore(): Promise<void> {
     // ON (visible) when the preference was never set.
     showBrowserPref: () => settings!.getPreference<boolean>('showApplyBrowser') !== false,
     getProfile: getProfileData,
+    // r42 resume tailoring: the parsed base resume + the preference read
+    // per-run (the same seam as captchaApiKey). The tailored document
+    // attaches when the preference is on and a JD is available; ANY failure
+    // falls back to the original resume (never blocks an application).
+    getResumeProfile: async () => {
+      const p = resumeStore!.get();
+      if (!p) return null;
+      return {
+        title: p.title,
+        skills: p.skills,
+        summary: p.summary,
+        text: p.text,
+        contactLine: [p.name, p.email, p.phone].filter(Boolean).join(' · ')
+      };
+    },
+    resumeTailoring: () => settings!.getPreference('resumeTailoring') === true,
     // Lens fix: fuzzy lookup — the agent's question phrasing rarely matches
     // the saved question verbatim; lookupBest falls back to token-overlap
     // matching instead of only exact normalized matches.

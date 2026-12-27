@@ -50,6 +50,10 @@ export interface ReviewPayloadView {
   /** Issue #431: the page (URL + title) the scraped form came from — shown
    * at the review gate so a wrong-form fill is obvious to the operator. */
   formTarget?: { url: string; title: string };
+  /** r42 resume tailoring: what attaches and why — the tailored document
+   * (the owner approves what goes out) or the fallback note (the original
+   * attaches when tailoring fails). */
+  tailoredResume?: { mode: 'tailored' | 'original'; note?: string };
 }
 
 /** Actify replication §1.4-1: last run's counts recovered from the durable
@@ -493,6 +497,17 @@ export function ApplyPanel({
           {review.formTarget && (
             <p className="apply-form-target" data-testid="form-target">
               Form on: {review.formTarget.title} — {review.formTarget.url}
+            </p>
+          )}
+          {review.tailoredResume && (
+            <p
+              className="apply-tailored-note"
+              data-testid="tailored-resume-note"
+              style={{ color: review.tailoredResume.mode === 'tailored' ? 'var(--success)' : 'var(--warning)' }}
+            >
+              {review.tailoredResume.mode === 'tailored'
+                ? '📎 Tailored resume attached — ' + (review.tailoredResume.note ?? 'tailored for this application.')
+                : '⚠ ' + (review.tailoredResume.note ?? 'The original resume attaches.')}
             </p>
           )}
           <table className="apply-fields">

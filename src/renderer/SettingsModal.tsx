@@ -34,6 +34,8 @@ export interface SettingsView {
     memoryEnabled?: unknown;
     autonomyMode?: unknown;
     reviewBeforeSubmit?: unknown;
+    /** r42 resume tailoring: the per-application resume tailoring toggle. */
+    resumeTailoring?: unknown;
   };
 }
 
@@ -263,6 +265,14 @@ export default function SettingsModal(props: {
     // the effective value.
     const current = settings?.prefs.reviewBeforeSubmit === true;
     await window.jobly.setPreference('reviewBeforeSubmit', !current);
+    await reload();
+  };
+
+  // r42 resume tailoring: per-application resume tailoring — default OFF
+  // (the original resume attaches as today until the owner flips it).
+  const toggleResumeTailoring = async () => {
+    const current = settings?.prefs.resumeTailoring === true;
+    await window.jobly.setPreference('resumeTailoring', !current);
     await reload();
   };
 
@@ -586,6 +596,26 @@ export default function SettingsModal(props: {
                   />
                   Review before submitting
                 </label>
+                <h3>Resume tailoring</h3>
+                <label className="toggle-row" htmlFor="pref-resume-tailoring">
+                  {/* r42: default OFF — the original resume attaches as
+                      today until the owner flips this on. */}
+                  <input
+                    id="pref-resume-tailoring"
+                    data-testid="resume-tailoring-toggle"
+                    type="checkbox"
+                    checked={settings.prefs.resumeTailoring === true}
+                    onChange={toggleResumeTailoring}
+                  />
+                  Tailor my resume per application
+                </label>
+                <p className="hint">
+                  When on, each application's resume is tailored to that job's
+                  description — sections reordered, matching skills emphasized.
+                  The tailored version is what you review and what attaches;
+                  your original resume file is never modified. If tailoring
+                  fails, the original attaches and the review notes it.
+                </p>
                 <p className="hint">
                   When on, every application pauses for your review before it is submitted.
                   When off, applications submit automatically — questions Jobly must not
