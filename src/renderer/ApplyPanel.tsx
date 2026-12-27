@@ -166,6 +166,15 @@ export function ApplyPanel({
   onPageSizeChange
 }: Props): React.ReactElement | null {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // r38 #479 (CRITICAL): the typed answers are PER-ROW state — this panel
+  // stays mounted across jobs (the tab-view contract), so a previous job's
+  // typed answers must never ride into the next job's Approve (r38: job 1's
+  // choice answers leaked into job 2's form). Reset on every new review
+  // payload; the remembered library (`saved`) legitimately carries over.
+  const reviewedJobId = review?.jobId ?? null;
+  useEffect(() => {
+    setAnswers({});
+  }, [reviewedJobId]);
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
   // and a per-question error when it does not.
   const [saved, setSaved] = useState<Record<string, boolean>>({});

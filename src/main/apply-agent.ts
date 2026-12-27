@@ -626,6 +626,10 @@ export interface AgentDeps {
   captchaApiKey?: () => string | null;
   /** Issue #297: solver tuning (deadline/poll interval) — tests only. */
   captchaSolverOptions?: { pollIntervalMs?: number; deadlineMs?: number };
+  /** r38 #480: the delay before the evidence re-probe on a failed first
+   * verdict (SPAs render the confirmation asynchronously). Default 2500ms;
+   * tests pass a small value. */
+  evidenceReprobeDelayMs?: number;
   /** Issue #123: max wait for the OTP email. Default 120s. */
   otpTimeoutMs?: number;
   /**
@@ -744,6 +748,11 @@ export class ApplyAgent {
      * required answer is genuinely missing or a supplied required answer
      * failed; optional answers never block the submission. */
     requiredIds: string[];
+    /** r38 #479: the review-dialog answer ids THIS row owns (the payload's
+     * mapped keys + unmapped question ids) — doSubmit bounds the caller's
+     * answer set to these, so a stale review dialog's cross-job answers can
+     * never reach another employer's form. */
+    reviewIds: string[];
   } | null = null;
   /** v8 QA D2 flag: the cached driver's context was destroyed (browser
    * killed / crashed) — the next pageForJob rebuilds it behind the
@@ -1861,7 +1870,8 @@ export class ApplyAgent {
         resumePath: profile.resumePath ?? null,
         coverLetterPath: profile.coverLetterPath ?? null,
         resumeFieldId: scrape.fields.find((f) => f.type === 'file')?.id ?? null,
-        requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id)
+        requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id),
+        reviewIds: [...payload.fields.map((f) => f.key), ...payload.unmapped.map((u) => u.id)]
       };
       applyStore.setState(
         jobId,
@@ -2236,9 +2246,27 @@ export class ApplyAgent {
     // the agent couldn't map. Fill them into the live form before clicking
     // submit — "Remember" alone must never imply "will be applied this time",
     // and a required question left blank would submit anyway.
-    const reviewAnswers = Object.entries(answers)
+    const reviewAnswersAll = Object.entries(answers)
       .filter(([id, value]) => typeof value === 'string' && value.trim() !== '')
       .map(([id, value]) => ({ id, value: value.trim() }));
+    // r38 #479 (CRITICAL): the answer set is bounded to the CURRENT row — the
+    // plan's fill ids + this row's review-payload ids. The review dialog's
+    // typed answers previously leaked across jobs in continuous mode (r38:
+    // job 1's choice answers — "YesNoNoMicrosoft Excel…" — materialized in
+    // job 2's email field at the re-drive), one applicant's PII materializing
+    // in another employer's form. Cross-job answer ids are dropped HERE, at
+    // the honest boundary, even if a UI regression ever leaks them again.
+    // A plan-less submit (no park this run) cannot be bounded — behavior
+    // unchanged there.
+    const ownedAnswerIds = new Set<string>([
+      ...(this.lastFillPlan?.fields ?? []).map((f) => f.id),
+      ...(this.lastFillPlan?.reviewIds ?? []),
+      ...(this.lastFillPlan?.requiredIds ?? [])
+    ]);
+    const reviewAnswers =
+      ownedAnswerIds.size > 0
+        ? reviewAnswersAll.filter((a) => ownedAnswerIds.has(a.id))
+        : reviewAnswersAll;
     // r19 gate semantics: only genuinely missing REQUIRED answers refuse.
     // A required field with neither a recorded fill nor a supplied answer is
     // genuinely missing — refuse before any click. Supplied-but-failed
@@ -2398,7 +2426,24 @@ export class ApplyAgent {
       const evidence = await Promise.resolve(
         page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
       ).catch(() => null);
-      const verdict = submitEvidenceVerdict(preClickUrl, evidence as never);
+      let verdict = submitEvidenceVerdict(preClickUrl, evidence as never);
+      // r38 #480 (HIGH): the evidence check runs BEFORE validation condemns.
+      // A 'failed' verdict gets ONE delayed re-probe: SPAs render the
+      // confirmation asynchronously (r38: a real 201 POST + "All done!" on
+      // Recruitee rendered after the first probe, while the stale form's
+      // validation chips were still in the DOM — a REAL submission recorded
+      // as failed, the inverse of #451). Only a CONFIRMED re-failed verdict —
+      // no submission evidence on the re-probe either — fails the row; an
+      // uncertain re-probe becomes unknown-submit (verify manually), never a
+      // false failed.
+      if (verdict.kind === 'failed') {
+        await new Promise((r) => setTimeout(r, this.deps.evidenceReprobeDelayMs ?? 2_500));
+        const reEvidence = await Promise.resolve(
+          page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
+        ).catch(() => null);
+        const reVerdict = submitEvidenceVerdict(preClickUrl, reEvidence as never);
+        if (reVerdict.kind !== 'failed') verdict = reVerdict;
+      }
       if (verdict.kind === 'failed') {
         // The form rejected the click client-side (validation errors, still
         // on the form) — nothing was posted; honest FAILED, retryable.
