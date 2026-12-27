@@ -192,7 +192,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget, driveRadioChoice, MANAGED_WIDGET_SYNC_SCRIPT, HIDDEN_FIELD_CHECK_SCRIPT } from './managed-widget';
+import { driveManagedWidget, driveRadioChoice, driveCheckboxChoice, MANAGED_WIDGET_SYNC_SCRIPT, HIDDEN_FIELD_CHECK_SCRIPT } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -550,6 +550,27 @@ export async function fillOne(
       }
       return { ok: false, reason: 'choice click did not register after retries' };
     }
+    if (tag === 'input' && (await locator.getAttribute('type')) === 'checkbox') {
+      // Canary r7 (#463 defect C): the Radix checkboxes render as 0×0 hidden
+      // inputs whose styled LABEL carries the interaction — the typing path's
+      // fill/pressSequentially throw on the hidden input (actionability) and
+      // the direct clicks never land, so checkValidity() stayed false and the
+      // ladder honestly refused. The CHECKBOX drive mirrors the radio
+      // label-match route: click the label (the Radix wiring), verify via
+      // `checked`, retry with backoff. The answer is the check intent for a
+      // single consent box; a group matches by option label.
+      const route = await driveCheckboxChoice(
+        page,
+        id,
+        value,
+        realism ? (ms: number) => realism.delay(ms) : undefined
+      );
+      if (route === 'ok') return { ok: true };
+      if (route === 'no-match') {
+        return { ok: false, reason: 'no matching checkbox for the answer' };
+      }
+      return { ok: false, reason: 'checkbox click did not register after retries' };
+    }
     // Owner directive (r17 round): TYPE every value into human-entered
     // fields — clear first, then per-character pressSequentially. No instant
     // value-set (locator.fill with content) and no paste-class insertText:
@@ -768,6 +789,14 @@ export const REQUIRED_EMPTY_SCRIPT = (a: {
         'input[type=radio][name="' + idEsc + '"]:checked'
       );
       if (!checked) empties.push(id);
+      continue;
+    }
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+      // Canary r7 (#463 defect C, second half): a checkbox carries
+      // value="on" even UNCHECKED — the value-based emptiness check below
+      // was blind to an unchecked required consent (the submission would go
+      // out without it once the ladder lands). `checked` is the truth.
+      if (!el.checked) empties.push(id);
       continue;
     }
     if (!(el.value ?? '').trim()) empties.push(id);
