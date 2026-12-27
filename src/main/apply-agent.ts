@@ -435,6 +435,7 @@ import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { FailureBreaker, BREAKER_MESSAGE } from './apply-run';
 import type { ApplyScheduler } from './apply-scheduler';
+import { LICENSE_REQUIRED_MESSAGE } from './license';
 import { driftSweep, fillWithReadback, type LadderState } from './dom-readback';
 // C-Hybrid Phase 1: CDP-attach driver extracted (refactor, zero behavior
 // change). The agent acts on the browser ONLY through the Driver interface;
@@ -2601,10 +2602,22 @@ export class ApplyAgent {
     if (next) {
       // PR-J §Scheduling: consult the scheduler when wired. Not-ok → row stays
       // queued; retry after the required wait (gap) or an hour (window/cap).
+      // v1.0 licensing: a 'license' refusal is NOT a wait — the row refuses
+      // visibly with the license reason and the chain STOPS (the remaining
+      // rows stay queued for retry after activation; never a browser launch).
       const scheduler = typeof this.deps.scheduler === 'function' ? this.deps.scheduler() : this.deps.scheduler;
       if (scheduler) {
         const decision = scheduler.canStart(next);
         if (!decision.ok) {
+          if (decision.reason === 'license') {
+            const refused = this.deps.applyStore.setState(
+              next.job_id,
+              'failed',
+              LICENSE_REQUIRED_MESSAGE
+            );
+            this.deps.onStateChange(next.job_id, 'failed', refused);
+            return;
+          }
           const waitMs = decision.waitMs > 0 ? Math.min(decision.waitMs, 60 * 60_000) : 60 * 60_000;
           setTimeout(() => this.processNextQueued(), waitMs);
           return;

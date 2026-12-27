@@ -20,6 +20,10 @@ export const LICENSE_SCHEMA = 'jobly-license-v1';
 export const LICENSE_PRODUCT = 'jobly';
 /** `machine` payload value that skips the machine binding check. */
 export const MACHINE_ANY = 'any';
+/** The user-facing refusal line (scheduler gate + run start + UI nudge). */
+export const LICENSE_REQUIRED_MESSAGE = 'license required — activate in Settings → Billing';
+/** The trial length (the owner's flag decision, §4.3). */
+export const TRIAL_DAYS = 14;
 
 export interface LicensePayload {
   schema: string;
