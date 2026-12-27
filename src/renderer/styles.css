@@ -1145,6 +1145,32 @@ body {
 }
 .tab-btn:hover { background: var(--surface2); color: var(--text); }
 .tab-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+/* r40: the Settings modal's interactive icons animate on their host's hover
+   AND keyboard focus — the .icon-btn token family (scale+lift+brightness,
+   dur-fast). The animation lives on the ICON SLOT (a child), so the
+   reduced-motion block can drop the transform while the brightness/color
+   affordance stays. */
+.tab-btn .tab-btn-icon {
+  transition: transform var(--dur-fast) ease-out, filter var(--dur-fast) ease-out;
+}
+.tab-btn:hover .tab-btn-icon,
+.tab-btn:focus-visible .tab-btn-icon {
+  transform: translateY(-1px) scale(1.12);
+  filter: brightness(1.25);
+}
+.tab-btn:active .tab-btn-icon {
+  transform: scale(0.96);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-btn:hover .tab-btn-icon,
+  .tab-btn:focus-visible .tab-btn-icon {
+    transform: none;
+    filter: brightness(1.25);
+  }
+  .tab-btn:active .tab-btn-icon {
+    transform: none;
+  }
+}
 .tab-panel { flex: 1; padding: 18px 22px; overflow-y: auto; min-height: 320px; }
 .form-col { display: flex; flex-direction: column; gap: 8px; }
 .form-col label { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
@@ -1538,6 +1564,23 @@ body {
 }
 .shad-dialog-close:hover { background: var(--surface2); color: var(--text); }
 .shad-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* r40: the close control's icon gets the same animated hover/focus
+   treatment as the settings tab icons (the .icon-btn token family). */
+.shad-dialog-close svg {
+  transition: transform var(--dur-fast) ease-out, filter var(--dur-fast) ease-out;
+}
+.shad-dialog-close:hover svg,
+.shad-dialog-close:focus-visible svg {
+  transform: translateY(-1px) scale(1.12);
+  filter: brightness(1.25);
+}
+@media (prefers-reduced-motion: reduce) {
+  .shad-dialog-close:hover svg,
+  .shad-dialog-close:focus-visible svg {
+    transform: none;
+    filter: brightness(1.25);
+  }
+}
 .shad-dialog-header { margin-bottom: 12px; }
 .shad-dialog-footer {
   display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;
