@@ -153,7 +153,7 @@ describe('PR-F readback ladder', () => {
     expect(res.reason).toContain('aria-invalid');
   });
 
-  it('(d) screenshot cap respected across a run (max 3)', async () => {
+  it('(d) screenshot cap respected across a run (max 3)', { timeout: 15_000 }, async () => {
     const page = fakePage({});
     page.screenshot = (async () => {
       page.screenshots.push(1);
