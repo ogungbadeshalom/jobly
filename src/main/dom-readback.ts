@@ -12,7 +12,7 @@
  */
 
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget, driveRadioChoice } from './managed-widget';
+import { driveCheckboxChoice, driveManagedWidget, driveRadioChoice } from './managed-widget';
 
 /** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
 export const MAX_LADDER_SCREENSHOTS = 3;
@@ -197,6 +197,18 @@ export async function fillWithReadback(
   // `checked`. 'no-match'/'unregistered' fall through so the caller's retry
   // pass reports the failure honestly.
   if ((await driveRadioChoice(page as never, id, value)) === 'ok') {
+    return { ok: true };
+  }
+
+  // Canary r8 (#463 defect C follow-up): #483 put the checkbox label-match
+  // rung in fillOne — the FILL-TIME path — but doSubmit's reviewAnswerFill
+  // runs THIS ladder, so the re-drive never reached the rung (measured live:
+  // the identical "checkValidity() false after fill" refusal on both rounds).
+  // Same route here: the Radix 0×0 checkboxes land through their LABEL, the
+  // single consent box takes the answer as the check intent, a group matches
+  // by option label, and a box already at the target state is never
+  // blind-toggled off.
+  if ((await driveCheckboxChoice(page as never, id, value)) === 'ok') {
     return { ok: true };
   }
 
