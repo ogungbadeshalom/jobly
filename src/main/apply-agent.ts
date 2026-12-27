@@ -435,7 +435,7 @@ import { waitForFormReady, userFacingFormFailure } from './form-readiness';
 import { friendlyFailure } from './friendly-failure';
 import { FailureBreaker, BREAKER_MESSAGE } from './apply-run';
 import type { ApplyScheduler } from './apply-scheduler';
-import { fillWithReadback, type LadderState } from './dom-readback';
+import { driftSweep, fillWithReadback, type LadderState } from './dom-readback';
 // C-Hybrid Phase 1: CDP-attach driver extracted (refactor, zero behavior
 // change). The agent acts on the browser ONLY through the Driver interface;
 // the launch mechanics below re-export the extracted modules so the public
@@ -2362,6 +2362,35 @@ export class ApplyAgent {
       }
     }
     this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'submitApplication' });
+    // Canary r8 (r27 #463): the DRIFT SWEEP — the final readback over ALL the
+    // filled fields immediately before the submit click. The later fills'
+    // re-renders can revert the earlier radio/checkbox commits (measured
+    // live: the FIRST yes/no radio held at its fill, unchecked at the submit
+    // — six gate attempts, reproduced, even pre-verified checked right
+    // before the click). The sweep probes every expected field and re-fills
+    // whatever drifted through the SAME primitives; the state-aware drives
+    // no-op on held fields, so a clean form costs one probe per field. The
+    // REQUIRED_EMPTY check below then judges the POST-sweep state — the
+    // honest verdict on what actually holds (a drift the sweep cannot fix
+    // refuses there, on the required ids; optional drift is narrated).
+    {
+      const sweepMap = new Map<string, string>();
+      for (const f of this.lastFillPlan?.fields ?? []) sweepMap.set(f.id, f.value);
+      for (const a of reviewAnswers) sweepMap.set(a.id, a.value); // the user-confirmed intent wins
+      const sweepExpected = [...sweepMap.entries()].map(([id, value]) => ({ id, value }));
+      if (sweepExpected.length > 0) {
+        const sweep = await driftSweep(page as never, sweepExpected, ladderState);
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_completed',
+          operation: 'driftSweep',
+          detail:
+            sweep.drifted.length > 0
+              ? `drift detected and re-driven: ${sweep.drifted.join(', ')}`
+              : 'no drift — every field holds'
+        });
+      }
+    }
     // #451 (r20d): a REQUIRED field empty on the LIVE form is a hard refusal
     // BEFORE the click — the managed-widget drive can report success while
     // the value did not stick (r20: the location was empty on the real form

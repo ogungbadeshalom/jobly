@@ -150,10 +150,13 @@ interface Fx {
   events: string[];
   inphpParams: string[];
   activities: Array<{ operation: string; detail?: string }>;
+  /** r8: every fill landing (the selector + the value) — the drift sweep's
+   * probe asks whether a field holds its expected value. */
+  fills: Array<{ sel: string; value: string }>;
 }
 
 function makeFixture(pageUrl: string): { fx: Fx; page: Page; setPhase: (p: 'fill' | 'submit') => void } {
-  const fx: Fx = { events: [], inphpParams: [], activities: [] };
+  const fx: Fx = { events: [], inphpParams: [], activities: [], fills: [] };
   let phase: 'fill' | 'submit' = 'fill';
   let injectedToken = '';
   const page: Partial<Page> = {
@@ -175,11 +178,13 @@ function makeFixture(pageUrl: string): { fx: Fx; page: Page; setPhase: (p: 'fill
           fx.events.push('click');
         },
         press: async () => {},
-        fill: async () => {
+        fill: async (v: string) => {
           fx.events.push('fill');
+          fx.fills.push({ sel: _selector, value: v });
         },
-        pressSequentially: async () => {
+        pressSequentially: async (v: string) => {
           fx.events.push('fill');
+          fx.fills.push({ sel: _selector, value: v });
         },
         type: async () => {},
         selectOption: async () => {},
@@ -198,9 +203,16 @@ function makeFixture(pageUrl: string): { fx: Fx; page: Page; setPhase: (p: 'fill
         fx.events.push('tokenProbe');
         return injectedToken !== '';
       }
-      const a = arg as { kind?: string; fieldId?: string } | null;
+      const a = arg as { kind?: string; fieldId?: string; qid?: string; answer?: string } | null;
       if (a && typeof a === 'object' && a.kind === 'hiddenCheck') {
         return { present: true, hidden: false };
+      }
+      if (a && typeof a === 'object' && a.kind === 'driftProbe') {
+        // The r8 drift sweep's probe: does the field hold the expected
+        // value? The fixture records every fill landing (sel + value); the
+        // probe's qid matches the field-selector string the fill used.
+        const last = [...fx.fills].reverse().find((f) => f.sel.includes(a.qid ?? ''));
+        return { holds: !!last && last.value === a.answer };
       }
       if (a && typeof a === 'object' && typeof a.fieldId === 'string') {
         // injectCaptchaToken — the token landed (the response textarea exists
@@ -314,7 +326,7 @@ describe('r31 — the agent flow (fill-time deferral → submit-flow solve)', ()
     expect(store.getByJobId(JOB.id)!.state).toBe('submitted');
     // ONE enterprise-checkbox job went out — before the click.
     expect(fx.events.filter((e) => e === 'inphp')).toHaveLength(1);
-    const clickIdx = fx.events.indexOf('click');
+    const clickIdx = fx.events.lastIndexOf('click'); // the SUBMIT click — the sweep's field-level rung clicks may precede it
     const inphpIdx = fx.events.indexOf('inphp');
     expect(inphpIdx).toBeGreaterThan(-1);
     expect(clickIdx).toBeGreaterThan(-1);

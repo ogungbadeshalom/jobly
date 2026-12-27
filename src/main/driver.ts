@@ -683,8 +683,22 @@ export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: stri
           })()
         : form;
     if ((await btn.count()) > 0) {
-      await btn.click();
-      return { ok: true };
+      try {
+        await btn.click({ timeout: 20_000 });
+        return { ok: true };
+      } catch {
+        // Canary r8 (#463 defect E): the Recruitee form panel can COLLAPSE
+        // mid-re-drive — the Send button sits 0×0 (aria-busy="false", fully
+        // rendered) and the actionability click never lands (measured live:
+        // the INFRA timeout with every fill verified on the form). The form
+        // itself is still mounted with every committed value: fire the
+        // browser's OWN submit path — requestSubmit() runs the same HTML5
+        // validation the click would, with no pointer actionability. An
+        // invalid form simply refuses (the honest state the evidence check
+        // then reads); a valid form POSTs.
+        await page.evaluate(REQUEST_SUBMIT_SCRIPT, 'form');
+        return { ok: true };
+      }
     }
     return { ok: false, error: 'no submit button' };
   }
@@ -781,6 +795,18 @@ export function submitEvidenceVerdict(
  * location answer is keyed by an orphan uuid — r19/r20). Resume ids are
  * skipped by the caller — the resume requirement is covered by attachment
  * (#449's field-ID rigor). */
+/** Canary r8 (#463 defect E): the collapsed-panel submit fallback — fires the
+ * browser's own submit path (HTML5 validation included) with no pointer
+ * actionability. The caller runs it only after the actionability click timed
+ * out, so this never double-submits a form the click already fired. */
+export const REQUEST_SUBMIT_SCRIPT = (sel: string): boolean => {
+  const f = document.querySelector(sel) as HTMLFormElement | null;
+  if (!f) return false;
+  if (typeof f.requestSubmit === 'function') f.requestSubmit();
+  else f.submit();
+  return true;
+};
+
 export const REQUIRED_EMPTY_SCRIPT = (a: {
   kind: string;
   ids: string[];
@@ -809,7 +835,14 @@ export const REQUIRED_EMPTY_SCRIPT = (a: {
       // value="on" even UNCHECKED — the value-based emptiness check below
       // was blind to an unchecked required consent (the submission would go
       // out without it once the ladder lands). `checked` is the truth.
-      if (!el.checked) empties.push(id);
+      // Canary r8: a multi-checkbox GROUP shares one name — querySelector
+      // returned only the FIRST member (e.g. "AWS only", unchecked) while
+      // the answered member ("Not applicable") sat checked further down the
+      // group. The requirement is covered when ANY member is checked.
+      const anyChecked = document.querySelector(
+        'input[type=checkbox][name="' + idEsc + '"]:checked'
+      );
+      if (!anyChecked && !el.checked) empties.push(id);
       continue;
     }
     if (!(el.value ?? '').trim()) empties.push(id);

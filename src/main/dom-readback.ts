@@ -12,7 +12,7 @@
  */
 
 import { fieldSelector } from './field-selector';
-import { driveManagedWidget, driveRadioChoice } from './managed-widget';
+import { driveCheckboxChoice, driveManagedWidget, driveRadioChoice } from './managed-widget';
 
 /** Max screenshots the ladder may take per run (PR-F: cap, e.g. ≤ 3). */
 export const MAX_LADDER_SCREENSHOTS = 3;
@@ -200,6 +200,18 @@ export async function fillWithReadback(
     return { ok: true };
   }
 
+  // Canary r8 (#463 defect C follow-up): #483 put the checkbox label-match
+  // rung in fillOne — the FILL-TIME path — but doSubmit's reviewAnswerFill
+  // runs THIS ladder, so the re-drive never reached the rung (measured live:
+  // the identical "checkValidity() false after fill" refusal on both rounds).
+  // Same route here: the Radix 0×0 checkboxes land through their LABEL, the
+  // single consent box takes the answer as the check intent, a group matches
+  // by option label, and a box already at the target state is never
+  // blind-toggled off.
+  if ((await driveCheckboxChoice(page as never, id, value)) === 'ok') {
+    return { ok: true };
+  }
+
   // r18 (#434 gap 3) + r24 (#457 follow-ups): a hidden companion (Ashby's
   // managed location widget) can't take a locator.fill — drive the visible
   // widget first. Tri-state: 'ok' → the readback verdict confirms; 'failed'
@@ -321,4 +333,190 @@ async function captureScreenshot(page: { screenshot?: () => Promise<Buffer | str
   } catch {
     // screenshot is diagnostic-only; never fail the fill for it
   }
+}
+
+/** Canary r8 (r27 #463 — the QA session's live diagnosis): the DRIFT PROBE —
+ * does the field currently hold the answer's intent? READ-ONLY: the same
+ * matching the drive scripts perform (the radio option label, the checkbox
+ * group/consent semantics, the text value), minus the click. The later
+ * fills' re-renders can revert the earlier radio/checkbox commits (the
+ * measured r8: the FIRST yes/no radio lost its checked state between its
+ * fill and the submit while the siblings held — even pre-verified checked
+ * immediately before the submit step), so each field's truth is read fresh
+ * right before the submit click. */
+export const DRIFT_PROBE_SCRIPT = (a: {
+  kind: string;
+  qid: string;
+  answer: string;
+}): { holds: boolean } => {
+  const qidEsc = a.qid.replace(/"/g, '\\"');
+  const answer = a.answer.trim().toLowerCase();
+  // ── the radio group: the option matching the answer's label ──
+  const radios = [
+    ...document.querySelectorAll('input[type=radio][name="' + qidEsc + '"]')
+  ] as HTMLInputElement[];
+  if (radios.length > 0) {
+    for (const r of radios) {
+      let labelText = (
+        r.closest('label')?.innerText ||
+        (r.id ? document.querySelector('label[for="' + r.id + '"]')?.innerText : '') ||
+        ''
+      ).trim();
+      if (!labelText) {
+        // the label-less Radix anatomy (measured r20): the option text is a
+        // sibling inside the option container — the 3-hop climb
+        let hop = r.parentElement;
+        for (let hops = 0; hop && hops < 3; hops++) {
+          const t = ((hop as HTMLElement).innerText ?? hop.textContent ?? '').trim();
+          if (t && t.length <= 140) {
+            labelText = t;
+            break;
+          }
+          hop = hop.parentElement;
+        }
+      }
+      if (!labelText) labelText = r.value || '';
+      if (labelText.toLowerCase() === answer) return { holds: r.checked };
+    }
+    return { holds: false }; // the answer matches no option — not held
+  }
+  // ── the checkbox: the group/consent semantics (mirroring
+  // CHECKBOX_CLICK_SCRIPT, minus the click) ──
+  const collectBoxes = (): HTMLInputElement[] => {
+    const byId = document.getElementById(a.qid);
+    const seed = byId instanceof HTMLInputElement && byId.type === 'checkbox' ? byId : null;
+    if (seed) {
+      if (seed.name) {
+        const named = [
+          ...document.querySelectorAll(
+            'input[type=checkbox][name="' + seed.name.replace(/"/g, '\\"') + '"]'
+          )
+        ] as HTMLInputElement[];
+        if (named.length > 0) return named;
+      }
+      const container = seed.closest('fieldset, .radix-field, form, div');
+      const siblings = container
+        ? ([...container.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[])
+        : [];
+      return siblings.length > 0 ? siblings : [seed];
+    }
+    const byName = [
+      ...document.querySelectorAll('input[type=checkbox][name="' + qidEsc + '"]')
+    ] as HTMLInputElement[];
+    if (byName.length > 0) return byName;
+    const label = document.querySelector('label[for="' + qidEsc + '"]');
+    const controlled = label ? (label.control as Element | null) : null;
+    if (controlled instanceof HTMLInputElement && controlled.type === 'checkbox') {
+      return [controlled];
+    }
+    if (label) {
+      const container = label.closest('fieldset, .radix-field, form, div');
+      const siblings = container
+        ? ([...container.querySelectorAll('input[type=checkbox]')] as HTMLInputElement[])
+        : [];
+      if (siblings.length > 0) return siblings;
+    }
+    return [];
+  };
+  const boxes = collectBoxes();
+  if (boxes.length > 0) {
+    const expected = !/^(no|n|false|0|off|decline|declined)$/i.test(a.answer.trim());
+    const labelTextOf = (box: HTMLInputElement): string => {
+      const closest = box.closest('label');
+      const forLabel = box.id ? document.querySelector('label[for="' + box.id + '"]') : null;
+      let t = (
+        closest?.innerText ??
+        closest?.textContent ??
+        forLabel?.innerText ??
+        forLabel?.textContent ??
+        ''
+      ).trim();
+      if (!t) {
+        let hop = box.parentElement;
+        for (let hops = 0; hop && hops < 3; hops++) {
+          const text = ((hop as HTMLElement).innerText ?? hop.textContent ?? '').trim();
+          if (text && text.length <= 140) {
+            t = text;
+            break;
+          }
+          hop = hop.parentElement;
+        }
+      }
+      return t;
+    };
+    // the single box: the answer is the check intent; the group: the option
+    // label matches (the same semantics as CHECKBOX_CLICK_SCRIPT)
+    const targets =
+      boxes.length === 1
+        ? boxes
+        : boxes.filter((b) => {
+            const label = labelTextOf(b).toLowerCase();
+            return label === answer || label.includes(answer);
+          });
+    if (targets.length === 0) return { holds: false };
+    return { holds: targets.every((b) => b.checked === expected) };
+  }
+  // ── the text/select: the value match (+ the tel suffix rule) ──
+  const el = document.querySelector('[name="' + qidEsc + '"], [id="' + qidEsc + '"]') as
+    | HTMLInputElement
+    | HTMLSelectElement
+    | null;
+  if (!el) return { holds: false };
+  const v = (el.value ?? '').trim();
+  const intent = a.answer.trim();
+  if (!intent) return { holds: v === '' };
+  return { holds: v === intent || v.endsWith(intent) };
+};
+
+/** Canary r8 (r27 #463): the DRIFT SWEEP — the final readback over ALL the
+ * filled fields immediately before the submit click. The later fills'
+ * re-renders can revert the earlier radio/checkbox commits (measured live:
+ * the first yes/no radio held at its fill, unchecked at the submit — six
+ * gate attempts, reproduced). The sweep probes every expected field and
+ * re-fills whatever drifted through the SAME fill primitives (the state-
+ * aware drives no-op on held fields, so a clean form costs one probe per
+ * field). `refill` defaults to fillWithReadback against this page; the
+ * callers with a richer page shape inject their own binding. */
+export async function driftSweep(
+  page: { evaluate: (fn: unknown, arg?: unknown) => Promise<unknown> },
+  expected: Array<{ id: string; value: string }>,
+  state: LadderState,
+  refill?: (id: string, value: string) => Promise<ReadbackResult>
+): Promise<{ ok: boolean; drifted: string[]; unfixed: string[] }> {
+  const drifted: string[] = [];
+  const unfixed: string[] = [];
+  const reFill =
+    refill ??
+    ((id: string, value: string) => fillWithReadback(page as never, id, value, state));
+  for (const { id, value } of expected) {
+    let pre: { holds?: boolean } | null = null;
+    try {
+      pre = (await page.evaluate(DRIFT_PROBE_SCRIPT, {
+        kind: 'driftProbe',
+        qid: id,
+        answer: value
+      })) as { holds?: boolean } | null;
+    } catch {
+      pre = null; // the probe refused — treat as drifted, let the fill decide
+    }
+    if (pre?.holds) continue; // held — no drift
+    drifted.push(id);
+    try {
+      await reFill(id, value);
+    } catch {
+      // the re-fill threw — the post-probe reports it honestly
+    }
+    let post: { holds?: boolean } | null = null;
+    try {
+      post = (await page.evaluate(DRIFT_PROBE_SCRIPT, {
+        kind: 'driftProbe',
+        qid: id,
+        answer: value
+      })) as { holds?: boolean } | null;
+    } catch {
+      post = null;
+    }
+    if (!post?.holds) unfixed.push(id);
+  }
+  return { ok: unfixed.length === 0, drifted, unfixed };
 }
