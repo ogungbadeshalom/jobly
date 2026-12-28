@@ -55,6 +55,7 @@ import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-
 import { deriveRunView, type RunView } from '../main/apply-run';
 import { buildRunReport, startedAtFromRows, type RunReport } from '../main/run-report';
 import SettingsModal from './SettingsModal';
+import { HeroCycle } from './HeroCycle';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
 import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
@@ -400,8 +401,10 @@ export default function App(): React.ReactElement {
   const [onboarding, setOnboarding] = useState<'pending' | 'wizard' | 'done'>('pending');
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Empty-state typewriter: types the base phrase, pauses, deletes, cycles
-  // through alternates. Subtle/editorial; disabled under reduced motion.
+  // r43: the empty-state hero phrases — the cycler is PURE CSS now
+  // (HeroCycle + the hero-fade keyframes): no JS typing, no JS cycling,
+  // deterministic timing; reduced motion shows one phrase statically via
+  // the stylesheet. The phrases remain the configurable content source.
   const EMPTY_PHRASES = [
     'Chat with us to get started',
     'Find your next role',
@@ -409,24 +412,14 @@ export default function App(): React.ReactElement {
     'Polish your resume',
     'Land the interview',
   ];
-  const [typedPhrase, setTypedPhrase] = useState('');
-  // Issue #147 follow-up: the motion preference must be tracked reactively.
-  // The effect originally read matchMedia once on mount (deps=[]) — if the
-  // user toggled Windows "Animation effects" (or the OS handed the renderer a
-  // reduced-motion setting) AFTER launch, the mounted effect kept its stale
-  // branch: on v0.3.6 that was "type phrase 0 once and hold forever", the
-  // reported permanent pause. A media-query listener re-runs the effect when
-  // the preference flips so neither branch can go stale.
-  const [reducedMotion, setReducedMotion] = useState(
-    () =>
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
+  // Issue #147 follow-up (r43: still needed for the CHAT seam — the hero
+  // cycler itself is CSS-driven now): the motion preference must be tracked
+  // reactively — a media-query listener re-runs when the preference flips so
+  // the chat's reduced-motion handling never goes stale.
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onChange = (e: MediaQueryListEvent) => {
-      setReducedMotion(e.matches);
       reducedMotionRef.current = e.matches;
     };
     reducedMotionRef.current = mq.matches;
@@ -438,53 +431,6 @@ export default function App(): React.ReactElement {
     mq.addListener(onChange);
     return () => mq.removeListener(onChange);
   }, []);
-  useEffect(() => {
-    if (reducedMotion) {
-      // Issue #96: under reduced motion there is no type/delete animation.
-      // Issue #147: do NOT type the first phrase once and hold it — users
-      // with Windows "Animation effects" off (prefers-reduced-motion: reduce)
-      // saw exactly that: "Chat with us to get started" frozen forever, read
-      // as a stalled typewriter. Instead show full phrases and swap them on a
-      // slow interval — the line always shows a complete phrase, and it
-      // visibly progresses without any per-character motion.
-      let i = 0;
-      setTypedPhrase(EMPTY_PHRASES[0]);
-      const timer = setInterval(() => {
-        i = (i + 1) % EMPTY_PHRASES.length;
-        setTypedPhrase(EMPTY_PHRASES[i]);
-      }, 6000);
-      return () => clearInterval(timer);
-    }
-    let i = 0;
-    let pos = 0;
-    let deleting = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      const phrase = EMPTY_PHRASES[i];
-      if (!deleting) {
-        pos++;
-        setTypedPhrase(phrase.slice(0, pos));
-        if (pos === phrase.length) {
-          deleting = true;
-          timer = setTimeout(tick, 2200); // hold the full phrase
-          return;
-        }
-        timer = setTimeout(tick, 55);
-      } else {
-        pos--;
-        setTypedPhrase(phrase.slice(0, pos));
-        if (pos === 0) {
-          deleting = false;
-          i = (i + 1) % EMPTY_PHRASES.length;
-          timer = setTimeout(tick, 500); // breath before the next phrase
-          return;
-        }
-        timer = setTimeout(tick, 28);
-      }
-    };
-    timer = setTimeout(tick, 400);
-    return () => clearTimeout(timer);
-  }, [reducedMotion]);
 
   const refreshGate = async () => {
     const g = (await window.jobly.checkApplyGate()) as { ok: boolean; blocked?: string[] };
@@ -1519,10 +1465,7 @@ export default function App(): React.ReactElement {
           {messages.length === 0 && (
             <div className="empty-state" data-testid="empty-state">
               <img src={logoUrl} alt="Jobly logo" className="empty-logo" data-testid="empty-logo" />
-              <div className="empty-headline" data-testid="empty-headline">
-                {typedPhrase}
-                <span className="typing-caret" aria-hidden="true" />
-              </div>
+              <HeroCycle phrases={EMPTY_PHRASES} testId="empty-headline" />
               <div className="empty-subline" data-testid="empty-subline">
                 Ask about roles, get resume feedback, or track your applications.
               </div>

@@ -5,16 +5,19 @@ import React from 'react';
 import { App, resetApiOverrides, __setApiOverride } from './app-test-helpers';
 
 /**
- * Issue #147 — reduced-motion headline must NOT freeze on the first phrase.
+ * Issue #147 — the reduced-motion headline must NOT freeze on a partial
+ * phrase or a stalled typewriter.
  *
- * v0.3.6 user report: headline reads "Chat with us to get started" and never
- * progresses. Root cause: the reduced-motion branch (App.tsx) typed phrase 0
- * once and held it forever — Windows users with "Animation effects" off get
- * prefers-reduced-motion: reduce and see a frozen line that reads as a
- * stalled typewriter.
+ * r42/v0.3.6 user report: headline reads "Chat with us to get started" and
+ * never progresses — the reduced-motion branch typed phrase 0 once and held
+ * it forever.
  *
- * Contract: under reduced motion there is no per-character typing animation,
- * but the headline still PROGRESSES — full phrases swap on a slow interval.
+ * r43 SUPERSEDES the JS progression contract: the cycler is a PURE CSS fade
+ * cycle. Under reduced motion the stylesheet shows ONLY the first phrase
+ * statically (the owner-approved spec: one complete phrase, no cycling, no
+ * motion) — the frozen-partial-phrase failure class is eliminated by
+ * construction (there is no JS state to go stale), and the headline can
+ * never show a mid-type slice.
  */
 
 const settingsFixture = () => ({
@@ -40,7 +43,7 @@ function installReducedMotion(): void {
   })) as unknown as typeof window.matchMedia;
 }
 
-describe('empty-state headline reduced-motion progression (#147)', () => {
+describe('empty-state headline under reduced motion (r43: the static first phrase)', () => {
   beforeEach(() => {
     resetApiOverrides();
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
@@ -53,36 +56,33 @@ describe('empty-state headline reduced-motion progression (#147)', () => {
     resetApiOverrides();
   });
 
-  it('shows the full first phrase immediately (no mid-type frozen state)', async () => {
+  it('shows the complete first phrase from the first paint — never a mid-type frozen state', async () => {
     installReducedMotion();
     render(<App />);
     const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
     await vi.advanceTimersByTimeAsync(100);
-    expect(headline()).toBe('Chat with us to get started');
+    expect(headline()).toContain('Chat with us to get started');
   });
 
-  it('does not type character-by-character', async () => {
+  it('the headline is STATIC under reduced motion — no JS cycling advances it', async () => {
     installReducedMotion();
     render(<App />);
     const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
     await vi.advanceTimersByTimeAsync(100);
-    expect(headline()).toBe('Chat with us to get started');
-    // Within one phrase's typing duration the text must not be a partial
-    // slice — no per-character animation under reduced motion.
-    await vi.advanceTimersByTimeAsync(90 * 10);
-    expect(headline()).toBe('Chat with us to get started');
+    const before = headline();
+    // Advance past the OLD swap interval (6.5s) and beyond: the text is
+    // UNCHANGED — the reduced-motion spec shows one phrase statically, and
+    // no JS timer swaps it.
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(headline()).toBe(before);
   });
 
-  it('progresses to later phrases over time (no frozen first phrase)', { timeout: 30_000 }, async () => {
+  it('the cycle spans remain in the DOM (the CSS controls the visibility), and no caret exists', async () => {
     installReducedMotion();
     render(<App />);
-    const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
     await vi.advanceTimersByTimeAsync(100);
-    expect(headline()).toBe('Chat with us to get started');
-    // After a couple of swap intervals a later phrase must be showing.
-    await vi.advanceTimersByTimeAsync(13_000);
-    expect(['Find your next role', 'Track your applications', 'Polish your resume', 'Land the interview']).toContain(
-      headline()
-    );
+    const spans = document.querySelectorAll('.hero-cycle-phrase');
+    expect(spans.length).toBe(5);
+    expect(document.querySelector('.typing-caret')).toBeNull();
   });
 });

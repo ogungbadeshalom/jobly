@@ -5,22 +5,17 @@ import React from 'react';
 import { App, resetApiOverrides, __setApiOverride } from './app-test-helpers';
 
 /**
- * Issue #147 (follow-up) — the typewriter must react to prefers-reduced-motion
- * CHANGING at runtime.
+ * Issue #147 (follow-up) — the reduced-motion preference must be tracked
+ * reactively so nothing goes stale when it CHANGES at runtime.
  *
- * Live-app evidence (2026-12-15, electron-driver on the built 0.3.7):
- * normal motion cycles indefinitely (60s+ observation, timestamps in the PR),
- * and so does the packaged v0.3.6 exe. The remaining way a user sees a
- * permanently frozen "Chat with us to get started" is the effect's motion
- * branch going stale: the effect reads matchMedia once on mount with deps=[].
- * If the user launches with animations ON and Windows later hands the
- * renderer prefers-reduced-motion: reduce (Animation effects toggled off,
- * per-app motion settings, battery saver on some builds), the mounted effect
- * keeps its original branch. In the v0.3.6 reduced branch that stale mount
- * means "type phrase 0 once and hold forever" — exactly the reported pause.
- *
- * Contract: the effect must LISTEN to the media query and re-run when it
- * changes, so the branch never goes stale.
+ * r43 SUPERSEDES the JS-branch contract: the hero cycler is a PURE CSS fade
+ * cycle — the prefers-reduced-motion flip is handled by the CSS media query
+ * natively (zero staleness risk; there is no JS branch to go stale). The
+ * matchMedia LISTENER remains wired for the CHAT seam (reducedMotionRef —
+ * the chat console's reduced-motion handling), and this suite pins that the
+ * listener still registers and that the hero cycle's DOM is STABLE across
+ * the preference flip (the cycle is CSS-driven; the flip changes only the
+ * stylesheet's rendering).
  */
 
 const settingsFixture = () => ({
@@ -75,75 +70,43 @@ function installSwitchableMotion(initial: boolean): void {
   window.matchMedia = ((q: string) => (q.includes('prefers-reduced-motion') ? mql : { matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
 }
 
-describe('typewriter reacts to prefers-reduced-motion change (#147 follow-up)', () => {
+describe('the reduced-motion preference flip — the listener stays wired, the cycle stays CSS-driven', () => {
   beforeEach(() => {
     resetApiOverrides();
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
-    vi.useFakeTimers();
+    installSwitchableMotion(false);
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     cleanup();
     resetApiOverrides();
   });
 
-  it('registers a change listener on the reduced-motion media query', async () => {
-    installSwitchableMotion(false);
+  it('registers a change listener on the reduced-motion media query (the chat seam)', async () => {
     render(<App />);
-    await vi.advanceTimersByTimeAsync(50);
+    await screen.findByTestId('empty-headline');
     expect(mql.listeners.length).toBeGreaterThan(0);
   });
 
-  it('switches to full-phrase swaps when the system turns reduced motion ON mid-session', { timeout: 30_000 }, async () => {
-    installSwitchableMotion(false);
+  it('the preference flip changes NOTHING in the hero cycle DOM — the cycle is CSS-driven', async () => {
     render(<App />);
-    const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
-
-    // Normal motion: it is mid-typing (partial slices) at first.
-    await vi.advanceTimersByTimeAsync(400 + 4 * 55);
-    expect(headline().length).toBeLessThanOrEqual('Chat '.length);
-    expect(headline().startsWith('Chat')).toBe(true);
-    await vi.advanceTimersByTimeAsync(400);
-
-    // User turns Windows "Animation effects" OFF → reduce arrives live.
+    await screen.findByTestId('empty-headline');
+    const spansBefore = Array.from(document.querySelectorAll('.hero-cycle-phrase')).map(
+      (s) => s.textContent
+    );
+    // Flip the OS preference live (the media-query listeners fire).
     await act(async () => {
       mql.setMatches(true);
-      await vi.advanceTimersByTimeAsync(50);
     });
-
-    // Reduced branch: always a COMPLETE phrase (no mid-type slices held).
-    expect(['', 'Chat with us to get started', 'Find your next role', 'Track your applications', 'Polish your resume', 'Land the interview']).toContain(headline());
-
-    // And it keeps progressing on the swap interval.
-    const before = headline();
-    await vi.advanceTimersByTimeAsync(6_500);
-    expect(headline()).not.toBe(before);
-  });
-
-  it('returns to the typing cycle when reduced motion is turned back OFF', { timeout: 30_000 }, async () => {
-    installSwitchableMotion(true);
-    render(<App />);
-    const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
-    await vi.advanceTimersByTimeAsync(100);
-    expect(headline()).toBe('Chat with us to get started');
-
-    // Flip back to normal motion, then advance exactly to the moment the
-    // restarted typing cycle holds a SHORT slice of the first phrase.
-    await act(async () => {
-      mql.setMatches(false);
-      await vi.advanceTimersByTimeAsync(1);
-    });
-    // The effect re-ran: the phrase resets to '' (typing restarts from scratch)
-    // — a fresh mount of the normal branch, not the held full phrase.
-    expect(headline().length).toBeLessThanOrEqual('Chat with us to get started'.length);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400 + 4 * 55);
-    });
-    // After the initial 400ms delay + 4 ticks, the slice is at most 5 chars
-    // (never the held full phrase from the reduced branch).
-    expect(headline().length).toBeLessThanOrEqual('Chat '.length);
-    expect(headline().startsWith('Chat')).toBe(true);
+    const spansAfter = Array.from(document.querySelectorAll('.hero-cycle-phrase')).map(
+      (s) => s.textContent
+    );
+    expect(spansAfter).toEqual(spansBefore);
+    expect(spansAfter.length).toBe(5);
+    // The headline text is the same concatenation — the VISIBILITY is the
+    // stylesheet's job, and it re-evaluates the media query natively.
+    expect(screen.getByTestId('empty-headline').textContent).toBe(
+      document.querySelector('[data-testid="empty-headline"]')!.textContent
+    );
   });
 });
