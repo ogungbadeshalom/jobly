@@ -789,6 +789,35 @@ export function submitEvidenceVerdict(
   };
 }
 
+/** ── Round-43 (#463 verify) — submit-window POST capture ───────────────────
+ * The cbs APAC round ended unknown-submit with NOTHING in the pipeline
+ * recording whether the submit POST went out: the evidence ladder had no
+ * network facts to read. The submit flow now captures the POST responses
+ * from the click window and records them BESIDE the DOM verdict (the DOM
+ * stays the decider; the network facts ride along). The URL is
+ * query-stripped — tokens/secrets never reach the ledger. */
+
+export interface CapturedPost {
+  url: string;
+  status: number;
+}
+
+export function formatSubmitPosts(posts: CapturedPost[]): string {
+  if (posts.length === 0) return '';
+  const shown = posts.slice(0, 3).map((p) => {
+    let url = p.url;
+    try {
+      const u = new URL(url);
+      url = `${u.origin}${u.pathname}`;
+    } catch {
+      url = url.split('?')[0] ?? url;
+    }
+    return `POST ${url} → ${p.status}`;
+  });
+  const more = posts.length > 3 ? ` (+${posts.length - 3} more)` : '';
+  return shown.join('; ') + more;
+}
+
 /** In-page: the LIVE values of the required fields (by scraped id). A radio
  * group counts as filled when any radio with its name is checked; a field
  * whose primary handle misses falls back to the managed-widget mark (Ashby's
