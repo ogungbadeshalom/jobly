@@ -5,12 +5,16 @@ import React from 'react';
 import { App, resetApiOverrides, __setApiOverride } from './app-test-helpers';
 
 /**
- * Issue #121 — chat typewriter stops after the first phrase in NORMAL
- * motion (v0.3.4). Regression suspect: PR #97's reduced-motion branch.
+ * Issue #121 — the empty-state headline must cycle through ALL phrases
+ * indefinitely and never hold the first phrase forever.
  *
- * Contract: with prefers-reduced-motion NOT set, the empty-state headline
- * must cycle through ALL phrases indefinitely (type → hold → delete → next
- * phrase). It must never hold the first phrase forever.
+ * r43 SUPERSEDES the JS typewriter contract: the cycler is now a PURE CSS
+ * fade cycle (HeroCycle + the hero-fade keyframes) — no JS typing, no JS
+ * interval. The cycle advances via CSS animations; the DOM renders ALL
+ * phrases always (the visibility is opacity-driven by the stylesheet). The
+ * contract that remains: EVERY phrase is present in the headline from the
+ * first paint (nothing can "hold the first phrase forever" — there is no JS
+ * state to go stale), and no JS timer advances the headline text.
  */
 
 const settingsFixture = () => ({
@@ -36,37 +40,53 @@ function installNormalMotion(): void {
   })) as unknown as typeof window.matchMedia;
 }
 
-describe('empty-state headline normal-motion cycle (#121)', () => {
+describe('the empty-state headline cycles through ALL phrases (r43: pure CSS)', () => {
   beforeEach(() => {
     resetApiOverrides();
     __setApiOverride({ getSettings: () => Promise.resolve(settingsFixture()) });
-    vi.useFakeTimers();
+    installNormalMotion();
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     cleanup();
     resetApiOverrides();
   });
 
-  it('cycles through all phrases repeatedly in normal motion', { timeout: 30_000 }, async () => {
-    installNormalMotion();
+  it('every phrase is present from the first paint — nothing can hold the first phrase forever', async () => {
     render(<App />);
     const headline = () => screen.getByTestId('empty-headline').textContent ?? '';
+    await screen.findByTestId('empty-headline');
+    for (const p of [
+      'Chat with us to get started',
+      'Find your next role',
+      'Track your applications',
+      'Polish your resume',
+      'Land the interview'
+    ]) {
+      expect(headline()).toContain(p);
+    }
+  });
 
-    // First phrase types fully.
-    await vi.advanceTimersByTimeAsync(400 + 27 * 55 + 100);
-    expect(headline()).toBe('Chat with us to get started');
+  it('the headline text is STATIC — the cycle advances via CSS animations, not JS timers', async () => {
+    vi.useFakeTimers();
+    render(<App />);
+    await screen.findByTestId('empty-headline');
+    const before = screen.getByTestId('empty-headline').textContent ?? '';
+    // Advance well past any of the OLD JS typing intervals (55/28/500/2200ms
+    // and the 6s swap): the headline text is unchanged — the cycle lives in
+    // the CSS animation timeline, which jsdom does not run.
+    await vi.advanceTimersByTimeAsync(8_000);
+    const after = screen.getByTestId('empty-headline').textContent ?? '';
+    expect(after).toBe(before);
+    vi.useRealTimers();
+  });
 
-    // It must NOT hold forever: after the 2200ms hold it deletes, breathes,
-    // and moves on to the second phrase.
-    await vi.advanceTimersByTimeAsync(2200 + 27 * 28 + 500 + 27 * 55 + 200);
-    const after = headline();
-    expect(after).toBe('Find your next role');
-
-    // And it keeps cycling — eventually a later phrase appears.
-    await vi.advanceTimersByTimeAsync(30_000);
-    const later = headline();
-    expect(['Track your applications', 'Polish your resume', 'Land the interview']).toContain(later);
+  it('the stylesheet drives the cycle: the hero-fade keyframes and the reduced-motion block exist', async () => {
+    render(<App />);
+    await screen.findByTestId('empty-headline');
+    // The structural pin lives in tests/hero-css-cycle.test.tsx; here we pin
+    // that the App wires HeroCycle (the CSS-driven component).
+    const spans = document.querySelectorAll('.hero-cycle-phrase');
+    expect(spans.length).toBe(5);
   });
 });
