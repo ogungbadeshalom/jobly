@@ -31,6 +31,16 @@ import { SettingsStore } from './settings-store';
 import { EmailWatcher } from './email-watcher';
 import { EmailCredentialStore, resolveEmailSavePassword } from './email-credentials';
 import { CaptchaCredentialStore } from './captcha-credentials';
+// v1.0 licensing (docs/DESIGN-auth-and-licensing.md): offline Ed25519 keys.
+import { LicenseStore } from './license-store';
+import { getOrCreateMachineId, machineIdHash } from './machine-id';
+import {
+  verifyLicense,
+  LICENSE_REQUIRED_MESSAGE,
+  TRIAL_DAYS,
+  type LicensePayload
+} from './license';
+import { JOBLY_LICENSE_PUBLIC_KEY } from './license-public-key';
 import { resolveCaptchaApiKey } from './config';
 import { EmailStore } from './email-store';
 import { fetchRecentMessages, testConnection } from './email-imap';
@@ -137,6 +147,56 @@ let emailStore: EmailStore | null = null;
 let emailCreds: EmailCredentialStore | null = null;
 /** Issue #297: encrypted 2Captcha key store (same treatment as email creds). */
 let captchaCreds: CaptchaCredentialStore | null = null;
+/**
+ * v1.0 licensing (docs/DESIGN-auth-and-licensing.md): the encrypted license
+ * token store + the per-install machine binding hash. The GATE ships INERT:
+ * the `licenseGateEnabled` preference defaults false, and the trial flag
+ * (`trialEnabled`) defaults false — nothing observable changes until the
+ * owner flips them (§4.5 step 6).
+ */
+let licenseCreds: LicenseStore | null = null;
+let machineIdHashHex = '';
+
+// ── v1.0 licensing helpers (docs/DESIGN-auth-and-licensing.md §4) ─────────
+const licenseGateEnabled = (): boolean => settings!.getPreference<boolean>('licenseGateEnabled') === true;
+
+/**
+ * The trial state (§4.3 — the owner's flag decision). null when the trial is
+ * disabled or exhausted. The first-run timestamp anchors at the FIRST apply
+ * attempt (not app install) so browse-only users never burn trial days.
+ * Setting `trialStartedAt` on this first read is the documented first-run
+ * semantics; every later read is a pure computation.
+ */
+function trialState(now: Date = new Date()): { startedAt: string; daysRemaining: number } | null {
+  if (settings!.getPreference<boolean>('trialEnabled') !== true) return null;
+  let startedAt = settings!.getPreference<string>('trialStartedAt');
+  if (!startedAt) {
+    startedAt = now.toISOString();
+    settings!.setPreference('trialStartedAt', startedAt);
+  }
+  const elapsedDays = Math.floor((now.getTime() - Date.parse(startedAt)) / 86_400_000);
+  const daysRemaining = TRIAL_DAYS - elapsedDays;
+  return daysRemaining > 0 ? { startedAt, daysRemaining } : null;
+}
+
+/** The stored license verified against THIS machine — null when none/invalid. */
+function currentLicense(): LicensePayload | null {
+  const token = licenseCreds!.getToken();
+  if (!token) return null;
+  const res = verifyLicense(JOBLY_LICENSE_PUBLIC_KEY, token, { machineIdHash: machineIdHashHex });
+  return res.ok ? res.license : null;
+}
+
+/**
+ * The gate verdict for the apply automation. Flag OFF → always true (the
+ * merge lands inert; §4.5 step 6 is the owner's flip). Flag ON → a valid
+ * license or an active trial.
+ */
+function applyAutomationAllowed(): boolean {
+  if (!licenseGateEnabled()) return true;
+  if (currentLicense()) return true;
+  return trialState() !== null;
+}
 /** Issue #153: named Chrome profile registry + the profile the last apply
  * run used (session.json readout for Settings). */
 let profileRegistry: ProfileRegistry | null = null;
@@ -451,7 +511,10 @@ async function initStore(): Promise<void> {
       (c) => {
         applyStore!.setMeta('scheduler_day', today);
         applyStore!.setMeta('scheduler_count', String(c));
-      }
+      },
+      // v1.0 licensing gate at the scheduler entry (§4.1): inert until the
+      // owner flips licenseGateEnabled — the closure reads the flag lazily.
+      () => applyAutomationAllowed()
     );
     applyStore.scheduler.setDayCount(raw ?? today, Number.isFinite(count) ? count : 0);
   }
@@ -519,6 +582,15 @@ async function initStore(): Promise<void> {
   // Issue #297: 2Captcha key — safeStorage-encrypted at rest, same sidecar
   // pattern as email accounts. Env var (dev) is the weaker, non-persistent path.
   captchaCreds = new CaptchaCredentialStore(userData, (await import('electron')).safeStorage);
+  // v1.0 licensing: the encrypted license token store + the per-install
+  // machine id (persisted in settings, hashed into license verification).
+  licenseCreds = new LicenseStore(userData, (await import('electron')).safeStorage);
+  machineIdHashHex = machineIdHash(
+    getOrCreateMachineId({
+      get: (k) => settings!.getPreference<string>(k),
+      set: (k, v) => settings!.setPreference(k, v)
+    })
+  );
   // Redaction hard rule: register the dev/env key (if any) so it is scrubbed
   // from every activity/log surface. The stored key registers on decrypt.
   {
@@ -1863,6 +1935,14 @@ function registerIpc(): void {
     if (blocked.length > 0) {
       return { ok: false, blocked, error: 'fill in the required details first' };
     }
+    // v1.0 licensing (§4.1): the run-start gate — the ATOMIC refusal point.
+    // Flag ON + no valid license/trial + queued rows → refuse BEFORE any
+    // browser launch, before the control-plane start, before anything: the
+    // whole batch stays queued and one clean refusal surfaces. Flag OFF (the
+    // shipped default) → this never fires.
+    if (!applyAutomationAllowed() && applyStore!.queued().length > 0) {
+      return { ok: false, blocked: ['license'], error: LICENSE_REQUIRED_MESSAGE };
+    }
     // Issue #153: the run's named Chrome profile (default = legacy behavior).
     // 'default' never reaches launchForProfile; invalid ids fall back too.
     const requested = opts?.profileId;
@@ -2537,6 +2617,42 @@ function registerIpc(): void {
   ipcMain.handle('settings:getPreference', (_e, key: string) => {
     if (typeof key !== 'string' || key.length === 0) return null;
     return settings!.getPreference(key);
+  });
+
+  // ── v1.0 licensing (docs/DESIGN-auth-and-licensing.md §4.1) ─────────────
+  // status: the renderer's readout for the Billing tab — parsed payload
+  // fields only, NEVER the raw token. activate: verify locally (machine
+  // binding + clock) then persist encrypted. deactivate: clear.
+  const licenseStatusPayload = () => {
+    const license = currentLicense();
+    return {
+      gateEnabled: licenseGateEnabled(),
+      activated: license !== null,
+      license: license
+        ? {
+            licensee: license.licensee,
+            licenseId: license.licenseId,
+            expires: license.expires,
+            machineBound: license.machine !== 'any',
+            features: license.features
+          }
+        : null,
+      trial: trialState(),
+      publicKeyConfigured: JOBLY_LICENSE_PUBLIC_KEY.trim().length > 0
+    };
+  };
+  ipcMain.handle('license:status', () => licenseStatusPayload());
+  ipcMain.handle('license:activate', (_e, token: string) => {
+    const key = String(token ?? '').trim();
+    if (!key) return { ok: false, error: 'paste a license key first' };
+    const res = verifyLicense(JOBLY_LICENSE_PUBLIC_KEY, key, { machineIdHash: machineIdHashHex });
+    if (!res.ok) return { ok: false, error: res.message, code: res.error };
+    licenseCreds!.saveToken(key);
+    return { ok: true, license: licenseStatusPayload().license };
+  });
+  ipcMain.handle('license:deactivate', () => {
+    licenseCreds!.clearToken();
+    return { ok: true };
   });
 
   // Issue #264: single-click complete reset. The old "reset all data"

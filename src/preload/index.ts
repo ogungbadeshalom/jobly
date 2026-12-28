@@ -171,6 +171,10 @@ const api = {
   },
   setOnboardingStatus: (status: string) =>
     ipcRenderer.invoke('settings:setOnboardingStatus', status),
+  // ── v1.0 licensing (docs/DESIGN-auth-and-licensing.md) ─────────────────
+  licenseStatus: () => ipcRenderer.invoke('license:status'),
+  activateLicense: (token: string) => ipcRenderer.invoke('license:activate', token),
+  deactivateLicense: () => ipcRenderer.invoke('license:deactivate'),
   seedOnboardingAnswers: (answers: Array<{ question: string; answer: string }>) =>
     ipcRenderer.invoke('settings:seedAnswers', answers),
   setPreference: (key: string, value: unknown) =>
