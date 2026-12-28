@@ -238,7 +238,14 @@ function mapRow(r: RawRow): ApplicationRow {
 
 export interface ReviewPayload {
   jobId: string;
-  fields: { key: string; label: string; value: string }[];
+  fields: {
+    key: string;
+    label: string;
+    value: string;
+    /** Issue #506: where this answer came from — the review card shows the
+     * source so the owner can audit what went out. Absent for profile fills. */
+    source?: 'profile' | 'store' | 'library' | 'ai-drafted';
+  }[];
   /** Issue #432: unmapped questions carry the scraped question text; when the
    * question is a choice group (Ashby radio screening) the option values ride
    * on `options` — they are choices, never question labels. */
@@ -268,6 +275,25 @@ export interface ReviewPayload {
    * tailoring off/no JD (the original, silently).
    */
   tailoredResume?: { mode: 'tailored' | 'original'; note?: string };
+  /**
+   * Issue #506: answers the AI DRAFTED from the profile/resume on the answer
+   * library's miss. They are already filled on the form; the review card
+   * shows them pre-filled for after-the-fact review — the owner's edit wins
+   * and updates the library. Absent/empty = nothing was drafted.
+   */
+  drafted?: { id: string; label: string; value: string; options?: string[]; evidence: string[] }[];
+}
+
+/**
+ * Issue #506: one entry of the answer-source log (the journal / per-job log
+ * records the source of every non-profile answer). answer=null = the draft
+ * declined/failed and the question stayed for the review card.
+ */
+export interface AnswerSourceEntry {
+  question: string;
+  answer: string | null;
+  source: 'store' | 'library' | 'ai-drafted';
+  evidence: string[];
 }
 
 /**
