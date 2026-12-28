@@ -241,7 +241,19 @@ export function collectFields(doc: Document): CollectResult {
           required:
             group.some(
               (r) => (r as HTMLInputElement).required || !!r.getAttribute('aria-required')
-            ) || (question ? question.required : false),
+            ) ||
+            (question ? question.required : false) ||
+            // canary r40 (the owner-escalated radio round): the Ashby radio
+            // groups are required by the Ashby's own JS validation ("Missing
+            // entry for required field") with NO DOM signal — no attribute,
+            // no aria-required, no required class on the question label
+            // (measured live: the scrape's requiredIds missed every group,
+            // the fills never drove the unmapped radios, and the captcha-skip
+            // fired before any human saw the form). A radio group WITH a
+            // question label is a screening question — de-facto mandatory.
+            // The orphan groups (no question label) stay not-required:
+            // nothing identifies them as screening questions.
+            !!question,
           options: options.length > 0 ? options : undefined,
           ariaLabel: el.getAttribute('aria-label') || undefined,
           automationId: automationIdFor(el)
