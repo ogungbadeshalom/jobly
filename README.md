@@ -124,7 +124,7 @@ The agent uses **input realism** (human-paced mouse movement, typing jitter on s
 
 ### CAPTCHA handling
 
-CAPTCHAs are attempted automatically by the built-in 2Captcha solver (the key ships with the app — no setup on your side; standard solve fees apply). When no token can be obtained — no key, a solver error, or a captcha class the solver can't crack (e.g. some enterprise checkbox widgets) — Jobly **skips that job**: the row moves to **Skipped** in the Applications ledger with the reason recorded (the captcha class and what was tried), and the run continues with the next job. Nothing parks and nothing is submitted without a token. You can always apply manually on the company site.
+CAPTCHAs are attempted automatically: the self-hosted OhMyCaptcha solver runs FIRST (free — the owner’s VPS deployment, configured via JOBLY_CAPTCHA_SOLVER_URL), and the built-in 2Captcha solver is the paid fallback (the key ships with the app — no setup on your side; standard solve fees apply). The solver that produced the token is recorded in the job’s log. When no token can be obtained — no key, a solver error, or a captcha class the solver can't crack (e.g. some enterprise checkbox widgets) — Jobly **skips that job**: the row moves to **Skipped** in the Applications ledger with the reason recorded (the captcha class and what was tried), and the run continues with the next job. Nothing parks and nothing is submitted without a token. You can always apply manually on the company site.
 
 ### Licensing
 

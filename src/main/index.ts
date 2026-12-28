@@ -936,6 +936,34 @@ async function initStore(): Promise<void> {
     // ONLY via the env var / shipped resources/jobly.env, never from the user.
     // Null → human-in-the-loop pause (unchanged).
     captchaApiKey: () => resolveCaptchaApiKey() ?? null,
+    // r42: the self-hosted OhMyCaptcha solver (free) — the local leg of the
+    // solver chain. The URL is the owner's config (the VPS address/tunnel);
+    // unset → the local leg is skipped and 2Captcha runs directly. The GLM
+    // API key lives in the VPS's ohmy.env — jobly never references it.
+    ohmySolverUrl: () => process.env.JOBLY_CAPTCHA_SOLVER_URL?.trim() || null,
+    // r42: the budget split — each successful solve journaled with the
+    // solver that produced the token (local = free, 2captcha = paid) and the
+    // job it solved for.
+    onCaptchaSolved: (solver: 'local' | '2captcha', jobId: string) => {
+      try {
+        const row = applyStore!.getByJobId(jobId);
+        applyJournal?.append({
+          jobId,
+          title: row?.title ?? jobId,
+          company: row?.company ?? jobId,
+          step: 'CAPTCHA_SOLVED',
+          result: solver,
+          taxonomy: null,
+          detail:
+            solver === 'local'
+              ? 'solved by the self-hosted OhMyCaptcha solver (free)'
+              : 'solved by 2Captcha (paid)',
+          url: row?.url ?? ''
+        });
+      } catch {
+        // journal closed — the activity feed already carries the solve
+      }
+    },
     // Explicit-count plans scope the run to the planned rows (auto-advance
     // included); null = whole queue. Issue #239: the scope is released by the
     // agent's onScopeDrained (plan drained), NOT mid-guard in onStateChange —
