@@ -65,7 +65,11 @@ export function classifyQuestion(question: string, options?: string[]): Question
       norm.every((o) => o === 'yes' || o === 'no');
     return yn ? 'yes-no' : 'choice';
   }
-  if (/(\b\d+\s*(?:[-–~]|to)\s*\d+\b)|(\bout of\s*\d+\b)|(\bon a scale\b)/i.test(question)) {
+  if (
+    /(\b\d+\s*(?:[-–~]|to)\s*\d+\b)|(\bout of\s*\d+\b)|(\bon a scale\b)|(\bhow\s+(would|do|did)\b.*\b(rate|rating|rank|scale|proficien|fluent|level)\b)/i.test(
+      question
+    )
+  ) {
     return 'rating';
   }
   if (/\b(salary|compensation|wage|expected pay|pay (range|rate))\b/i.test(question)) {

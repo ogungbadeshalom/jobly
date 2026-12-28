@@ -45,6 +45,11 @@ describe('classifyQuestion', () => {
   it('classifies rating questions (a stated numeric scale)', () => {
     expect(classifyQuestion('Languages you read professionally 1-10')).toBe('rating');
     expect(classifyQuestion('Rate your English level out of 10')).toBe('rating');
+    // the r40 Ashby case: a rate-yourself question with no options and no
+    // stated range is still a rating — as text the fact-trace would reject
+    // the self-assessment
+    expect(classifyQuestion('How would you rate your English Level?')).toBe('rating');
+    expect(classifyQuestion('How did you hear about us?')).toBe('text');
   });
 
   it('classifies currency questions (salary / pay expectations)', () => {
