@@ -46,8 +46,10 @@ export interface MappedField {
   field: FormField;
   /** The value to fill, or null if we have nothing. */
   value: string | null;
-  /** Where the value came from (profile key, 'learned', or null). */
-  source: 'profile' | 'learned' | null;
+  /** Where the value came from (profile key, the C.Q store, the answer
+   * library, or null). Issue #506: C.Q hits carry their own source so the
+   * journal/review card can log `store` vs `library`. */
+  source: 'profile' | 'cq' | 'learned' | null;
 }
 
 /**
@@ -115,7 +117,7 @@ export function mapField(
   if (cqLookup) {
     const cq = cqLookup(field.label) ?? cqLookup(greenhouseLabel(field));
     if (cq !== null && cq !== undefined) {
-      return { field, value: cq, source: 'learned' };
+      return { field, value: cq, source: 'cq' };
     }
   }
   // Issue #33 features-9: the scrape script often yields '' for labels
