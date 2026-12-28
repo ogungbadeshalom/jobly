@@ -345,6 +345,13 @@ export class ApplyStore {
     this.ensureControlTable();
     this.ensureEpochColumns();
     this.ensureAppliedKeysTable();
+    // r42: the job_description column migration — WIRED here (post-CREATE,
+    // with the epoch columns) so every PRE-r42 ledger gets the column at
+    // store creation; without this call the enqueue's INSERT (which
+    // references job_description) failed on old ledgers with "table
+    // applications has no column named job_description" (the QA-session
+    // finding). No-op for current/fresh ledgers.
+    this.ensureJobDescriptionColumn();
     this.ensureSkippedState();
   }
 
