@@ -1,0 +1,14 @@
+PASS  valid hint passes
+PASS  string pid rejected
+PASS  missing chromePid rejected
+PASS  NaN rejected
+PASS  Infinity rejected
+PASS  object pid rejected
+PASS  null payload rejected
+PASS  array payload rejected
+PASS  readRunHint(poisoned file) -> null
+PASS  poisoned sweep: probes never called
+PASS  poisoned sweep: reports not-cleared
+PASS  valid file round-trips
+PASS  valid sweep kills matching pid
+PASS  valid sweep clears hint file

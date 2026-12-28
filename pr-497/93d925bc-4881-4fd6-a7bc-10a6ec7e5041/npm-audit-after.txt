@@ -1,0 +1,16 @@
+# npm audit report
+
+semver  7.0.0 - 7.8.5
+Severity: moderate
+node-semver has Regular Expression Denial of Service (ReDoS) in range parsing - https://github.com/advisories/GHSA-rfgr-cjwv-66j6
+fix available via `npm audit fix --force`
+Will install electron-updater@6.6.8, which is a breaking change
+node_modules/electron-updater/node_modules/semver
+  electron-updater  6.7.0 - 7.0.0-alpha.16
+  Depends on vulnerable versions of semver
+  node_modules/electron-updater
+
+2 moderate severity vulnerabilities
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force

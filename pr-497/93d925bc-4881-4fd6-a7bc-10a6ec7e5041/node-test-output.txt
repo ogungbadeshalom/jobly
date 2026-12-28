@@ -1,0 +1,54 @@
+[jobpond] quarantined 1/10 malformed rows contract_violation: JobPond response is malformed: job missing string field "title"
+✔ a page with 1 malformed row + 9 valid rows returns 9 jobs + 1 quarantined entry (not an error) (252.5124ms)
+[jobpond] quarantined 3/3 malformed rows contract_violation: JobPond response is malformed: job missing string field "title"; contract_violation: JobPond response is malformed: job missing string field "url"; contract_violation: JobPond response is malformed: job entries must be objects
+✔ an all-malformed page returns 0 jobs + N quarantined (not an error) (67.7486ms)
+✔ missing / null / empty source still maps to "unknown" (row kept, not quarantined) (29.7264ms)
+✔ security-relevant fields stay strict: non-http(s) url REJECTS the page (security boundary wins) (56.3719ms)
+✔ contract_version is recorded when present, and not required (22.8691ms)
+✔ searchJobs GETs /pool/search with only search parameters (privacy) (259.3907ms)
+✔ searchJobs returns validated jobs from the mock server (30.004ms)
+✔ searchJobs normalizes real VPS pool entries (no id, HTML company, "Company: Role" title) (49.9444ms)
+✔ searchJobs throws on HTTP error (22.7748ms)
+[jobpond] quarantined 1/1 malformed rows contract_violation: JobPond response is malformed: job missing string field "title"
+✔ searchJobs throws on malformed responses (81.8291ms)
+✔ fetchFreshJobs GETs /pool/fresh with only whitelisted params (privacy) (16.9391ms)
+✔ fetchFreshJobs passes fit_score through (Dec 2026 contract) (46.5892ms)
+[jobpond] quarantined 1/1 malformed rows contract_violation: JobPond response is malformed: job missing string field "title"
+✔ searchJobs accepts jobs with missing, null, or empty source (issue #259) (36.6304ms)
+✔ fit_score from the server is a hint, never a substitute for local scoring (4.5208ms)
+✔ markPool sends {url, status} per the Dec 2026 contract (47.033ms)
+✔ markPool refuses to send the bearer token over plain http to a non-loopback host (issue #309) (1.5549ms)
+✔ markPool allows http on loopback (mock) and https anywhere (14.1176ms)
+✔ searchJobs rejects an invalid baseUrl (0.9738ms)
+✔ resumeKeywords extracts tokens from title, skills and summary (0.4187ms)
+✔ scoreJob ranks a matching job far above an unrelated one (0.6171ms)
+✔ scoreJob gives a title-match bonus (0.5057ms)
+✔ rankJobs sorts descending and attaches fit (0.5199ms)
+✔ rankJobs rejects a non-array (0.301ms)
+✔ registerJobPondHandlers exposes jobpond:search and scores against injected resume (29.4652ms)
+✔ jobpond:search returns unscored jobs when no resume is parsed yet (18.2719ms)
+✔ registerJobPondHandlers validates its arguments (0.6464ms)
+✔ sidebar chat list has themed webkit scrollbar rules (3.2298ms)
+✔ scrollbar thumbs are rounded and use themed tokens (0.6626ms)
+✔ scrollbar is thin (overlay feel), not chunky (0.5089ms)
+✔ main chat transcript area matches sidebar scrollbar styling (0.4289ms)
+✔ light theme gets a visible thumb color (not only dark-tuned literal) (0.3833ms)
+✔ Analytics tab sits in the sidebar tab strip, not the bottom stack (17.8026ms)
+✔ header row: logo+search left, New chat+collapse right, tab strip below the row (4.6838ms)
+✔ header row order: New chat first, then collapse toggle (live-review swap) (1.6301ms)
+✔ Analytics dashboard has a Chat history section listing conversations (1.6387ms)
+✔ hover kebab on chat rows shares the right-click context menu actions (3.6674ms)
+✔ Analytics tab is a first-class nav item (sized, visible label, focus outline) (1.3785ms)
+✔ empty state: logo above text, no "Jobly" in the headline, typewriter cycles phrases (1.2782ms)
+✔ composer Send is an icon button inside the input container (1.2433ms)
+✔ package.json declares undici as an exact pin (no range) (2.8735ms)
+✔ package-lock.json resolves the top-level undici to the pin as a runtime dependency (11.2011ms)
+✔ any other undici copy in the lockfile stays nested (invisible to the app) (5.3964ms)
+ℹ tests 42
+ℹ suites 0
+ℹ pass 42
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1792.5524
