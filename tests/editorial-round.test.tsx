@@ -52,12 +52,13 @@ beforeEach(() => {
 afterEach(() => resetApiOverrides());
 
 describe('editorial empty state (typographic moment)', () => {
-  it('renders logo, typewriter headline and subline instead of a bare line', () => {
+  it('renders logo, cycling headline and subline instead of a bare line', () => {
     __setApiOverride({ listConversations: () => Promise.resolve([]) });
     render(<App />);
     expect(screen.getByTestId('empty-state')).toBeTruthy();
     expect(screen.getByTestId('empty-logo')).toBeTruthy();
-    // Typewriter starts empty then types — headline eventually holds the base phrase.
+    // The hero cycle renders all phrases immediately (CSS fades, no typing).
+    expect(screen.getByText('Chat with us to get started')).toBeTruthy();
     expect(screen.getByTestId('empty-subline').textContent!.length).toBeGreaterThan(10);
   });
 
@@ -67,7 +68,7 @@ describe('editorial empty state (typographic moment)', () => {
     expect(screen.queryByText('Chat with Jobly to get started.')).toBeNull();
   });
 
-  it('is styled editorially: centered column, logo, large headline with caret', () => {
+  it('is styled editorially: centered column, logo, large headline with the CSS fade cycle', () => {
     const block = ruleBlock('.empty-state');
     expect(block).toMatch(/flex-direction:\s*column/);
     expect(block).toMatch(/align-items:\s*center/);
@@ -81,7 +82,10 @@ describe('editorial empty state (typographic moment)', () => {
     expect(fsXl).not.toBeNull();
     expect(Number(fsXl![1])).toBeGreaterThanOrEqual(20);
     expect(headline).toMatch(/letter-spacing/);
-    expect(ruleBlock('.typing-caret')).toBeTruthy();
+    // r43: the caret is gone — the hero fade cycle replaced it (pure CSS).
+    expect(ruleBlock('.hero-cycle')).toBeTruthy();
+    expect(css).toMatch(/@keyframes hero-fade/);
+    expect(css).toMatch(/prefers-reduced-motion/);
   });
 });
 

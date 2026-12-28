@@ -429,25 +429,33 @@ body {
 }
 .empty-headline {
   font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.015em; line-height: 1.3;
-  color: var(--text); margin-top: 0; min-height: 1.3em;
+  color: var(--text); margin-top: 0;
 }
-/* Typewriter caret — subtle editorial blink, disabled under reduced motion.
-   Issue #280 S5: absolute positioning inside the (relative) headline so the
-   caret never adds inline advance width — no per-frame reflow while typing. */
+/* r43: the hero text cycler — PURE CSS. Every phrase is an absolutely
+   stacked span on a shared 30s cycle (each phrase owns 1/N: fade in 1s,
+   hold, fade out 1s); the staggered delays hand each span its slot. No JS
+   timing, no per-character logic. Reduced motion: the animation drops and
+   ONLY the first phrase shows statically (position static so it sizes the
+   headline). */
 .empty-headline { position: relative; padding-right: 8px; }
-.typing-caret {
-  position: absolute; display: inline-block; width: 2px; height: 1em;
-  margin-left: 3px; vertical-align: -0.12em;
-  background: var(--accent); animation: caret-blink 1.1s steps(2, start) infinite;
+.hero-cycle { display: block; position: relative; min-height: 1.3em; width: 100%; }
+.hero-cycle .hero-cycle-phrase {
+  position: absolute; left: 0; right: 0; top: 0;
+  opacity: 0; white-space: nowrap; text-align: center;
+  animation: hero-fade 30s linear infinite;
 }
-@keyframes caret-blink { 50% { opacity: 0; } }
+@keyframes hero-fade {
+  0% { opacity: 0; }
+  3.34% { opacity: 1; }   /* ~1s fade in */
+  16.66% { opacity: 1; }  /* hold ~4s */
+  20% { opacity: 0; }     /* ~1s fade out */
+  100% { opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .typing-caret { animation: none; opacity: 0.6; }
-  /* Issue #280 M2: pulsing dots freeze at full opacity instead of looping. */
-  .activity-status-dot-running,
-  .activity-live-dot,
-  .activity-mark-running,
-  .run-indicator-dot { animation: none; opacity: 1; }
+  .hero-cycle .hero-cycle-phrase { animation: none; opacity: 0; }
+  .hero-cycle .hero-cycle-phrase:first-child {
+    animation: none; opacity: 1; position: static;
+  }
 }
 .empty-subline {
   font-size: var(--fs-base); color: var(--muted); line-height: 1.6;
