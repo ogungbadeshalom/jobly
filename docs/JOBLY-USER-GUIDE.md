@@ -1,4 +1,4 @@
-# Jobly — User Guide (v0.4.1)
+# Jobly — User Guide (v0.4.2)
 
 Jobly is a Windows desktop app where you chat with an assistant that finds real jobs and applies to them for you — in your own browser, with your own details. Chat is the only cockpit: you tell it "apply to 20 jobs", the run starts right there, and each application streams into the chat as its own card. Submissions happen automatically by default (you can turn review-before-submit back on in Settings); sensitive questions always come to you first, inline in the run card.
 
@@ -135,7 +135,7 @@ When a run proceeds, for each job, best-fit first:
 1. **Opens a real, visible Chrome window** on your screen. This is your own browser — not a hidden robot browser — driven by jobly's built-in browser-use engine (packaged with the app). Jobly can use your saved Chrome profile, so logins you already have carry over. (Toggle the window's visibility in **Settings → Preferences → Show apply browser window while applying**.)
 2. **Navigates to the job's application page** and dismisses cookie-consent banners that block the form.
 3. **Reads the form** and fills in your details: profile fields first, then your answers library, then things it learned from previous applications, then your career history. It never invents answers to questions it doesn't know — it asks you instead (§4, §5).
-4. **Attaches your resume** if the form has an upload field.
+4. **Attaches your resume** if the form has an upload field. With **Resume tailoring** on (§7), the attached resume is a fresh copy tailored to this job's description — sections reordered, matching skills emphasized — and the review dialog tells you which version is going out. Your original resume file is never modified, and if tailoring fails the original attaches with a note.
 5. **Submits automatically** when it's confident about every answer (see "Review before submitting" below). If you turned the review toggle on, it pauses for your review instead — the review dialog shows each question **in the site's own wording** (with the answers jobly is about to type), and anything you answer there is typed into the live form before the click.
 6. **Reports live** — each step streams into the job's card in chat (see above).
 
@@ -186,7 +186,7 @@ Everything happens in the run cards in chat (§4). When a job needs you, the **q
 - A **forbidden-field question** it's not allowed to auto-answer (closed vocabulary, §4).
 - A **verification code (OTP)** that never arrived in your inbox in time.
 
-**CAPTCHAs are not a pause anymore.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app — no setup on your side). If no token can be obtained, jobly **does not stop and ask** — it proceeds without one, and if the site requires a solved captcha the row fails with the site's own error (the job log records the captcha attempt either way). Some sites' enterprise captchas (e.g. Ashby) may be unsolvable by the built-in solver today — those rows fail honestly rather than pretending, and you can apply manually on the company site.
+**CAPTCHAs are not a pause anymore — and they never block the run.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app — no setup on your side). If no token can be obtained — no key, a solver error, or a captcha class the solver can't crack (some enterprise checkbox widgets, e.g. Ashby's) — jobly **skips that job**: the row moves to **Skipped** in the Applications ledger with the reason recorded (which captcha class it hit and what was tried), and the run continues with the next job. Nothing parks, nothing is submitted without a token, and you can always apply manually on the company site.
 
 Your answer goes straight back to the job and it resumes. Jobly never invents answers — only you supply them.
 
@@ -235,7 +235,7 @@ The **Applications** tab (sidebar) is history, not a control room: **no start bu
 - **Numbered pagination** (‹ Page 1 … Page n ›) with **Rows per page** (20, 25, 50 or 100; 20 by default, remembered between launches). Your current page survives switching tabs and collapsing sections.
 - **Filters** over the ledger, and a **"Last run:"** summary line in the header — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"* — read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened.
 
-Each row shows a fit-% chip, its status ("Queued", "Filling…", "Needs you ⏸", "Submitted ✓", "Interview 🎯", "Failed", "Won't apply", "Unknown SUBMIT ?"), and ledger actions:
+Each row shows a fit-% chip, its status ("Queued", "Filling…", "Needs you ⏸", "Submitted ✓", "Interview 🎯", "Failed", "Skipped", "Won't apply", "Unknown SUBMIT ?"), and ledger actions:
 
 Rows are grouped into collapsible sections:
 
@@ -243,12 +243,12 @@ Rows are grouped into collapsible sections:
 - **Recently completed** — submitted and interview invitations.
 - **Failed & skipped** — collapsed by default; expand it to see what went wrong.
 
-Long sections get **numbered pagination** (‹ Page 1 … Page n ›) at the bottom — click a page number or use ‹ › to step through, instead of scrolling or clicking "Show more" forever. Pick **Rows per page** (20, 25, 50 or 100; 20 by default) in the tab header; the choice is remembered between launches. With many pages the controls show the first and last page, the pages around yours, and "…" between them. Your current page survives switching tabs and collapsing sections, and stays put as the queue updates. Each row shows a fit-% chip, its status ("Queued", "Filling…", "Awaiting your review", "Submitted ✓", "Interview 🎯", "Failed", "Won't apply"), and buttons:
+Long sections get **numbered pagination** (‹ Page 1 … Page n ›) at the bottom — click a page number or use ‹ › to step through, instead of scrolling or clicking "Show more" forever. Pick **Rows per page** (20, 25, 50 or 100; 20 by default) in the tab header; the choice is remembered between launches. With many pages the controls show the first and last page, the pages around yours, and "…" between them. Your current page survives switching tabs and collapsing sections, and stays put as the queue updates. Each row shows a fit-% chip, its status ("Queued", "Filling…", "Awaiting your review", "Submitted ✓", "Interview 🎯", "Failed", "Skipped", "Won't apply"), and buttons:
 
 - **Don't apply / Re-include** — skip or restore a queued job.
 - **View log** — open that job's log dialog (next section).
 - **Retry** — failed jobs only; puts it back in the queue.
-- **Remove** — delete a failed or cancelled row entirely.
+- **Remove** — delete a failed, skipped, or cancelled row entirely.
 - **Cancel** — stop filling a job mid-run (e.g. the page looks stuck).
 - **Unknown-submit resolution** — "I applied manually / it's confirmed" or "it did not go through" (see §5).
 - **Correct record…** — submitted rows only (see below).
@@ -293,13 +293,14 @@ Everything in **Settings**, tab by tab:
 | **Remembered answers** | Everything Jobly learned while filling applications. Delete an entry to make Jobly ask you again. |
 | **Appearance** | Light/dark theme. |
 | **Browser profiles** | **Default** profile is a fresh browser snapshot each run. **New profile name** + **Create** makes a named profile that starts with your current logins; **Delete** removes one. |
-| **Billing** | License key + credits (placeholder — coming soon). |
+| **Billing** | License activation — paste your key, **Activate** (verified locally, bound to this machine), the status readout (licensee, expiry, trial days), and **Deactivate**. Credits are coming soon. |
 | **Preferences** | See below. |
 
 ### Preferences tab, item by item
 
 - **Show apply browser window while applying** — default ON. Turn off to run with the Chrome window hidden.
 - **Review before submitting** — default OFF (auto-submit). Turn ON to have every job pause at the review gate before submission. Forbidden-field questions always ask regardless of this toggle (§4).
+- **Tailor my resume per application** — default OFF (your original resume attaches as-is). Turn ON and jobly tailors your resume for each job's description — sections reordered, matching skills emphasized — and the **tailored version is what you review and what attaches**; your original resume file is never modified. If tailoring fails for any reason, the original attaches and the review card notes it.
 - **Memory gateway URL** — optional advanced setting: a server that remembers your preferences and application history between runs. Jobly works fine without it; the status line shows the last sync result, and a failed sync falls back to local storage.
 - **Updates** — current version, "Install updates automatically on quit" toggle, **Check for updates**.
 - **Chrome profile** — readout of the Chrome profile Jobly detected and the one your last run used.
@@ -338,7 +339,7 @@ When a job fails, the card and the ledger row show a categorized, honest reason.
 **Hard rules built into the app (they apply whether auto-submit is on or off):**
 
 1. **Auto-submit never bypasses the safety gates.** Forbidden-field questions (EEO, salary, work authorization, relocation, criminal history, attestations) always come to you; a form with unanswered required questions is never submitted — it routes to "Needs you" instead; and a required field left **empty on the live form** (even if an answer was supplied elsewhere) refuses the click before it happens. Finally, `Submitted ✓` is only recorded when the live page shows evidence the site accepted the application — anything unverifiable becomes **Unknown SUBMIT**, never a success.
-2. **CAPTCHA is handled transparently.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app). There is no captcha pause: without a token the run proceeds and the row fails with the site's own error if the site requires one. Jobly never disguises itself to dodge a CAPTCHA.
+2. **CAPTCHA is handled transparently.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app). There is no captcha pause: when no token can be obtained, the job is **skipped** — the row lands in the ledger as Skipped with the reason recorded (the captcha class and what was tried) — and the run moves on. Jobly never disguises itself to dodge a CAPTCHA and never submits through an unsolved one.
 3. **Daily safety limits apply** in every mode — the agent works at a human pace, not machine speed.
 4. **No stealth, ever.** Jobly uses real Chrome with a real browser fingerprint, human-paced input (typing jitter, reading pauses between form pages) and one approved mitigation (`--disable-blink-features=AutomationControlled`). Beyond that it makes **no attempt to actively evade anti-bot detection**. If a site blocks automation, Jobly tells you instead of disguising itself.
 5. **LinkedIn is never automated** — jobs pointing at LinkedIn are excluded from apply runs, with the reason stated. Apply there yourself.
@@ -355,4 +356,4 @@ When a job fails, the card and the ledger row show a categorized, honest reason.
 
 ---
 
-*Guide reflects the current apply flow (chat-first runs, run cards, detach, auto-submit default, evidence-based submit verdicts, the correction path for submitted rows, and the browser-use engine). Updated December 2026 (post-#460).*
+*Guide reflects the current apply flow (chat-first runs, run cards, detach, auto-submit default, evidence-based submit verdicts, the correction path for submitted rows, the browser-use engine, per-application resume tailoring, captcha skip-with-reason, and offline license activation). Updated December 2026 (post-#492).*

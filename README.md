@@ -2,7 +2,7 @@
 
 jobly is a Windows-first desktop AI chat app for job applications. You chat ("find me software engineering roles to apply for"), the assistant sources real jobs from the project's JobPond service, shows them in a review modal, and — after you approve — an embedded Chrome automation agent applies for them on your own machine, using your own browser sessions.
 
-**Local-first privacy:** your resume, parsed profile, learned answers, and application history never leave your PC. The VPS serves only the job pool, credit/license checks, and app config — it never sees your personal data.
+**Local-first privacy:** your resume, parsed profile, learned answers, and application history never leave your PC. The VPS serves only the job pool and app config — it never sees your personal data. Licensing is validated **locally** (offline signed keys — no license server, no phone-home).
 
 ## Target platform
 
@@ -36,7 +36,9 @@ RAG knowledge bases, image/video generation, themes, and white-labeling — per 
 
 ## Documentation
 
+- [docs/JOBLY-USER-GUIDE.md](docs/JOBLY-USER-GUIDE.md) — the user guide: install, first run, applying, the ledger, settings, troubleshooting.
 - [docs/architecture.md](docs/architecture.md) — module boundaries and the chat UI ↔ main process IPC contract.
+- [docs/DESIGN-auth-and-licensing.md](docs/DESIGN-auth-and-licensing.md) — the auth/licensing design (v1.0: offline signed license keys, no backend).
 
 ## Build installer (Windows)
 
@@ -122,7 +124,15 @@ The agent uses **input realism** (human-paced mouse movement, typing jitter on s
 
 ### CAPTCHA handling
 
-CAPTCHAs are solved automatically when a 2Captcha key is configured; otherwise Jobly pauses for you to solve them manually. Save the key (write-only — it is never displayed back) in **Settings → Preferences → CAPTCHA auto-solve**; it is stored encrypted on your machine and used with your own 2Captcha account (standard solve fees apply). Without a key, or if the auto-solve fails, the run pauses with the usual blocker modal.
+CAPTCHAs are attempted automatically by the built-in 2Captcha solver (the key ships with the app — no setup on your side; standard solve fees apply). When no token can be obtained — no key, a solver error, or a captcha class the solver can't crack (e.g. some enterprise checkbox widgets) — Jobly **skips that job**: the row moves to **Skipped** in the Applications ledger with the reason recorded (the captcha class and what was tried), and the run continues with the next job. Nothing parks and nothing is submitted without a token. You can always apply manually on the company site.
+
+### Licensing
+
+jobly v1.0 uses **offline license keys** — no license server, no account, no phone-home. Paste your key in **Settings → Billing → License key → Activate**; it is verified locally (a machine-bound Ed25519 signature check) and stored encrypted on your machine. The Billing tab shows the licensee, the expiry, and the trial state. When the license gate is enabled, the apply automation requires a valid license (or an active trial) — browsing and chat stay free. Keys are generated and issued by the maintainer.
+
+### Resume tailoring
+
+Optional (off by default — flip **Settings → Preferences → Tailor my resume per application**): before each application, jobly tailors your resume to that job's description — sections reordered, matching skills emphasized, the summary adjusted — and the **tailored document is what attaches and what the review gate shows**. Your original resume file is never modified, and the tailoring is strictly constrained: it can only reorder, emphasize, and rephrase what's already in your resume — invented experience is rejected automatically, and if tailoring fails for any reason the original resume attaches and the review notes it.
 
 ## Protected areas
 

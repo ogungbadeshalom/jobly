@@ -25,8 +25,8 @@ jobly is a Windows-first Electron desktop app: a faster-chat fork (MIT) providin
 ┌──────────────▼───────────────────────────────┐
 │ JobPond (project VPS)                        │
 │  - job pool from public ATS APIs             │
-│    (Greenhouse, Ashby, Lever)                │
-│  - credit/license checks, app config         │
+│    (Greenhouse, Ashby, Recruitee, …)         │
+│  - app config                                │
 │  - NO user PII                               │
 └──────────────────────────────────────────────┘
 ```
@@ -47,11 +47,11 @@ Owns all I/O:
 
 ### JobPond (VPS)
 
-A single instance serving only: the job pool (sourced exclusively from public ATS APIs), credit/license checks, and app config. It never receives resume contents, answers, or any user PII. Its HTTP contract and deployment are a protected area.
+A single instance serving only: the job pool (sourced exclusively from public ATS APIs) and app config. It never receives resume contents, answers, or any user PII. Licensing is handled locally (offline signed license keys — see docs/DESIGN-auth-and-licensing.md); no license server exists. Its HTTP contract and deployment are a protected area.
 
 ## Chat UI ↔ main process IPC contract
 
-This is a **stability-critical public API** — keep it stable per the vision. The repo currently contains no code (docs phase), so the contract below is the intended shape that the first implementation PRs must realize; until the IPC layer lands, treat this section as the spec to build against.
+This is a **stability-critical public API** — keep it stable per the vision. The contract below is realized by the current IPC layer (`src/main/index.ts` + the preload); new channels extend it without breaking the existing shapes.
 
 | Channel (intent) | Direction | Payload | Notes |
 |---|---|---|---|
