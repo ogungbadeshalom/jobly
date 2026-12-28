@@ -109,12 +109,20 @@ export interface OhmySolveResult {
   answer?: number[];
 }
 
+/** The OhMyCaptcha clientKey: JOBLY_CAPTCHA_CLIENT_KEY (the owner's ohmy.env
+ * CLIENT_KEY value, set on the client side) — canary r40: the hardcoded
+ * 'jobly' literal was rejected by the VPS (ERROR_KEY_DOES_NOT_EXIST —
+ * measured live: the VPS validates against its ohmy.env CLIENT_KEY). */
+function ohmyClientKey(): string {
+  return process.env.JOBLY_CAPTCHA_CLIENT_KEY?.trim() || 'jobly';
+}
+
 /** POST /createTask → taskId. */
 async function createTask(solverUrl: string, task: OhmyTask, fetchImpl: typeof fetch): Promise<string> {
   const res = await fetchImpl(`${solverUrl}/createTask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ clientKey: 'jobly', task })
+    body: JSON.stringify({ clientKey: ohmyClientKey(), task })
   });
   const body = (await res.json()) as { taskId?: string; errorId?: number; errorCode?: string };
   if (!body.taskId) {
@@ -132,7 +140,7 @@ async function getTaskResult(
   const res = await fetchImpl(`${solverUrl}/getTaskResult`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ clientKey: 'jobly', taskId })
+    body: JSON.stringify({ clientKey: ohmyClientKey(), taskId })
   });
   const body = (await res.json()) as {
     status?: string;
