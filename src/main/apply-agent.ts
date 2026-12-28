@@ -1680,6 +1680,21 @@ export class ApplyAgent {
       }
       const draftCandidates = finalUnmapped.filter((f) => {
         if (f.type === 'file') return false;
+        // dedicated flows own these — never drafted
+        if (
+          isCoverLetterField({
+            id: f.id,
+            label: f.label ?? '',
+            nameAttr: f.nameAttr ?? '',
+            ariaLabel: null,
+            placeholder: null,
+            type: f.type,
+            options: []
+          })
+        ) {
+          return false;
+        }
+        if (detectOtpField(f) || detectCaptchaField(f)) return false;
         return !isSignatureField(greenhouseLabel(f) || f.label || f.id);
       });
       if (draftCandidates.length > 0) {
@@ -2024,6 +2039,7 @@ export class ApplyAgent {
       // "unanswered required" list.
       const answeredIds = new Set(allMapped.map((m) => m.field.id));
       const unansweredRequired = unansweredRequiredFields(scrape.fields, answeredIds);
+      const draftedIds = new Set(draftedPayload.map((d) => d.id));
       const payload: ReviewPayload = {
         jobId,
         fields: mapped.map((m) => ({
@@ -2032,12 +2048,17 @@ export class ApplyAgent {
           value: m.value ?? '',
           source: resolveMappedSource(m)
         })),
-        unmapped: finalUnmapped.map((f) => ({
-          id: f.id,
-          label: greenhouseLabel(f) || f.id,
-          // Issue #432: option values belong on the choices, not the label.
-          options: f.options
-        })),
+        unmapped: finalUnmapped
+          // Issue #506: a drafted question left the unmapped section — it
+          // renders in the drafted block (pre-filled), and the full-auto
+          // gate's askUserLabels must not stop on it anymore.
+          .filter((f) => !draftedIds.has(f.id))
+          .map((f) => ({
+            id: f.id,
+            label: greenhouseLabel(f) || f.id,
+            // Issue #432: option values belong on the choices, not the label.
+            options: f.options
+          })),
         screenshot,
         unansweredRequired,
         // Issue #157: memory-derived company context, shown in the review
