@@ -20,9 +20,15 @@ import { readFileSync } from 'node:fs';
  * Nothing else fails when this drifts: the vitest suites run under Node 22,
  * where undici 8.x works fine, and CI never cold-starts Electron. This file
  * is the only tripwire, so it must stay dependency-free (node --test).
+ *
+ * The pin VALUE rides the 6.x line: 6.25.0 → 6.29.2 (2026-12-28 security
+ * audit) moved the pin to the latest 6.x to clear the published 6.x advisory
+ * set (GHSA-2m5v-pch6-74hx TLS validation bypass, GHSA-8xcm-r25x-g524
+ * response desync, and the rest — see `npm audit`). The exact-pin invariant
+ * (8.x must never hoist to the top level) is unchanged.
  */
 
-const PIN = '6.25.0';
+const PIN = '6.29.2';
 
 const readJson = (relativePath) =>
   JSON.parse(readFileSync(new URL(relativePath, import.meta.url), 'utf8'));
@@ -49,7 +55,7 @@ test('package-lock.json resolves the top-level undici to the pin as a runtime de
   assert.equal(
     topLevel.version,
     PIN,
-    'top-level node_modules/undici must be 6.25.0 — 8.x crashes Electron 33 (Node 20) at cold start',
+    'top-level node_modules/undici must be the exact pin (6.29.2) — 8.x crashes Electron 33 (Node 20) at cold start',
   );
   assert.ok(
     !('dev' in topLevel),
