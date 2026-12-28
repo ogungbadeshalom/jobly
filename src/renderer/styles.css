@@ -1047,6 +1047,17 @@ body {
 }
 .apply-saved { font-size: var(--fs-xs); color: var(--success); }
 .apply-learn-error { font-size: var(--fs-xs); color: var(--danger); overflow-wrap: anywhere; }
+/* Issue #506: the answer-source chips (saved answers | answer library |
+   AI-drafted) and the drafted-answer evidence line. */
+.apply-source-chip {
+  display: inline-block; margin-left: 6px; padding: 1px 7px;
+  border: 1px solid var(--border); border-radius: 999px;
+  font-size: var(--fs-2xs); color: var(--muted); white-space: nowrap;
+}
+.apply-source-chip.source-ai-drafted { color: var(--accent); border-color: var(--accent); }
+.apply-drafted { margin-top: 10px; }
+.apply-drafted > p { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0; }
+.apply-draft-evidence { font-size: var(--fs-2xs); color: var(--muted); overflow-wrap: anywhere; }
 .apply-submit-error { color: var(--danger); font-size: var(--fs-xs); margin-bottom: 8px; overflow-wrap: anywhere; }
 .apply-review-actions { margin-top: 12px; display: flex; justify-content: flex-end; }
 .apply-submit {
