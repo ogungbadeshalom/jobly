@@ -145,7 +145,7 @@ test('Analytics tab is a first-class nav item (sized, visible label, focus outli
   assert.match(link, /Analytics/, 'visible label');
 });
 
-test('empty state: logo above text, no "Jobly" in the headline, typewriter cycles phrases', () => {
+test('empty state: logo above text, no "Jobly" in the headline, the CSS fade cycle', () => {
   const tsx = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'renderer', 'App.tsx'),
     'utf8'
@@ -154,10 +154,11 @@ test('empty state: logo above text, no "Jobly" in the headline, typewriter cycle
   assert.match(empty, /empty-logo/, 'logo image above the text');
   assert.doesNotMatch(empty, /Chat with Jobly/, 'word "Jobly" removed from headline');
   assert.match(tsx, /EMPTY_PHRASES/, 'phrase cycle list exists');
+  assert.match(tsx, /HeroCycle/, 'the CSS fade cycle component renders the phrases');
   assert.match(tsx, /prefers-reduced-motion/, 'respects reduced motion');
   assert.ok(tsx.match(/EMPTY_PHRASES = \[[^\]]*\]/)[0].split(',').length >= 5, 'at least 5 phrases');
   const css2 = css;
-  assert.match(css2, /\.typing-caret/, 'caret styled');
+  assert.match(css2, /hero-fade/, 'the CSS fade cycle styled');
   assert.match(css2, /@media \(prefers-reduced-motion: reduce\)/, 'reduced-motion CSS');
 });
 
