@@ -280,10 +280,11 @@ export function ApplyPanel({
       await onLearn(q.label, answer);
       setSaved((prev) => ({ ...prev, [q.id]: true }));
       setLearnError((prev) => ({ ...prev, [q.id]: '' }));
-      // Keep the answer in `answers` so Submit still carries it for this
-      // application; only clear the visible input so the user sees the save
-      // took effect and does not re-click.
-      setAnswers((prev) => ({ ...prev, [q.id]: '' }));
+      // r44 (#463): KEEP the answer in `answers` — clearing it here emptied
+      // the submit payload (the live round measured: 8 Remembered answers →
+      // "needs-human: required field(s) … have no answer" on exactly those
+      // fields). The input keeps showing the value; the Saved ✓ mark and the
+      // disabled Remember button communicate that the save took effect.
     } catch (err) {
       setLearnError((prev) => ({
         ...prev,
