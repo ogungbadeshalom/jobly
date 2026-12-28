@@ -19,10 +19,37 @@ export function writeRunHint(file: string, hint: RunHint): void {
 
 export function readRunHint(file: string): RunHint | null {
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as RunHint;
+    return sanitizeRunHint(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
     return null;
   }
+}
+
+/**
+ * Security (2026-12-28 audit): run.json is untrusted-at-read — it is a JSON
+ * file in userData, and every pid field is interpolated into Windows shell
+ * commands (tasklist / powershell / taskkill) by the probe closures in
+ * index.ts. A hint whose pid fields are not finite numbers is treated as
+ * invalid (the sweep simply does nothing — the DB, not this file, is the
+ * authority for state).
+ */
+export function sanitizeRunHint(raw: unknown): RunHint | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const h = raw as Record<string, unknown>;
+  const pid = h.pid;
+  const chromePid = h.chromePid;
+  const chromeCreateTime = h.chromeCreateTime;
+  const epoch = h.epoch;
+  if (!Number.isFinite(pid) || !Number.isFinite(chromePid) || !Number.isFinite(chromeCreateTime)) {
+    return null;
+  }
+  return {
+    run_id: typeof h.run_id === 'string' ? h.run_id : '',
+    epoch: Number.isFinite(epoch) ? (epoch as number) : 0,
+    pid: pid as number,
+    chromePid: chromePid as number,
+    chromeCreateTime: chromeCreateTime as number
+  };
 }
 
 export interface OrphanProbe {
