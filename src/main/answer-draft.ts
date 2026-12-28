@@ -235,6 +235,23 @@ export function parseDraftReply(
   return drafts;
 }
 
+/** Issue #506: the owner's edit of an AI-drafted answer WINS — at submit
+ * time this picks the drafts the owner actually changed (non-empty and
+ * different from the draft) so the library entry the draft wrote is
+ * overwritten with the owner's text. Cleared inputs and untouched drafts
+ * never override. */
+export function ownerEditedDrafts(
+  drafted: Array<{ id: string; label: string; value: string }>,
+  answers: Record<string, string>
+): Array<{ question: string; answer: string }> {
+  return drafted
+    .filter((d) => {
+      const a = answers[d.id];
+      return typeof a === 'string' && a.trim() !== '' && a.trim() !== d.value.trim();
+    })
+    .map((d) => ({ question: d.label, answer: (answers[d.id] ?? '').trim() }));
+}
+
 /** The drafting entry: one batched LLM call for all the missed questions.
  * Any failure (network, gateway, malformed reply) → {ok: false} — the caller
  * leaves those questions for the review card (graceful degradation, never a

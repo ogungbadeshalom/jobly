@@ -6,6 +6,7 @@ import {
   buildDraftPrompt,
   parseDraftReply,
   draftAnswers,
+  ownerEditedDrafts,
   DraftFieldInput,
   DraftSources
 } from '../src/main/answer-draft';
@@ -195,5 +196,23 @@ describe('draftAnswers', () => {
     const res = await draftAnswers(fields, SOURCES, async () => 'garbage');
     expect(res.ok).toBe(false);
     expect(res.drafts).toEqual([]);
+  });
+});
+
+describe('ownerEditedDrafts', () => {
+  const drafted = [
+    { id: 'q1', label: 'What is your nationality?', value: 'Japanese — based in Tokyo' },
+    { id: 'q2', label: 'Are you located in the UK?', value: 'No' }
+  ];
+
+  it('picks only the drafts the owner actually EDITED (non-empty + different)', () => {
+    expect(
+      ownerEditedDrafts(drafted, { q1: 'Nigerian', q2: 'No' })
+    ).toEqual([{ question: 'What is your nationality?', answer: 'Nigerian' }]);
+  });
+
+  it('ignores cleared drafts and untouched ones', () => {
+    expect(ownerEditedDrafts(drafted, { q1: '', q2: 'No' })).toEqual([]);
+    expect(ownerEditedDrafts(drafted, {})).toEqual([]);
   });
 });

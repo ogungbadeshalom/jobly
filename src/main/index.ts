@@ -15,6 +15,7 @@ import {
 } from './apply-bridge';
 import { retryFailedJob } from './apply-retry';
 import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
+import { ownerEditedDrafts } from './answer-draft';
 import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
   appendRunOutcome,
@@ -717,6 +718,41 @@ async function initStore(): Promise<void> {
     // C.Q ("Commonly Asked Questions") pairs: user-entered answers for fields
     // the AI cannot infer — precedence profile > C.Q > learned (mapForm).
     cqLookup: (q) => settings!.lookupCqAnswer(q),
+    // Issue #506: AI-drafted answers persist into the library after use —
+    // the next form asking the same thing fills from the library with no AI
+    // call and no gate. Same path as apply:learn (save + memory + broadcast).
+    persistAnswer: (q, a) => {
+      learned!.save(q, a);
+      rememberText(learnedAnswerFact(q, a), 'fact');
+      safeSend(BrowserWindow.getAllWindows(), 'apply:learned', undefined);
+    },
+    // Issue #506: the answer-source log — every non-profile answer's source
+    // (store | library | ai-drafted, + the draft's evidence) lands in the
+    // per-job log and the durable journal. The owner reads this.
+    onAnswerSources: (jobId, entries) => {
+      const row = applyStore?.getByJobId(jobId);
+      for (const e of entries) {
+        const detail =
+          `answer (${e.source}): "${e.question}" -> ` +
+          (e.answer === null
+            ? 'NOT ANSWERED — left for your review'
+            : `"${e.answer}"`) +
+          (e.evidence.length > 0 ? ` — evidence: ${e.evidence.join('; ')}` : '');
+        jobLogs.append(jobId, e.answer === null ? 'tool_failed' : 'tool_completed', detail);
+        if (applyJournal && row) {
+          applyJournal.append({
+            jobId,
+            title: row.title,
+            company: row.company,
+            step: 'ANSWER-SOURCE',
+            result: e.source,
+            taxonomy: null,
+            detail,
+            url: agent!.destinationUrl(jobId) ?? row.url
+          });
+        }
+      }
+    },
     onReview: (payload) => {
       lastReview = payload;
       for (const win of BrowserWindow.getAllWindows()) {
@@ -2135,6 +2171,14 @@ function registerIpc(): void {
     // Issue #32 (features-6): review-panel answers for unmapped questions are
     // filled into the live form before the submit click.
     try {
+      // Issue #506: the owner's edit of an AI-drafted answer WINS — it also
+      // overwrites the library entry the draft wrote. Untouched drafts and
+      // cleared inputs never override.
+      for (const o of ownerEditedDrafts(lastReview?.drafted ?? [], answers ?? {})) {
+        learned!.save(o.question, o.answer);
+        rememberText(learnedAnswerFact(o.question, o.answer), 'fact');
+        safeSend(BrowserWindow.getAllWindows(), 'apply:learned', undefined);
+      }
       await agent!.submit(jobId, answers ?? {});
       return { ok: true };
     } catch (err) {
