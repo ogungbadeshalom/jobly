@@ -191,6 +191,9 @@ function makeAgent(
     onStateChange: (jobId: string, state: string, row?: { error?: string }) => {
       fx.stateChanges.push({ jobId, state, error: row?.error });
     },
+    onCaptchaSolved: (solver: 'local' | '2captcha', jobId: string) => {
+      fx.activities.push({ executionId: jobId, operation: 'captchaSolved', detail: 'budget: ' + solver });
+    },
     onActivity: (e: { executionId: string; operation: string; detail?: string }) =>
       fx.activities.push({ executionId: e.executionId, operation: e.operation, detail: e.detail }),
     onBlocker: () => {},
@@ -282,6 +285,11 @@ describe('the captcha failsafe — the owner skip decision', () => {
       const row = store.getByJobId(JOBS[1].id)!;
       expect(row.state).toBe('awaiting-review'); // the token was injected; the gate reached
       expect(fx.reviews).toContain('c2');
+      // The budget split: the solve is reported with the solver that
+      // produced the token and the job it solved for.
+      const solvedEv = fx.activities.find((a) => a.operation === 'captchaSolved');
+      expect(solvedEv?.detail ?? '').toContain('2captcha');
+      expect(fx.solverResults).toContain('ok');
       store.close();
     }
   );

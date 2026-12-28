@@ -186,7 +186,7 @@ Everything happens in the run cards in chat (§4). When a job needs you, the **q
 - A **forbidden-field question** it's not allowed to auto-answer (closed vocabulary, §4).
 - A **verification code (OTP)** that never arrived in your inbox in time.
 
-**CAPTCHAs are not a pause anymore — and they never block the run.** Jobly attempts the built-in 2Captcha solver automatically (the key ships with the app — no setup on your side). If no token can be obtained — no key, a solver error, or a captcha class the solver can't crack (some enterprise checkbox widgets, e.g. Ashby's) — jobly **skips that job**: the row moves to **Skipped** in the Applications ledger with the reason recorded (which captcha class it hit and what was tried), and the run continues with the next job. Nothing parks, nothing is submitted without a token, and you can always apply manually on the company site.
+**CAPTCHAs are not a pause anymore — and they never block the run.** Jobly attempts its captcha solvers automatically: the self-hosted OhMyCaptcha solver first (free), then the built-in 2Captcha solver (the key ships with the app). If no token can be obtained — no key, a solver error, or a captcha class the solver can't crack (some enterprise checkbox widgets, e.g. Ashby's) — jobly **skips that job**: the row moves to **Skipped** in the Applications ledger with the reason recorded (which captcha class it hit and what was tried), and the run continues with the next job. Nothing parks, nothing is submitted without a token, and you can always apply manually on the company site.
 
 Your answer goes straight back to the job and it resumes. Jobly never invents answers — only you supply them.
 

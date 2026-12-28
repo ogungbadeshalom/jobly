@@ -14,6 +14,7 @@ import { createServer } from 'node:net';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { solveCaptchaChain } from './captcha-solver-ohmy';
 import { tailorResume } from './resume-tailor';
 import { buildDocx } from './resume-docx';
 import path from 'node:path';
@@ -464,7 +465,6 @@ import {
 import {
   ATS_CAPTCHA_CLASS_OVERRIDES,
   extractCaptchaWidget,
-  type CaptchaWidget,
   hasInjectedCaptchaToken,
   injectCaptchaToken,
   solveCaptcha
@@ -646,6 +646,14 @@ export interface AgentDeps {
   captchaApiKey?: () => string | null;
   /** Issue #297: solver tuning (deadline/poll interval) — tests only. */
   captchaSolverOptions?: { pollIntervalMs?: number; deadlineMs?: number };
+  /** r42: the self-hosted OhMyCaptcha solver URL (JOBLY_CAPTCHA_SOLVER_URL).
+   * Null/absent → the local solver leg is skipped (2Captcha direct). */
+  ohmySolverUrl?: () => string | null;
+  /** r42: the budget split — fired on every successful captcha solve with
+   * the solver that produced the token ('local' = the free self-hosted
+   * OhMyCaptcha; '2captcha' = the paid fallback) and the job it solved for.
+   * The journal carries it. */
+  onCaptchaSolved?: (solver: 'local' | '2captcha', jobId: string) => void;
   /** r38 #480: the delay before the evidence re-probe on a failed first
    * verdict (SPAs render the confirmation asynchronously). Default 2500ms;
    * tests pass a small value. */
@@ -741,9 +749,6 @@ export class ApplyAgent {
    * captcha — jobId → title. Pruned at each emission (rows that left the
    * review gate drop out); the aggregated needs-you notification lists them
    * all. One stubborn captcha never stalls the batch — the queue advances. */
-  /** The owner skip decision (r42): the per-job captcha solve-attempt count —
-   * the evidence in the skip reason ("N× confirmed"). */
-  private captchaAttempts = new Map<string, number>();
   /** r18 re-drive (#434): the exact fill plan of the run currently parked at
    * awaiting-review — mapped field ids/values + resume paths + the recorded
    * URL. doSubmit's recovery replays it to rebuild the reviewed form when the
@@ -2093,14 +2098,6 @@ export class ApplyAgent {
     // would stall the submit 60-180s and pay twice for the same widget). A
     // fresh page / re-drive starts empty and re-solves normally.
     if (await hasInjectedCaptchaToken(page, widget.kind)) return { solved: true, skipReason: null };
-    if (!apiKey) {
-      // The owner skip decision (r42): with no solver key the captcha is
-      // unsolvable by construction — skip with the class as the reason.
-      return {
-        solved: false,
-        skipReason: `${this.captchaClassLabel(widget)} — solver unsolvable, 1× confirmed (no solver key configured)`
-      };
-    }
     // r32 (r25b #434): the per-ATS job-class override — a known-ATS flavor
     // PINS the job class (the r21diag measurement: the widget class is
     // per-site constant), bypassing the render-evidence refusal when the
@@ -2134,87 +2131,57 @@ export class ApplyAgent {
       });
       return { solved: false, skipReason: null };
     }
-    const pageUrl = page.url();
-    this.deps.onActivity?.({
-      executionId: jobId,
-      type: 'tool_call',
-      operation: 'captchaSolve',
-      detail: '2Captcha auto-solve started'
+    // r42: THE SOLVER CHAIN — the local OhMyCaptcha (self-hosted, free) FIRST
+    // (at most one attempt; JOBLY_CAPTCHA_SOLVER_URL unset → the local leg is
+    // skipped entirely) → the 2Captcha account (the paid fallback) → both
+    // failing produces the skip reason (the owner skip decision, r42: the
+    // #489 skip-and-advance, unchanged). The solved token is injected inside
+    // the chain (the same injection point as before) and the budget split is
+    // reported through onCaptchaSolved.
+    const chain = await solveCaptchaChain({
+      widget: pinned,
+      page: page as never,
+      solverUrl: this.deps.ohmySolverUrl?.() ?? null,
+      twoCaptchaKey: apiKey,
+      solveTwoCaptcha: async () => {
+        const pageUrl = page.url();
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_call',
+          operation: 'captchaSolve',
+          detail: '2Captcha auto-solve started (the local solver did not produce a token)'
+        });
+        // r18: the solver's own default is 240s — the explicit deadline here
+        // overrode the bump on every production call until r18 fixed it.
+        const token = await solveCaptcha({
+          apiKey: apiKey!,
+          kind: pinned.kind,
+          sitekey: pinned.sitekey,
+          pageUrl,
+          recaptchaV3: pinned.recaptchaV3 === true,
+          enterprise: pinned.enterprise === true,
+          checkbox: pinned.checkbox === true,
+          action: pinned.action,
+          deadlineMs: this.deps.captchaSolverOptions?.deadlineMs,
+          pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs
+        });
+        return token;
+      },
+      pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs,
+      deadlineMs: this.deps.captchaSolverOptions?.deadlineMs ?? 180_000
     });
-    const attempts = (this.captchaAttempts.get(jobId) ?? 0) + 1;
-    this.captchaAttempts.set(jobId, attempts);
-    try {
-      const token = await solveCaptcha({
-        apiKey,
-        kind: pinned.kind,
-        sitekey: pinned.sitekey,
-        pageUrl,
-        // r18 (#434 gap 2): v3 widgets must submit the v3 job type — 2Captcha
-        // rejects the v2-style job for a score-based recaptcha (~27s live).
-        recaptchaV3: pinned.recaptchaV3 === true,
-        // r23: the ENTERPRISE flavor (grecaptcha.enterprise measured on
-        // Ashby) — flags the in.php job with enterprise=1.
-        enterprise: pinned.enterprise === true,
-        // r31 (r21-diag #434): a checkbox widget gets the enterprise
-        // CHECKBOX job — the solver hard-refuses version=v3 for it.
-        checkbox: pinned.checkbox === true,
-        action: pinned.action,
-        // r18: the solver's own default is 240s — passing a hard 120s here
-        // overrode the bump on every production call.
-        deadlineMs: this.deps.captchaSolverOptions?.deadlineMs,
-        pollIntervalMs: this.deps.captchaSolverOptions?.pollIntervalMs
-      });
-      const injected = await injectCaptchaToken(page, widget.kind, token);
-      if (!injected) {
-        return {
-          solved: false,
-          skipReason: this.captchaSkipReason(pinned, jobId, attempts, 'the token injection refused')
-        };
-      }
+    if (chain.solved) {
+      const via = chain.solver === 'local' ? 'the local OhMyCaptcha solver (self-hosted, free)' : '2Captcha';
       this.deps.onActivity?.({
         executionId: jobId,
         type: 'tool_completed',
         operation: 'captchaSolve',
-        detail: 'CAPTCHA solved automatically via 2Captcha'
+        detail: `CAPTCHA solved automatically via ${via}`
       });
+      this.deps.onCaptchaSolved?.(chain.solver as 'local' | '2captcha', jobId);
       return { solved: true, skipReason: null };
-    } catch (err) {
-      // Hard rule: the API key never reaches any surface — scrub the error.
-      const reason = redactCaptchaSecrets(String((err as Error).message ?? err));
-      this.deps.onActivity?.({
-        executionId: jobId,
-        type: 'tool_failed',
-        operation: 'captchaSolve',
-        detail: `2Captcha auto-solve failed — falling back to manual solve (${reason})`
-      });
-      return {
-        solved: false,
-        skipReason: this.captchaSkipReason(pinned, jobId, attempts, reason)
-      };
     }
-  }
-
-  /** The captcha class in the owner-decision vocabulary (r42). */
-  private captchaClassLabel(widget: CaptchaWidget): string {
-    if (widget.kind === 'recaptcha') {
-      if (widget.checkbox && widget.enterprise) return 'recaptcha enterprise checkbox';
-      if (widget.checkbox) return 'recaptcha checkbox';
-      if (widget.recaptchaV3) return 'recaptcha v3 score-based';
-      if (widget.enterprise) return 'recaptcha enterprise';
-      return 'recaptcha';
-    }
-    return widget.kind; // hcaptcha / turnstile
-  }
-
-  /** The skip reason per the owner decision (r42): the captcha class + the
-   * evidence (the attempt count + the scrubbed solver error). */
-  private captchaSkipReason(
-    widget: CaptchaWidget,
-    jobId: string,
-    attempts: number,
-    evidence: string
-  ): string {
-    return `${this.captchaClassLabel(widget)} — solver unsolvable, ${attempts}× confirmed (${evidence})`;
+    return { solved: false, skipReason: chain.skipReason };
   }
 
   /** User clicked Continue in the blocker modal — release the paused run. */
