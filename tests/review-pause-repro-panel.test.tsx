@@ -46,18 +46,21 @@ describe('repro features-6: remembered answers never reach the current applicati
   });
 });
 
-// ux-4: Remember gives no confirmation.
+// ux-4: Remember gives confirmation. r44 (#463) live-measured revision: the
+// input KEEPS the typed value after Remember — clearing it emptied the submit
+// payload and the gate refused with "needs-human: required field(s) … have no
+// answer" on exactly the Remembered fields. Saved ✓ + the disabled Remember
+// button are the confirmation; the visible value is what Submit will carry.
 describe('repro ux-4: no confirmation after Remember', () => {
-  it('shows Saved confirmation and clears the input after a successful learn', async () => {
+  it('shows Saved confirmation and keeps the value in the input after a successful learn', async () => {
     const onLearn = vi.fn().mockResolvedValue({ ok: true });
     render(<ApplyPanel queue={QUEUE} review={REVIEW} onSubmit={() => {}} onLearn={onLearn} />);
     const input = screen.getByPlaceholderText('Your answer…') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'Great team and stack.' } });
     fireEvent.click(screen.getByText('Remember'));
     await waitFor(() => {
-      // Expected: visible confirmation + cleared input. Actual (bug): nothing.
       expect(screen.getByText('Saved ✓')).toBeTruthy();
-      expect(input.value).toBe('');
+      expect(input.value).toBe('Great team and stack.');
     });
   });
 });
