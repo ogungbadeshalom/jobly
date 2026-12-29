@@ -95,6 +95,21 @@ describe('mapField', () => {
     const m = mapField(greenhouseFixture()[7], PROFILE, noopLookup);
     expect(m.value).toBe('C:/Users/ada/resume.pdf');
   });
+
+  // Issue #506: the C.Q store and the answer library are DIFFERENT sources —
+  // the journal/review card must be able to say `store` vs `library`, so a
+  // C.Q hit maps with its own source instead of the learned one.
+  it('maps a C.Q hit with source cq (distinct from the answer library)', () => {
+    const q = greenhouseFixture()[6];
+    const m = mapField(
+      q,
+      PROFILE,
+      noopLookup,
+      (question) => (question.includes('Node.js') ? '7' : null)
+    );
+    expect(m.value).toBe('7');
+    expect(m.source).toBe('cq');
+  });
 });
 
 describe('mapForm', () => {

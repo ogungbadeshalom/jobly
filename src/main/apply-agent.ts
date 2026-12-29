@@ -40,7 +40,8 @@ import {
   formatUnansweredRequired
 } from './field-mapping';
 import type { ProfileRegistry } from './profile-registry';
-import { ApplyStore, ReviewPayload, ApplicationRow } from './apply-queue';
+import { classifyQuestion, draftAnswers, isSignatureField } from './answer-draft';
+import { ApplyStore, ReviewPayload, ApplicationRow, AnswerSourceEntry } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
 import type { ActivityType } from './agent-activity';
 
@@ -557,6 +558,14 @@ export interface AgentDeps {
   /** C.Q ("Commonly Asked Questions") lookup — user-entered Q&A for fields
    * the AI cannot infer. Checked after profile fields, before learned answers. */
   cqLookup?: (question: string) => string | null;
+  /** Issue #506: persist an answer into the library after use — the AI's
+   * drafts land here, so the next form asking the same thing fills from the
+   * library with no AI call and no gate. */
+  persistAnswer?: (question: string, answer: string) => void;
+  /** Issue #506: the answer-source log — one entry per non-profile answer
+   * (store | library | ai-drafted, + the draft's evidence). The journal and
+   * the per-job log read this. */
+  onAnswerSources?: (jobId: string, entries: AnswerSourceEntry[]) => void;
   /** Called when the agent pauses for review (per-job). */
   onReview: (payload: ReviewPayload) => void;
   /** Called on queue state changes so the UI can update. The row (freshly
@@ -1633,6 +1642,107 @@ export class ApplyAgent {
       const tier2Ids = new Set(Object.keys(tier2Values));
       const finalUnmapped = stillUnmapped.filter((f) => !tier2Ids.has(f.id));
 
+      // ── TIER 2.5 (issue #506): the answer library's miss path ──
+      // Questions nothing could answer get an AI-drafted answer (the owner's
+      // full-auto policy A: including personal/legal facts) — typed by
+      // question class, drafted ONLY from the stored profile + resume, no
+      // invented facts (validated in answer-draft, not trusted to the
+      // prompt). The draft FILLS the form — the gate stops only on what
+      // drafting could not answer — persists into the library after use, and
+      // every non-profile answer's source is logged. Signature / attestation
+      // labels NEVER reach drafting: the AI never signs anything.
+      const aiMapped: { field: FormField; value: string; source: 'ai-drafted' }[] = [];
+      const draftedPayload: NonNullable<ReviewPayload['drafted']> = [];
+      const answerSources: AnswerSourceEntry[] = [];
+      // Issue #506: the review card's source annotation for the mapped fills
+      // — the C.Q store and the answer library are distinct sources (store |
+      // library), and a settings-store hit re-resolves with the SAME
+      // precedence the fill used.
+      const resolveMappedSource = (m: (typeof mapped)[number]): 'profile' | 'store' | 'library' => {
+        if (m.source === 'cq') return 'store';
+        if (m.source === 'learned') {
+          const hit =
+            this.deps.settingsLookup?.(m.field.label) ??
+            this.deps.settingsLookup?.(greenhouseLabel(m.field));
+          return hit != null && hit !== '' ? 'store' : 'library';
+        }
+        return 'profile';
+      };
+      for (const m of mapped) {
+        const src = resolveMappedSource(m);
+        if (src === 'profile') continue;
+        answerSources.push({
+          question: greenhouseLabel(m.field) || m.field.label || m.field.id,
+          answer: m.value ?? '',
+          source: src,
+          evidence: []
+        });
+      }
+      const draftCandidates = finalUnmapped.filter((f) => {
+        if (f.type === 'file') return false;
+        // dedicated flows own these — never drafted
+        if (
+          isCoverLetterField({
+            id: f.id,
+            label: f.label ?? '',
+            nameAttr: f.nameAttr ?? '',
+            ariaLabel: null,
+            placeholder: null,
+            type: f.type,
+            options: []
+          })
+        ) {
+          return false;
+        }
+        if (detectOtpField(f) || detectCaptchaField(f)) return false;
+        return !isSignatureField(greenhouseLabel(f) || f.label || f.id);
+      });
+      if (draftCandidates.length > 0) {
+        this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'answerDraft' });
+        const rp = await this.deps.getResumeProfile?.().catch(() => null);
+        const draftModel = resolveLocateModel(this.deps.locateModelPrefs?.() ?? {});
+        const callLLM = this.deps.llmCall ?? makeLlmCall({ model: draftModel });
+        const res = await draftAnswers(
+          draftCandidates.map((f) => {
+            const label = greenhouseLabel(f) || f.label || f.id;
+            return {
+              id: f.id,
+              question: label,
+              questionClass: classifyQuestion(label, f.options),
+              options: f.options
+            };
+          }),
+          { profile: profile as unknown as Record<string, unknown>, resumeText: rp?.text ?? '' },
+          callLLM
+        );
+        const draftedById = new Map(res.drafts.map((d) => [d.id, d]));
+        for (const f of draftCandidates) {
+          const label = greenhouseLabel(f) || f.label || f.id;
+          const d = draftedById.get(f.id);
+          if (d) {
+            aiMapped.push({ field: f, value: d.answer, source: 'ai-drafted' });
+            draftedPayload.push({ id: f.id, label, value: d.answer, options: f.options, evidence: d.evidence });
+            // persist after use — the next form asking the same thing fills
+            // from the library with no AI call and no gate
+            this.deps.persistAnswer?.(label, d.answer);
+            answerSources.push({ question: label, answer: d.answer, source: 'ai-drafted', evidence: d.evidence });
+          } else {
+            // the draft declined or failed validation — the question stays
+            // for the review card (graceful degradation, no wedge)
+            answerSources.push({ question: label, answer: null, source: 'ai-drafted', evidence: [] });
+          }
+        }
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: aiMapped.length > 0 ? 'tool_completed' : 'tool_failed',
+          operation: 'answerDraft',
+          detail:
+            aiMapped.length > 0
+              ? `${aiMapped.length} answer(s) drafted by AI from your profile/resume`
+              : res.error ?? 'no answer could be drafted — the question stays for your review'
+        });
+      }
+
       let fillOk = false;
       // Item 3: Workday rerender probe — the virtualized DOM re-renders
       // between hops, so a just-scraped field can vanish before its fill.
@@ -1650,7 +1760,7 @@ export class ApplyAgent {
         const field = scrape.fields.find((f) => f.id === fieldId)!;
         return { field, value, source: 'profile' as const };
       });
-      const allMappedUnfiltered = [...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped];
+      const allMappedUnfiltered = [...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped, ...aiMapped];
       // Endurance find: the tiers overlap — recipe + resolver + LLM can map
       // the SAME field id, so allMapped carried duplicate entries and the
       // fill loop (and lastFillPlan) reported/filled the same field twice.
@@ -1929,26 +2039,34 @@ export class ApplyAgent {
       // "unanswered required" list.
       const answeredIds = new Set(allMapped.map((m) => m.field.id));
       const unansweredRequired = unansweredRequiredFields(scrape.fields, answeredIds);
+      const draftedIds = new Set(draftedPayload.map((d) => d.id));
       const payload: ReviewPayload = {
         jobId,
         fields: mapped.map((m) => ({
           key: m.field.id,
           label: greenhouseLabel(m.field),
-          value: m.value ?? ''
+          value: m.value ?? '',
+          source: resolveMappedSource(m)
         })),
-        unmapped: finalUnmapped.map((f) => ({
-          id: f.id,
-          label: greenhouseLabel(f) || f.id,
-          // Issue #432: option values belong on the choices, not the label.
-          options: f.options
-        })),
+        unmapped: finalUnmapped
+          // Issue #506: a drafted question left the unmapped section — it
+          // renders in the drafted block (pre-filled), and the full-auto
+          // gate's askUserLabels must not stop on it anymore.
+          .filter((f) => !draftedIds.has(f.id))
+          .map((f) => ({
+            id: f.id,
+            label: greenhouseLabel(f) || f.id,
+            // Issue #432: option values belong on the choices, not the label.
+            options: f.options
+          })),
         screenshot,
         unansweredRequired,
         // Issue #157: memory-derived company context, shown in the review
         // panel so the user sees what the agent knows before submitting.
         companyContext: companyContext || null,
         formTarget: { url: page.url(), title: pageTitle },
-        tailoredResume
+        tailoredResume,
+        drafted: draftedPayload
       };
       if (unansweredRequired.length > 0) {
         this.deps.onActivity?.({
@@ -1976,8 +2094,17 @@ export class ApplyAgent {
         coverLetterPath: profile.coverLetterPath ?? null,
         resumeFieldId: scrape.fields.find((f) => f.type === 'file')?.id ?? null,
         requiredIds: scrape.fields.filter((f) => f.required).map((f) => f.id),
-        reviewIds: [...payload.fields.map((f) => f.key), ...payload.unmapped.map((u) => u.id)]
+        reviewIds: [
+          ...payload.fields.map((f) => f.key),
+          ...payload.unmapped.map((u) => u.id),
+          ...draftedPayload.map((d) => d.id)
+        ]
       };
+      // Issue #506: the answer-source log — the journal reads the source of
+      // every non-profile answer (store | library | ai-drafted + evidence).
+      if (answerSources.length > 0) {
+        this.deps.onAnswerSources?.(jobId, answerSources);
+      }
       applyStore.setState(jobId, 'awaiting-review');
       this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
 

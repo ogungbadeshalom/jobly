@@ -34,6 +34,9 @@ export interface ReviewFieldView {
   key: string;
   label: string;
   value: string;
+  /** Issue #506: where this answer came from — the card shows the source
+   * (saved answers / answer library / AI-drafted). Absent for profile fills. */
+  source?: 'profile' | 'store' | 'library' | 'ai-drafted';
 }
 
 export interface ReviewPayloadView {
@@ -54,6 +57,10 @@ export interface ReviewPayloadView {
    * (the owner approves what goes out) or the fallback note (the original
    * attaches when tailoring fails). */
   tailoredResume?: { mode: 'tailored' | 'original'; note?: string };
+  /** Issue #506: AI-drafted answers, already filled on the form — shown
+   * pre-filled for after-the-fact review; the owner's edit wins and updates
+   * the library. */
+  drafted?: { id: string; label: string; value: string; options?: string[]; evidence: string[] }[];
 }
 
 /** Actify replication §1.4-1: last run's counts recovered from the durable
@@ -178,7 +185,10 @@ export function ApplyPanel({
   // payload; the remembered library (`saved`) legitimately carries over.
   const reviewedJobId = review?.jobId ?? null;
   useEffect(() => {
-    setAnswers({});
+    // Issue #506: AI-drafted answers PRE-FILL their inputs — the owner
+    // reviews/edits after the fact; the draft (or the owner's edit) rides
+    // the submit and wins over the page fill.
+    setAnswers(Object.fromEntries((review?.drafted ?? []).map((d) => [d.id, d.value])));
   }, [reviewedJobId]);
   // Issue #32 (ux-4): optimistic confirmation once a Remember save succeeds,
   // and a per-question error when it does not.
@@ -515,11 +525,86 @@ export function ApplyPanel({
               {review.fields.map((f) => (
                 <tr key={f.key}>
                   <td className="apply-field-label">{f.label}</td>
-                  <td className="apply-field-value">{f.value}</td>
+                  <td className="apply-field-value">
+                    {f.value}
+                    {f.source && f.source !== 'profile' && (
+                      <span
+                        className={`apply-source-chip source-${f.source}`}
+                        data-testid={`field-source-${f.key}`}
+                      >
+                        {f.source === 'store'
+                          ? 'from your saved answers'
+                          : f.source === 'library'
+                            ? 'from your answer library'
+                            : 'AI-drafted'}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {/* Issue #506: AI-drafted answers for after-the-fact review —
+              pre-filled, editable; the owner's edit wins and can be saved
+              over the library entry with Remember. */}
+          {review.drafted && review.drafted.length > 0 && (
+            <div className="apply-drafted">
+              <p>AI-drafted answers — review and edit before submitting:</p>
+              {review.drafted.map((d) => (
+                <div key={d.id} className="apply-question apply-drafted-question" data-testid={`drafted-${d.id}`}>
+                  <label>{d.label}</label>
+                  {d.options && d.options.length > 0 && (
+                    <span
+                      className="apply-question-options"
+                      data-testid={`draft-options-${d.id}`}
+                    >
+                      {d.options.join(' / ')}
+                    </span>
+                  )}
+                  <span className="apply-source-chip source-ai-drafted" data-testid={`draft-source-${d.id}`}>
+                    AI-drafted
+                  </span>
+                  {d.evidence.length > 0 && (
+                    <span className="apply-draft-evidence" data-testid={`draft-evidence-${d.id}`}>
+                      evidence: {d.evidence.join('; ')}
+                    </span>
+                  )}
+                  <input
+                    value={answers[d.id] ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setAnswers((prev) => ({ ...prev, [d.id]: v }));
+                      if (v) {
+                        setSaved((prev) => ({ ...prev, [d.id]: false }));
+                        setLearnError((prev) => ({ ...prev, [d.id]: '' }));
+                      }
+                    }}
+                    placeholder={
+                      saved[d.id] ? 'Saved ✓ — your answer will be applied' : 'AI-drafted — edit if needed'
+                    }
+                  />
+                  <button
+                    className="apply-learn"
+                    disabled={!answers[d.id] || saved[d.id]}
+                    onClick={() => void learn(d)}
+                  >
+                    Remember
+                  </button>
+                  {saved[d.id] && (
+                    <span className="apply-saved" role="status">
+                      Saved ✓
+                    </span>
+                  )}
+                  {learnError[d.id] && (
+                    <span className="apply-learn-error" role="alert">
+                      {learnError[d.id]}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {review.unmapped.length > 0 && (
             <div className="apply-unmapped">
