@@ -1,0 +1,11 @@
+import { readFileSync } from 'node:fs';
+const f = process.argv[2];
+const text = readFileSync(f, 'utf8');
+const arrFn = text.match(/function (_0x[0-9a-f]+)\(\)\{(var|const|let) (_0x[0-9a-f]+)=\[/);
+console.log('array fn:', arrFn && [arrFn[1], arrFn[2], arrFn[3]]);
+const tryIdx = text.indexOf('try{');
+console.log('try snippet:', JSON.stringify(text.slice(tryIdx, tryIdx + 400)));
+const decM = text.match(/function (_0x[0-9a-f]+)\(_0x[0-9a-f]+,_0x[0-9a-f]+\)\{_0x[0-9a-f]+=_0x[0-9a-f]+-(0x[0-9a-f]+);/);
+console.log('decoder:', decM && [decM[1], decM[2]]);
+const tail = text.match(/\}\(_0x[0-9a-f]+,(0x[0-9a-f]+)\)\)/);
+console.log('tail:', tail && tail[1]);
