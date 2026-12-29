@@ -136,6 +136,7 @@ export default function OnboardingWizard(props: {
             <label htmlFor="ob-name">Full name</label>
             <input
               id="ob-name"
+              autoComplete="name"
               value={profile.name}
               onChange={(e) => setProfile({ ...profile, name: e.target.value })}
             />
@@ -143,18 +144,23 @@ export default function OnboardingWizard(props: {
             <input
               id="ob-email"
               type="email"
+              autoComplete="email"
+              spellCheck={false}
               value={profile.email}
               onChange={(e) => setProfile({ ...profile, email: e.target.value })}
             />
             <label htmlFor="ob-phone">Phone</label>
             <input
               id="ob-phone"
+              type="tel"
+              autoComplete="tel"
               value={profile.phone}
               onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
             />
             <label htmlFor="ob-location">Location</label>
             <input
               id="ob-location"
+              autoComplete="off"
               value={profile.location}
               onChange={(e) => setProfile({ ...profile, location: e.target.value })}
             />

@@ -389,11 +389,13 @@ export default function SettingsModal(props: {
         </div>
         <div className="settings-body">
           <div className="tab-list" role="tablist" aria-label="Settings sections">
-            {TABS.map((t) => (
+            {TABS.map((t, i) => (
               <button
                 key={t}
                 role="tab"
+                id={`settings-tab-${i}`}
                 aria-selected={tab === t}
+                aria-controls="settings-tab-panel"
                 className={`tab-btn ${tab === t ? 'active' : ''}`}
                 onClick={() => setTab(t)}
               >
@@ -405,7 +407,12 @@ export default function SettingsModal(props: {
               </button>
             ))}
           </div>
-          <div className="tab-panel" role="tabpanel">
+          <div
+            className="tab-panel"
+            role="tabpanel"
+            id="settings-tab-panel"
+            aria-labelledby={`settings-tab-${Math.max(0, TABS.indexOf(tab as (typeof TABS)[number]))}`}
+          >
             {saveMsg && (
               <div className="save-flash" role="status">
                 {saveMsg}
@@ -419,6 +426,7 @@ export default function SettingsModal(props: {
                 <label htmlFor="pf-name">Full name</label>
                 <input
                   id="pf-name"
+                  autoComplete="name"
                   value={profileDraft.name}
                   onChange={(e) => setProfileDraft({ ...profileDraft, name: e.target.value })}
                 />
@@ -426,18 +434,23 @@ export default function SettingsModal(props: {
                 <input
                   id="pf-email"
                   type="email"
+                  autoComplete="email"
+                  spellCheck={false}
                   value={profileDraft.email}
                   onChange={(e) => setProfileDraft({ ...profileDraft, email: e.target.value })}
                 />
                 <label htmlFor="pf-phone">Phone</label>
                 <input
                   id="pf-phone"
+                  type="tel"
+                  autoComplete="tel"
                   value={profileDraft.phone}
                   onChange={(e) => setProfileDraft({ ...profileDraft, phone: e.target.value })}
                 />
                 <label htmlFor="pf-location">Location</label>
                 <input
                   id="pf-location"
+                  autoComplete="off"
                   value={profileDraft.location}
                   onChange={(e) => setProfileDraft({ ...profileDraft, location: e.target.value })}
                 />
@@ -515,6 +528,8 @@ export default function SettingsModal(props: {
                 <label htmlFor="em-host">IMAP host</label>
                 <input
                   id="em-host"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={emailDraft.host}
                   onChange={(e) => setEmailDraft({ ...emailDraft, host: e.target.value })}
                   placeholder="imap.gmail.com"
@@ -523,12 +538,17 @@ export default function SettingsModal(props: {
                 <input
                   id="em-port"
                   type="number"
+                  inputMode="numeric"
+                  autoComplete="off"
                   value={emailDraft.port}
                   onChange={(e) => setEmailDraft({ ...emailDraft, port: e.target.value })}
                 />
                 <label htmlFor="em-user">Email address</label>
                 <input
                   id="em-user"
+                  type="email"
+                  autoComplete="email"
+                  spellCheck={false}
                   value={emailDraft.user}
                   onChange={(e) => setEmailDraft({ ...emailDraft, user: e.target.value })}
                 />
@@ -536,6 +556,7 @@ export default function SettingsModal(props: {
                 <input
                   id="em-pass"
                   type="password"
+                  autoComplete="new-password"
                   value={emailDraft.password}
                   onChange={(e) => setEmailDraft({ ...emailDraft, password: e.target.value })}
                   placeholder={
@@ -660,6 +681,8 @@ export default function SettingsModal(props: {
                 <label htmlFor="lic-key">License key</label>
                 <input
                   id="lic-key"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={licenseKey}
                   onChange={(e) => setLicenseKey(e.target.value)}
                   placeholder="Paste your license key"
@@ -782,6 +805,9 @@ export default function SettingsModal(props: {
                 <input
                   id="memory-url"
                   data-testid="memory-url"
+                  type="url"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={memoryUrl}
                   placeholder="https://your-vps:8005"
                   onChange={(e) => setMemoryUrlDraft(e.target.value)}
