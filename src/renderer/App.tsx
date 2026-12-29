@@ -322,6 +322,8 @@ export default function App(): React.ReactElement {
     setAnalyticsOpen(false);
     setInboxOpen(true);
   };
+  // UI round 2 #3: right-click context menu on a sidebar conversation.
+  const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
   // Audit #516: the context menu was mouse-only dismissible — Escape closes it.
   useEffect(() => {
     if (!contextMenu) return undefined;
@@ -331,8 +333,6 @@ export default function App(): React.ReactElement {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [contextMenu]);
-  // UI round 2 #3: right-click context menu on a sidebar conversation.
-  const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
   // Sidebar round: chat search filter, inline rename state, collapse state.
   const [chatFilter, setChatFilter] = useState('');
   const [renamingId, setRenamingId] = useState<number | null>(null);
