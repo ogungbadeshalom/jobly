@@ -1905,3 +1905,38 @@ body {
 .rss-btn-danger { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
 .rss-btn-danger:hover { border-color: var(--danger); }
 .rss-body { margin-top: 10px; }
+
+/* ── Audit #516: motion + scroll containment compliance ── */
+/* Global prefers-reduced-motion guard. Every animation/transition not already
+   individually guarded (hero cycle, tab icons, shad close) collapses to
+   near-instant here: entrance animations (jobs-modal-in, status-line-in,
+   shad-dialog-in, shad-menu-in), width transitions (sidebar), and the infinite
+   pulses (activity-pulse, run-indicator-pulse) all stop moving. No effect on
+   the default-motion rendering. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* Modals/panels/drawers scroll internally — keep the wheel/chain from bleeding
+   through to the page behind them. */
+.jobs-list,
+.tab-panel,
+.analytics-body,
+.activity-list,
+.onboarding-modal,
+.applications-view {
+  overscroll-behavior: contain;
+}
+/* Audit #516: the Analytics chat-history rows became real <button>s — the
+   shared class carries the row look; these resets make the button form match
+   the previous li rendering exactly (full-width, left-aligned, inherited font). */
+button.analytics-chat-row {
+  width: 100%;
+  font-family: inherit;
+  text-align: left;
+}

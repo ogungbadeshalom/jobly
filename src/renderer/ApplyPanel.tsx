@@ -620,7 +620,9 @@ export function ApplyPanel({
               )}
               {review.unmapped.map((q) => (
                 <div key={q.id} className="apply-question">
-                  <label>{q.label}</label>
+                  {/* Audit #516: label ↔ input association (htmlFor/id) so the
+                      label is clickable and announced with the field. */}
+                  <label htmlFor={`review-q-${q.id}`}>{q.label}</label>
                   {/* Issue #432: a choice-group question shows its option
                       values with the question — the reviewer sees the real
                       choices instead of option values posing as questions. */}
@@ -633,6 +635,7 @@ export function ApplyPanel({
                     </span>
                   )}
                   <input
+                    id={`review-q-${q.id}`}
                     value={answers[q.id] ?? ''}
                     onChange={(e) => {
                       const v = e.target.value;

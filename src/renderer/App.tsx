@@ -324,6 +324,15 @@ export default function App(): React.ReactElement {
   };
   // UI round 2 #3: right-click context menu on a sidebar conversation.
   const [contextMenu, setContextMenu] = useState<{ id: number; title: string; x: number; y: number } | null>(null);
+  // Audit #516: the context menu was mouse-only dismissible — Escape closes it.
+  useEffect(() => {
+    if (!contextMenu) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [contextMenu]);
   // Sidebar round: chat search filter, inline rename state, collapse state.
   const [chatFilter, setChatFilter] = useState('');
   const [renamingId, setRenamingId] = useState<number | null>(null);
@@ -1207,6 +1216,8 @@ export default function App(): React.ReactElement {
             <img
               src={logoUrl}
               alt="Jobly logo"
+              width={20}
+              height={20}
               className="sidebar-logo"
               data-testid="sidebar-logo"
             />
@@ -1464,7 +1475,7 @@ export default function App(): React.ReactElement {
         <div className="messages" ref={listRef}>
           {messages.length === 0 && (
             <div className="empty-state" data-testid="empty-state">
-              <img src={logoUrl} alt="Jobly logo" className="empty-logo" data-testid="empty-logo" />
+              <img src={logoUrl} alt="Jobly logo" width={44} height={44} className="empty-logo" data-testid="empty-logo" />
               <HeroCycle phrases={EMPTY_PHRASES} testId="empty-headline" />
               <div className="empty-subline" data-testid="empty-subline">
                 Ask about roles, get resume feedback, or track your applications.
@@ -1547,6 +1558,7 @@ export default function App(): React.ReactElement {
         <div className="composer">
           <textarea
             value={input}
+            aria-label="Message Jobly"
             placeholder={modalOpen ? 'Close the open dialog to chat…' : 'Message Jobly…'}
             disabled={modalOpen}
             aria-disabled={modalOpen ? 'true' : undefined}
@@ -1652,7 +1664,7 @@ export default function App(): React.ReactElement {
       {/* Issue #123: human-in-the-loop blocker — CAPTCHA to solve in the
           visible browser window, or OTP not found. Continue releases the run. */}
       {applyBlocker && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" data-testid="apply-blocker-modal">
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Application blocked" data-testid="apply-blocker-modal">
           <div className="modal" style={{ width: 420, maxWidth: '90vw', padding: 22 }}>
             <h2 style={{ fontSize: 17, fontWeight: 600, marginBottom: 10 }}>
               {applyBlocker.kind === 'captcha'
@@ -1868,15 +1880,20 @@ export default function App(): React.ReactElement {
                 ) : (
                   <ul className="analytics-chats-list">
                     {conversations.map((c) => (
-                      <li
-                        className="analytics-chat-row"
-                        key={c.id}
-                        onClick={() => {
-                          setAnalyticsOpen(false);
-                          openConversation(c.id);
-                        }}
-                      >
-                        <span className="analytics-chat-title">{c.title || 'Untitled chat'}</span>
+                      <li key={c.id}>
+                        {/* Audit #516: rows were <li onClick> — a chat jump is
+                            navigation, so it is a real <button> now (keyboard
+                            reachable, screen-reader announced). */}
+                        <button
+                          type="button"
+                          className="analytics-chat-row"
+                          onClick={() => {
+                            setAnalyticsOpen(false);
+                            openConversation(c.id);
+                          }}
+                        >
+                          <span className="analytics-chat-title">{c.title || 'Untitled chat'}</span>
+                        </button>
                       </li>
                     ))}
                   </ul>
