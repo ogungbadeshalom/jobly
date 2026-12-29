@@ -1,5 +1,11 @@
 # RESEARCH — the Actify AI approach (the owner's extracted build)
 
+> **Superseded on the method question (2026-12-29):** the string tables this pass could not
+> decode were decoded statically in the follow-up — see
+> `docs/RESEARCH-actify-form-fill-method.md`. The method **was** recoverable: a bundled Python
+> nodriver agent driving the user's real Chrome. This doc's console-architecture findings
+> (§3.1–3.3) stand; its "no form-filling implementation / unrecoverable" headline does not.
+
 *Research date: 2026-12-28. Materials: `C:\Users\NEW USER\Desktop\REA ACTIFY\` —
 `actify-extracted/` (the Electron build: `dist/`, `dist-electron/`, `node_modules/`,
 `package.json`), `rea/` (the REA analysis tooling), `actify-evidence.json` (EMPTY — 0 bytes),
