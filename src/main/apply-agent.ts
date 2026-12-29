@@ -29,6 +29,7 @@ import {
   findApplyCandidateOnPage,
   POST_SUBMIT_EVIDENCE_SCRIPT,
   submitEvidenceVerdict,
+  formatSubmitPosts,
   REQUIRED_EMPTY_SCRIPT
 } from './driver';
 import {
@@ -2663,71 +2664,118 @@ export class ApplyAgent {
       }
     }
     const preClickUrl = page.url();
-    let clicked: { ok: boolean; error?: string };
-    try {
-      clicked = await clickSubmit(page);
-    } catch (err) {
-      clicked = { ok: false, error: String((err as Error).message ?? err) };
-    }
-    if (!clicked.ok) {
-      applyStore.setState(jobId, 'failed', clicked.error ?? 'submit click failed');
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-      return;
-    }
-    // PR-C §3 two-phase submit, extended by #451 (r20): the click is OUT —
-    // but a click completing the path is NOT evidence the ATS accepted the
-    // POST (r20's ledger said "Submitted ✓" while the live form sat filled
-    // and unposted). Before recording `submitted`, the live page must show
-    // EVIDENCE — navigation, DOM success markers, or the form's absence with
-    // no validation errors. Anything unverifiable is UNKNOWN_SUBMIT.
-    try {
-      await Promise.resolve(
-        page.waitForLoadState?.('domcontentloaded', { timeout: 10_000 })
-      ).catch(() => {});
-      if (page.isClosed?.()) {
-        throw new Error('page died after the submit click');
+    // Round-43 (#463 verify): capture the submit window's POST responses —
+    // the DOM verdict alone left the cbs APAC row unverifiable (the ledger
+    // said unknown-submit with no network facts to read). The captured POSTs
+    // ride BESIDE the DOM verdict — the DOM stays the decider.
+    const submitPosts: Array<{ url: string; status: number }> = [];
+    const onResponse = (res: unknown): void => {
+      try {
+        if (submitPosts.length >= 50) return; // bound the buffer — format caps at 3
+        const r = res as { url(): string; status(): number; request(): { method(): string } };
+        if (String(r.request?.()?.method?.() ?? '').toUpperCase() !== 'POST') return;
+        submitPosts.push({ url: r.url(), status: r.status() });
+      } catch {
+        // response object already released — skip
       }
-      const evidence = await Promise.resolve(
-        page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
-      ).catch(() => null);
-      let verdict = submitEvidenceVerdict(preClickUrl, evidence as never);
-      // r38 #480 (HIGH): the evidence check runs BEFORE validation condemns.
-      // A 'failed' verdict gets ONE delayed re-probe: SPAs render the
-      // confirmation asynchronously (r38: a real 201 POST + "All done!" on
-      // Recruitee rendered after the first probe, while the stale form's
-      // validation chips were still in the DOM — a REAL submission recorded
-      // as failed, the inverse of #451). Only a CONFIRMED re-failed verdict —
-      // no submission evidence on the re-probe either — fails the row; an
-      // uncertain re-probe becomes unknown-submit (verify manually), never a
-      // false failed.
-      if (verdict.kind === 'failed') {
-        await new Promise((r) => setTimeout(r, this.deps.evidenceReprobeDelayMs ?? 2_500));
-        const reEvidence = await Promise.resolve(
-          page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
-        ).catch(() => null);
-        const reVerdict = submitEvidenceVerdict(preClickUrl, reEvidence as never);
-        if (reVerdict.kind !== 'failed') verdict = reVerdict;
+    };
+    if (typeof (page as { on?: unknown }).on === 'function') {
+      (page as { on: (e: string, l: never) => unknown }).on('response', onResponse as never);
+    }
+    try {
+      let clicked: { ok: boolean; error?: string };
+      try {
+        clicked = await clickSubmit(page);
+      } catch (err) {
+        clicked = { ok: false, error: String((err as Error).message ?? err) };
       }
-      if (verdict.kind === 'failed') {
-        // The form rejected the click client-side (validation errors, still
-        // on the form) — nothing was posted; honest FAILED, retryable.
-        applyStore.setState(jobId, 'failed', verdict.reason ?? 'the form rejected the submission');
+      if (!clicked.ok) {
+        applyStore.setState(jobId, 'failed', clicked.error ?? 'submit click failed');
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
-      if (verdict.kind !== 'submitted') {
-        // Unverifiable → UNKNOWN_SUBMIT (needs verification), never submitted.
-        throw new Error(`no submission evidence after the click — ${verdict.reason ?? 'acceptance unverifiable'}`);
+      // PR-C §3 two-phase submit, extended by #451 (r20): the click is OUT —
+      // but a click completing the path is NOT evidence the ATS accepted the
+      // POST (r20's ledger said "Submitted ✓" while the live form sat filled
+      // and unposted). Before recording `submitted`, the live page must show
+      // EVIDENCE — navigation, DOM success markers, or the form's absence with
+      // no validation errors. Anything unverifiable is UNKNOWN_SUBMIT.
+      try {
+        await Promise.resolve(
+          page.waitForLoadState?.('domcontentloaded', { timeout: 10_000 })
+        ).catch(() => {});
+        if (page.isClosed?.()) {
+          throw new Error('page died after the submit click');
+        }
+        const evidence = await Promise.resolve(
+          page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
+        ).catch(() => null);
+        let verdict = submitEvidenceVerdict(preClickUrl, evidence as never);
+        // r38 #480 (HIGH): the evidence check runs BEFORE validation condemns.
+        // A 'failed' verdict gets ONE delayed re-probe: SPAs render the
+        // confirmation asynchronously (r38: a real 201 POST + "All done!" on
+        // Recruitee rendered after the first probe, while the stale form's
+        // validation chips were still in the DOM — a REAL submission recorded
+        // as failed, the inverse of #451). Only a CONFIRMED re-failed verdict —
+        // no submission evidence on the re-probe either — fails the row; an
+        // uncertain re-probe becomes unknown-submit (verify manually), never a
+        // false failed.
+        if (verdict.kind === 'failed') {
+          await new Promise((r) => setTimeout(r, this.deps.evidenceReprobeDelayMs ?? 2_500));
+          const reEvidence = await Promise.resolve(
+            page.evaluate(POST_SUBMIT_EVIDENCE_SCRIPT)
+          ).catch(() => null);
+          const reVerdict = submitEvidenceVerdict(preClickUrl, reEvidence as never);
+          if (reVerdict.kind !== 'failed') verdict = reVerdict;
+        }
+        if (verdict.kind === 'failed') {
+          // The form rejected the click client-side (validation errors, still
+          // on the form) — nothing was posted; honest FAILED, retryable.
+          const networkNote = formatSubmitPosts(submitPosts);
+          applyStore.setState(
+            jobId,
+            'failed',
+            (verdict.reason ?? 'the form rejected the submission') +
+              (networkNote ? ` — network: ${networkNote}` : '')
+          );
+          this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+          return;
+        }
+        if (verdict.kind !== 'submitted') {
+          // Unverifiable → UNKNOWN_SUBMIT (needs verification), never submitted.
+          throw new Error(`no submission evidence after the click — ${verdict.reason ?? 'acceptance unverifiable'}`);
+        }
+        applyStore.setState(jobId, 'submitted');
+        applyStore.markApplied(jobId);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        this.deps.onActivity?.({ executionId: jobId, type: 'completed', operation: 'submitApplication' });
+      } catch (err) {
+        // Post-click anomaly → UNKNOWN_SUBMIT. Never FAILED_*, never a retry.
+        const networkNote = formatSubmitPosts(submitPosts);
+        applyStore.markUnknownSubmit(
+          jobId,
+          `post-click anomaly — outcome unknown (${String((err as Error).message ?? err).slice(0, 80)})` +
+            (networkNote ? ` — network: ${networkNote}` : '')
+        );
+        this.deps.onStateChange(jobId, 'unknown-submit', applyStore.getByJobId(jobId));
+        throw new Error(`submit click issued for ${jobId} but confirmation failed — outcome unknown — verify manually`);
       }
-      applyStore.setState(jobId, 'submitted');
-      applyStore.markApplied(jobId);
-      this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-      this.deps.onActivity?.({ executionId: jobId, type: 'completed', operation: 'submitApplication' });
-    } catch (err) {
-      // Post-click anomaly → UNKNOWN_SUBMIT. Never FAILED_*, never a retry.
-      applyStore.markUnknownSubmit(jobId, `post-click anomaly — outcome unknown (${String((err as Error).message ?? err).slice(0, 80)})`);
-      this.deps.onStateChange(jobId, 'unknown-submit', applyStore.getByJobId(jobId));
-      throw new Error(`submit click issued for ${jobId} but confirmation failed — outcome unknown — verify manually`);
+    } finally {
+      if (typeof (page as { off?: unknown }).off === 'function') {
+        try {
+          (page as { off: (e: string, l: never) => unknown }).off('response', onResponse as never);
+        } catch {
+          // detach is best-effort — the flow's outcome is already recorded
+        }
+      }
+      // The network facts land in the per-job log + the UI feed either way —
+      // "no POST captured" is itself the honest absence record (r43's gap).
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_completed',
+        operation: 'submitNetwork',
+        detail: formatSubmitPosts(submitPosts) || 'no POST request captured in the submit window'
+      });
     }
   }
 
