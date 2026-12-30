@@ -469,6 +469,7 @@ import {
   extractCaptchaWidget,
   hasInjectedCaptchaToken,
   injectCaptchaToken,
+  isSitekeylessHCaptchaEnclave,
   solveCaptcha
 } from './captcha-solver';
 import { redactCaptchaSecrets } from './captcha-secrets';
@@ -2640,27 +2641,41 @@ export class ApplyAgent {
     // runs HERE, in the submit flow, while the rendered anchor is actually
     // present. No widget in the submit render → no solve attempt (the plain
     // v3 / invisible cases already resolved at fill time).
-    if (this.deps.captchaApiKey?.()) {
-      const submitHtml = await page
-        .evaluate(() => document.documentElement.outerHTML)
-        .catch(() => '');
-      if (extractCaptchaWidget(String(submitHtml))) {
-        // The owner skip decision (r42): a CONFIRMED unsolvable captcha at
-        // submit time (the lazy-rendered widget classified, the solver
-        // failed) → skip the row with the reason — never a tokenless click
-        // into a form that will reject it.
-        const solve = await this.tryAutoSolveCaptcha(jobId, page, String(submitHtml));
-        if (!solve.solved && solve.skipReason) {
-          this.deps.onActivity?.({
-            executionId: jobId,
-            type: 'tool_failed',
-            operation: 'captchaSkipped',
-            detail: solve.skipReason
-          });
-          applyStore.setState(jobId, 'skipped', solve.skipReason);
-          this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
-          return;
-        }
+    // Issue #508 (QA r44): the SITEKEY-LESS hCaptcha ENCLAVE gates the submit
+    // even with NO 2Captcha key configured — the local solver may still solve
+    // it, and if no solver can, the row SKIPS with "hCaptcha token not
+    // obtained" (the chain's failsafe). Never the r44 tokenless click.
+    // The extraction must survive pages without an evaluate surface (the
+    // PR-C fake and other minimal doubles): page.evaluate can throw
+    // SYNCHRONOUSLY ('not a function') before .catch attaches — guard the
+    // surface, and treat an unreadable render as no widget (the click
+    // proceeds; the evidence verdict judges, as before this gate existed).
+    const submitHtml =
+      typeof (page as { evaluate?: unknown }).evaluate === 'function'
+        ? await page
+            .evaluate(() => document.documentElement.outerHTML)
+            .catch(() => '')
+        : '';
+    const submitWidget = extractCaptchaWidget(String(submitHtml));
+    if (
+      submitWidget &&
+      (this.deps.captchaApiKey?.() || isSitekeylessHCaptchaEnclave(submitWidget))
+    ) {
+      // The owner skip decision (r42): a CONFIRMED unsolvable captcha at
+      // submit time (the lazy-rendered widget classified, the solver
+      // failed) → skip the row with the reason — never a tokenless click
+      // into a form that will reject it.
+      const solve = await this.tryAutoSolveCaptcha(jobId, page, String(submitHtml));
+      if (!solve.solved && solve.skipReason) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'captchaSkipped',
+          detail: solve.skipReason
+        });
+        applyStore.setState(jobId, 'skipped', solve.skipReason);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
       }
     }
     const preClickUrl = page.url();

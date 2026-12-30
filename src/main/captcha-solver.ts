@@ -92,6 +92,20 @@ const ANCHOR_CHECKBOX_RE =
 // r31: positive SCORE evidence — a min_score/score threshold config marks the
 // score-based v3 widget class (with an execute action, the other marker).
 const MIN_SCORE_RE = /\bmin_score["']?\s*[:=]\s*["']?[\d.]+/i;
+// Issue #508 (QA r44, live cbs APAC / Recruitee): Recruitee-class forms render
+// the hCaptcha checkbox as a SITEKEY-LESS ENCLAVE iframe — the host page's
+// HTML carries NO sitekey of any flavor (no data-sitekey, no render call, no
+// config blob, no k= parameter; the sitekey lives inside the cross-origin
+// frame, unreachable). The widget identifies itself by its DOM/iframe
+// signature: the checkbox/challenge iframe's TITLE ("Widget containing
+// checkbox for hCaptcha security challenge" — the exact r44 marker) and the
+// hcaptcha.com frame url pattern (the api.js loader + the frame html on
+// newassets.hcaptcha.com). The anchor iframe pattern alone is NOT enough —
+// the loader script tag is excluded so an inert <script src=...hcaptcha...>
+// without a rendered widget never classifies (a page can load api.js and
+// never render). The ENCLAVE marker requires the rendered iframe.
+const HCAPTCHA_ENCLAVE_RE =
+  /<iframe[^>]+title="[^"]*hCaptcha security challenge[^"]*"|<iframe[^>]+src="[^"]*hcaptcha\.com\/captcha\/v1\/[^"]*"[^>]*>/i;
 
 /** Extract the widget kind + sitekey from widget markup. Null when absent —
  * the CALLER records the no-widget verdict explicitly (never silent).
@@ -156,6 +170,18 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
         enterprise: enterprise || undefined
       };
     }
+    // Issue #508 (QA r44): the SITEKEY-LESS hCaptcha checkbox ENCLAVE — the
+    // rendered hcaptcha iframe (title "Widget containing checkbox for hCaptcha
+    // security challenge" on the measured Recruitee form) with no sitekey
+    // reachable in the host HTML. Classify as hCaptcha so the pipeline routes
+    // to the hCaptcha solver (the HCaptchaClassification flow needs NO
+    // sitekey); the empty sitekey marks the enclave — the 2Captcha leg cannot
+    // build an hCaptcha job without one, so the chain's local solver is the
+    // solving path and an unsolved enclave is the "hCaptcha token not
+    // obtained" skip (never a tokenless click).
+    if (HCAPTCHA_ENCLAVE_RE.test(html)) {
+      return { kind: 'hcaptcha', sitekey: '', checkbox: true };
+    }
     return null;
   }
   const marker = html.slice(0, m.index);
@@ -199,6 +225,17 @@ export function extractCaptchaWidget(html: string): CaptchaWidget | null {
     checkbox: undefined,
     enterprise: enterprise || undefined
   };
+}
+
+/**
+ * Issue #508: whether the widget is the SITEKEY-LESS hCaptcha enclave (the
+ * empty sitekey + the hcaptcha kind). The 2Captcha hCaptcha job cannot be
+ * built without a sitekey — an enclave is solved via the self-hosted
+ * HCaptchaClassification flow or skipped with "hCaptcha token not obtained";
+ * the submit gate must NEVER let a tokenless click through for it.
+ */
+export function isSitekeylessHCaptchaEnclave(widget: CaptchaWidget | null | undefined): boolean {
+  return !!widget && widget.kind === 'hcaptcha' && widget.sitekey.trim() === '';
 }
 
 /** ── Key redaction (hard rule) — re-exported from the shared registry ─── */
