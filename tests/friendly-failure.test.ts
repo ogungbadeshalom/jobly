@@ -35,11 +35,32 @@ describe('friendlyFailure maps raw internal errors to user-facing copy', () => {
     expect(out).not.toContain('at C:');
   });
 
-  it('gives unknown errors a generic friendly line, not the raw string', () => {
+  it('gives unknown errors a class-aware friendly line, not the raw string', () => {
     const raw = 'TypeError: Cannot read properties of undefined (reading "querySelector") at HTMLElement';
     const out = friendlyFailure(raw);
-    expect(out).toBe('Something went wrong filling this application — retry, or skip it for now.');
+    // Names the situation + the safe state — never a hollow "retry or skip".
+    expect(out).not.toBe('Something went wrong filling this application — retry, or skip it for now.');
+    expect(out).toMatch(/this application/i);
+    expect(out).toMatch(/queue|page|didn't complete|timed out|changed|retry|manual/i);
+    expect(out).toMatch(/retry|manual/i); // always an actionable path
+    // no internal leakage
     expect(out).not.toContain('TypeError');
+    expect(out).not.toContain('querySelector');
+  });
+
+  it('maps a taxonomizable-but-previously-generic antifbot error to a specific cause', () => {
+    // "access denied 403" is BLOCKED_ANTIBOT in the taxonomy but fell through
+    // the old friendlyFailure rules to the hollow generic.
+    const out = friendlyFailure('403 Forbidden — access denied by Cloudflare anti-bot');
+    expect(out).toMatch(/block|anti-bot|security challenge|apply manually/i);
+    expect(out).not.toMatch(/^Something went wrong/);
+    expect(out).toContain('manual');
+  });
+
+  it('maps a login-wall session error to a specific cause', () => {
+    const out = friendlyFailure('login required — sign in to continue');
+    expect(out).toMatch(/sign ?in|log ?in|account/i);
+    expect(out).not.toMatch(/^Something went wrong/);
   });
 
   it('leaves already-friendly copy untouched', () => {
@@ -47,7 +68,10 @@ describe('friendlyFailure maps raw internal errors to user-facing copy', () => {
     expect(friendlyFailure('no resume/profile uploaded')).toBe('no resume/profile uploaded');
   });
 
-  it('handles empty/blank input', () => {
-    expect(friendlyFailure('')).toBe('Something went wrong filling this application — retry, or skip it for now.');
+  it('handles empty/blank input with the situation-naming copy, not the hollow generic', () => {
+    const out = friendlyFailure('');
+    expect(out).toMatch(/this application/i);
+    expect(out).toMatch(/retry|manual/i);
+    expect(out).not.toBe('Something went wrong filling this application — retry, or skip it for now.');
   });
 });
