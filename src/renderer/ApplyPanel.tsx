@@ -60,7 +60,7 @@ export interface ReviewPayloadView {
   /** Issue #506: AI-drafted answers, already filled on the form — shown
    * pre-filled for after-the-fact review; the owner's edit wins and updates
    * the library. */
-  drafted?: { id: string; label: string; value: string; options?: string[]; evidence: string[] }[];
+  drafted?: { id: string; label: string; value: string; options?: string[]; evidence: string[]; aiInferred?: boolean }[];
 }
 
 /** Actify replication §1.4-1: last run's counts recovered from the durable
@@ -563,9 +563,15 @@ export function ApplyPanel({
                       {d.options.join(' / ')}
                     </span>
                   )}
-                  <span className="apply-source-chip source-ai-drafted" data-testid={`draft-source-${d.id}`}>
-                    AI-drafted
-                  </span>
+                  {d.aiInferred ? (
+                    <span className="apply-source-chip source-ai-inferred" data-testid={`draft-ai-inferred-${d.id}`}>
+                      AI-inferred from your resume — not saved to your library
+                    </span>
+                  ) : (
+                    <span className="apply-source-chip source-ai-drafted" data-testid={`draft-source-${d.id}`}>
+                      AI-drafted
+                    </span>
+                  )}
                   {d.evidence.length > 0 && (
                     <span className="apply-draft-evidence" data-testid={`draft-evidence-${d.id}`}>
                       evidence: {d.evidence.join('; ')}

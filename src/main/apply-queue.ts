@@ -281,7 +281,7 @@ export interface ReviewPayload {
    * shows them pre-filled for after-the-fact review — the owner's edit wins
    * and updates the library. Absent/empty = nothing was drafted.
    */
-  drafted?: { id: string; label: string; value: string; options?: string[]; evidence: string[] }[];
+  drafted?: { id: string; label: string; value: string; options?: string[]; evidence: string[]; aiInferred?: boolean }[];
 }
 
 /**
