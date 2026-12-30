@@ -47,6 +47,7 @@ const api = {
   deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
   getLastUsedProfile: () => ipcRenderer.invoke('profiles:last-used'),
   getApplyQueue: () => ipcRenderer.invoke('apply:queue'),
+  getAnalytics: () => ipcRenderer.invoke('analytics:get'),
   // Issue #340 (defect B): is an apply run actually live (control table
   // autopilot on)? The renderer seeds runLive from this at startup so stale
   // overlays from a previous session can never reappear after a relaunch.

@@ -42,6 +42,7 @@ import {
   JobLogEntryView
 } from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
+import type { ApplyAnalytics } from '../main/apply-analytics';
 import { ApplyErrorBoundary } from './apply-error-boundary';
 import { submitFailureText } from './submit-error';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
@@ -316,9 +317,18 @@ export default function App(): React.ReactElement {
   // the state level: opening one closes the other.
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const openAnalyticsDialog = () => {
+  // Analytics layer (axis 4): the per-platform / failure-reason metrics from
+  // the aggregator over the local journal + ledger (window.jobly.getAnalytics).
+  const [analyticsByPlatform, setAnalyticsByPlatform] = useState<ApplyAnalytics | null>(null);
+  const openAnalyticsDialog = async () => {
     setInboxOpen(false);
     setAnalyticsOpen(true);
+    try {
+      const r = (await window.jobly.getAnalytics?.()) as ApplyAnalytics | undefined;
+      if (r) setAnalyticsByPlatform(r);
+    } catch {
+      setAnalyticsByPlatform(null);
+    }
   };
   const openInboxDialog = () => {
     setAnalyticsOpen(false);
@@ -1896,6 +1906,54 @@ export default function App(): React.ReactElement {
                   ))}
                 </div>
               </div>
+
+              {analyticsByPlatform && Object.keys(analyticsByPlatform.byPlatform).length > 0 && (
+                <div className="analytics-section" data-testid="analytics-by-platform">
+                  <h3 className="analytics-section-title">By platform</h3>
+                  <table className="analytics-table">
+                    <thead>
+                      <tr>
+                        <th>Platform</th><th>Attempts</th><th>Submitted</th>
+                        <th>Unknown</th><th>Failed</th><th>Needs you</th><th>Success</th><th>Avg time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.values(analyticsByPlatform.byPlatform)
+                        .sort((a, b) => b.attempts - a.attempts)
+                        .map((p) => (
+                          <tr key={p.ats}>
+                            <td className="analytics-cell-ats">{p.ats}</td>
+                            <td>{p.attempts}</td>
+                            <td>{p.submitted}</td>
+                            <td>{p.unknownSubmit}</td>
+                            <td>{p.failed}</td>
+                            <td>{p.needsYou}</td>
+                            <td>{p.attempts === 0 ? '—' : `${Math.round(p.successRate * 100)}%`}</td>
+                            <td>
+                              {p.time
+                                ? `${Math.round((p.time.avgMs / 60000) * 10) / 10}m`
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {analyticsByPlatform && analyticsByPlatform.failureReasons.length > 0 && (
+                <div className="analytics-section" data-testid="analytics-failure-reasons">
+                  <h3 className="analytics-section-title">Why applications failed</h3>
+                  <ul className="analytics-reasons-list">
+                    {analyticsByPlatform.failureReasons.map((r) => (
+                      <li key={r.reason} className="analytics-reason-row">
+                        <span className="analytics-reason-name">{r.reason}</span>
+                        <span className="analytics-reason-count">{r.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="analytics-section" data-testid="analytics-sessions">
                 <h3 className="analytics-section-title">Recent applications</h3>
