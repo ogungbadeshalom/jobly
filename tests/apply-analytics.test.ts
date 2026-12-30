@@ -9,7 +9,7 @@
  * attempts-per-platform.
  */
 import { describe, it, expect } from 'vitest';
-import { buildApplyAnalytics, type LedgerRowView } from '../src/main/apply-analytics';
+import { buildApplyAnalytics, toLedgerViews, assembleFromStore, type LedgerRowView } from '../src/main/apply-analytics';
 import type { JournalEntry } from '../src/main/apply-journal';
 
 function entry(over: Partial<JournalEntry> & { jobId: string }): JournalEntry {
@@ -100,5 +100,27 @@ describe('buildApplyAnalytics — time-per-application (queue → verdict)', () 
     const ledger: LedgerRowView[] = [ledgerRow({ jobId: 'x', created_at: '' })];
     const a = buildApplyAnalytics([], ledger);
     expect(a.totalAttempts).toBe(0);
+  });
+});
+describe('toLedgerViews / assembleFromStore — store assembly (PR 2)', () => {
+  it('maps ApplyStore rows to ledger views, dropping non-rows', () => {
+    const views = toLedgerViews([
+      { title: 'E', company: 'A', ats: 'greenhouse', state: 'submitted', error: '', created_at: 'd', updated_at: 'u' },
+      null as unknown as Parameters<typeof toLedgerViews>[0][number],
+    ]);
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({ title: 'E', company: 'A', ats: 'greenhouse', state: 'submitted' });
+  });
+
+  it('assembleFromStore combines journal outcomes + ledger timing', () => {
+    const journal: JournalEntry[] = [
+      entry({ jobId: 'a', ats: 'workday', result: 'submitted', step: 'SUBMITTED' }),
+    ];
+    const rows = [
+      { title: 'E', company: 'A', ats: 'workday', state: 'submitted', error: '', created_at: '2026-12-30T00:00:00Z', updated_at: '2026-12-30T00:03:00Z' },
+    ];
+    const a = assembleFromStore(journal, rows);
+    expect(a.byPlatform['workday']).toMatchObject({ attempts: 1, submitted: 1 });
+    expect(a.byPlatform['workday'].time).toMatchObject({ avgMs: 3 * 60_000 });
   });
 });
