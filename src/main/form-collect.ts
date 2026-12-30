@@ -203,6 +203,67 @@ export function collectFields(doc: Document): CollectResult {
     return text;
   };
 
+  /** Issue #514 — the Breezy question-wrapper walk. When a control has NO
+   * label association at all, its question text often lives in the
+   * surrounding question block, outside any <label> chain: a wrapper
+   * aria-label/-labelledby, or an element rendered BEFORE the control inside
+   * the wrapper (a heading or a title block — the question always precedes
+   * the field). Bounded at 6 hops like the label climb. `exclude` are texts
+   * that must never be taken as the question (the radio path passes its
+   * option texts so an option label can never masquerade as the question);
+   * a LABEL wrapper is skipped outright for the same reason. A control whose
+   * wrapper chain offers no text — the honeypot — stays unlabeled. */
+  const questionTextFromWrapper = (start: Element, exclude: string[]): string => {
+    const QUESTION_BOUND = 140;
+    let cur: ParentNode | null = start.parentElement;
+    for (let hops = 0; cur && hops < 6; hops++) {
+      const el = cur as Element;
+      if (el.tagName === 'LABEL') {
+        cur = el.parentElement;
+        continue; // an option/wrapping label is never the question
+      }
+      const ariaLabelledby = el.getAttribute('aria-labelledby');
+      const byId = ariaLabelledby
+        ? ariaLabelledby
+            .split(/\s+/)
+            .map((rid) => doc.getElementById(rid))
+            .filter(Boolean)
+            .map((n) => ((n as HTMLElement).textContent || '').trim())
+            .filter((t) => t !== '')
+            .join(' ')
+        : '';
+      const ownAria = (el.getAttribute('aria-label') || '').trim();
+      const aria = byId || ownAria;
+      if (
+        aria &&
+        aria.length <= QUESTION_BOUND &&
+        !exclude.some((x) => x.trim().toLowerCase() === aria.toLowerCase())
+      ) {
+        return aria;
+      }
+      // The question zone: the wrapper's children BEFORE the control's own
+      // subtree — the question text renders before the field it asks about.
+      let best = '';
+      for (const child of Array.from(el.childNodes)) {
+        if ((child as Element).contains && (child as Element).contains(start)) break;
+        if (child.nodeType === 3) {
+          const t = (child.textContent || '').trim();
+          if (t && t.length <= QUESTION_BOUND) best = t;
+          continue;
+        }
+        const elc = child as Element;
+        if (elc.querySelector && elc.querySelector('input, textarea, select')) continue;
+        const t = (elc.textContent || '').trim();
+        if (t && t.length <= QUESTION_BOUND) best = t;
+      }
+      if (best && !exclude.some((x) => x.trim().toLowerCase() === best.toLowerCase())) {
+        return best;
+      }
+      cur = el.parentElement;
+    }
+    return '';
+  };
+
   /** Collect the fields of one scope (a form, or the whole document). */
   const collectFromScope = (scope: ParentNode): CollectedField[] => {
     const controls = Array.from(scope.querySelectorAll('input, textarea, select')).filter(
@@ -232,10 +293,15 @@ export function collectFields(doc: Document): CollectResult {
           .map((r) => r.id)
           .filter((v): v is string => !!v);
         const options = group.map((r) => optionTextFor(r)).filter((t) => t !== '');
+        // Issue #514: no fieldset legend / question label either — the Breezy
+        // radio class. The wrapper walk takes over, with the option texts
+        // excluded so an option label can never become the question.
         const question = questionLabelFrom(el, optionIds);
+        const radioQuestion =
+          question?.text || questionTextFromWrapper(el, options) || '';
         fields.push({
           id: groupName || 'field_' + fields.length,
-          label: question ? question.text : '',
+          label: radioQuestion,
           nameAttr: el.getAttribute('name') || '',
           type: 'checkbox', // legacy convention: radio/checkbox both collect as 'checkbox'
           required:
@@ -293,6 +359,13 @@ export function collectFields(doc: Document): CollectResult {
           if (label === '') label = orphan.text;
           orphanRequired = orphan.required;
         }
+      }
+      // Issue #514: STILL no question text (and the control already has a
+      // name/id, so the orphan-label climb never ran) — the Breezy class.
+      // The wrapper walk supplies the question; a wrapper chain with no text
+      // (the honeypot) stays unlabeled.
+      if (label === '') {
+        label = questionTextFromWrapper(el, []);
       }
       if (id === '') id = 'field_' + fields.length;
       fields.push({
