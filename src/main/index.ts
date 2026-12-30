@@ -95,6 +95,7 @@ import {
   clearPersistedSearchError,
   loadPersistedSearchError
 } from './search-error-state';
+import { sourcingStatusLine } from './sourcing-status';
 import { installMainWindowNavGuards } from './window-guards';
 import { installRenderCrashGuards, safeSend } from './render-crash-guard';
 import {
@@ -1362,11 +1363,10 @@ function registerIpc(): void {
         // found" — the spinner resets with a retryable message, not silence.
         // User directive: no mock fallback either — the failure is surfaced,
         // never silently replaced by fixture jobs with loopback URLs.
-        if (/timed out|took too long/i.test(searchErr)) {
-          onStatus("Couldn't reach the job service (it took too long) — try again in a moment.");
-        } else if (/unreachable/i.test(searchErr)) {
-          onStatus(`Job feed unreachable — no jobs fetched. Fix your connection and try again.`);
-        }
+        // Error-handling audit: the sourcing-status policy names every failure
+        // (incl. HTTP 502/429/503 that were SILENT before) — never a blank line.
+        const statusLine = sourcingStatusLine(searchErr);
+        if (statusLine) onStatus(statusLine);
         if (!e.sender.isDestroyed()) e.sender.send('jobs:results', r);
         return r as { error: string };
       }
