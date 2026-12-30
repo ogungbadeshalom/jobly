@@ -175,6 +175,10 @@ const api = {
   licenseStatus: () => ipcRenderer.invoke('license:status'),
   activateLicense: (token: string) => ipcRenderer.invoke('license:activate', token),
   deactivateLicense: () => ipcRenderer.invoke('license:deactivate'),
+  // Analytics layer (axis 4, PR 2): the per-platform metrics over the local
+  // journal + ledger. Read-only; nothing new is tracked, nothing leaves the
+  // machine.
+  applyAnalytics: () => ipcRenderer.invoke('analytics:apply'),
   seedOnboardingAnswers: (answers: Array<{ question: string; answer: string }>) =>
     ipcRenderer.invoke('settings:seedAnswers', answers),
   setPreference: (key: string, value: unknown) =>

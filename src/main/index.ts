@@ -24,6 +24,7 @@ import {
   runOutcomesFilePath
 } from './apply-run-outcomes';
 import { ApplyJournal, correctionJournalEntry } from './apply-journal';
+import { buildApplyAnalytics, ledgerRowToView } from './apply-analytics';
 import { ApplyScheduler } from './apply-scheduler';
 import { classifyTaxonomy } from './failure-taxonomy';
 import { summarizeAppState, LastJobsSnapshot } from './app-state';
@@ -2733,6 +2734,17 @@ function registerIpc(): void {
   ipcMain.handle('license:deactivate', () => {
     licenseCreds!.clearToken();
     return { ok: true };
+  });
+
+  // ── Analytics layer (quality-program axis 4, PR 2) ──────────────────────
+  // The per-platform metrics over the two EXISTING local stores (the apply
+  // journal + the ledger). Pure read: nothing new is tracked, nothing leaves
+  // the machine, no telemetry — the aggregator just reshapes what is already
+  // on disk for the Analytics view.
+  ipcMain.handle('analytics:apply', () => {
+    const entries = applyJournal?.read() ?? [];
+    const ledger = (applyStore?.list() ?? []).map(ledgerRowToView);
+    return buildApplyAnalytics(entries, ledger);
   });
 
   // Issue #264: single-click complete reset. The old "reset all data"

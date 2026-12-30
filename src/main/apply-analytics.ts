@@ -26,6 +26,35 @@ export interface LedgerRowView {
   updated_at: string;
 }
 
+/**
+ * PR 2 (the analytics surface): the apply-store row → LedgerRowView mapper
+ * the `analytics:apply` IPC handler uses. Coerces the aggregator's declared
+ * input shape — nullable ats, missing error/timestamps defaulted — so
+ * buildApplyAnalytics only ever sees valid views. Extra row fields are
+ * dropped.
+ */
+export function ledgerRowToView(
+  row: {
+    title?: string;
+    company?: string;
+    ats?: string | null;
+    state?: string;
+    error?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }
+): LedgerRowView {
+  return {
+    title: row.title ?? '',
+    company: row.company ?? '',
+    ats: row.ats ?? null,
+    state: row.state ?? '',
+    error: row.error ?? '',
+    created_at: row.created_at ?? '',
+    updated_at: row.updated_at ?? ''
+  };
+}
+
 export interface PlatformMetrics {
   ats: string;
   attempts: number;

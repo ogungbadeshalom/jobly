@@ -33,6 +33,9 @@ import {
 // ../resources path doesn't resolve inside out/renderer).
 import logoUrl from '../../resources/icon.png';
 import type { JoblyApi } from '../preload/index';
+// Type-only: the analytics payload shape (the value lives in the main
+// process; the type is erased at build, never bundled).
+import type { ApplyAnalytics } from '../main/apply-analytics';
 import { JobsModal, Job } from './JobsModal';
 import {
   ApplyPanel,
@@ -91,6 +94,17 @@ interface Message {
    * into one bubble whenever a late delta raced the next turn.
    */
   streamKey?: string;
+}
+
+/** The analytics time formatter: ms → a compact human string (38s, 4m 12s, 1h 3m). */
+function formatAnalyticsDuration(ms: number): string {
+  if (!isFinite(ms) || ms <= 0) return '—';
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
 }
 
 // Chat layout redesign: small muted action row under each assistant reply
@@ -316,9 +330,17 @@ export default function App(): React.ReactElement {
   // the state level: opening one closes the other.
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
+  // Analytics layer (axis 4, PR 2): the per-platform metrics over the local
+  // journal + ledger, loaded when the modal opens (read-only IPC; nothing
+  // new is tracked, nothing leaves the machine).
+  const [platformAnalytics, setPlatformAnalytics] = useState<ApplyAnalytics | null>(null);
   const openAnalyticsDialog = () => {
     setInboxOpen(false);
     setAnalyticsOpen(true);
+    window.jobly.applyAnalytics
+      ?.()
+      .then((a) => setPlatformAnalytics(a))
+      .catch(() => setPlatformAnalytics(null));
   };
   const openInboxDialog = () => {
     setAnalyticsOpen(false);
@@ -1877,6 +1899,60 @@ export default function App(): React.ReactElement {
                   );
                 })}
               </div>
+
+              {/* Analytics layer (axis 4, PR 2): the per-platform metrics over
+                  the local journal + ledger — attempts/outcomes/success rate/
+                  time-per-application, plus the #534 taxonomy failure
+                  breakdown. Hidden entirely when there is no data yet. */}
+              {platformAnalytics && platformAnalytics.totalAttempts > 0 && (
+                <div className="analytics-section" data-testid="analytics-per-platform">
+                  <h3 className="analytics-section-title">Per platform</h3>
+                  {Object.values(platformAnalytics.byPlatform)
+                    .sort((a, b) => b.attempts - a.attempts)
+                    .map((p) => (
+                      <div className="analytics-row" key={p.ats} data-testid={`analytics-platform-${p.ats}`}>
+                        <span className="analytics-row-label">{p.ats}</span>
+                        <span className="analytics-row-bar">
+                          <span
+                            className="analytics-row-fill state-submitted"
+                            style={{ width: `${Math.round(p.successRate * 100)}%` }}
+                          />
+                        </span>
+                        <span className="analytics-row-num">
+                          {p.submitted}/{p.attempts}
+                          {p.time ? ` · ${formatAnalyticsDuration(p.time.avgMs)} avg` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  <p className="hint">
+                    {platformAnalytics.totalAttempts} attempt
+                    {platformAnalytics.totalAttempts === 1 ? '' : 's'} across{' '}
+                    {Object.keys(platformAnalytics.byPlatform).length} platform
+                    {Object.keys(platformAnalytics.byPlatform).length === 1 ? '' : 's'} —
+                    submitted/attempts shown; bars are the success rate.
+                  </p>
+                </div>
+              )}
+              {platformAnalytics && platformAnalytics.failureReasons.length > 0 && (
+                <div className="analytics-section" data-testid="analytics-failure-reasons">
+                  <h3 className="analytics-section-title">Failure reasons</h3>
+                  {platformAnalytics.failureReasons.map((f) => {
+                    const total = platformAnalytics.failureReasons.reduce((n, x) => n + x.count, 0);
+                    return (
+                      <div className="analytics-row" key={f.reason}>
+                        <span className="analytics-row-label">{f.reason}</span>
+                        <span className="analytics-row-bar">
+                          <span
+                            className="analytics-row-fill state-failed"
+                            style={{ width: `${Math.round((f.count / Math.max(1, total)) * 100)}%` }}
+                          />
+                        </span>
+                        <span className="analytics-row-num">{f.count}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="analytics-section" data-testid="analytics-activity-14d">
                 <h3 className="analytics-section-title">Last 14 days</h3>

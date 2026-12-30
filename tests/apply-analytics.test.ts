@@ -102,3 +102,68 @@ describe('buildApplyAnalytics — time-per-application (queue → verdict)', () 
     expect(a.totalAttempts).toBe(0);
   });
 });
+/**
+ * PR 2 (the analytics surface): the store-row → LedgerRowView mapper the
+ * `analytics:apply` IPC handler uses. The apply-store row carries nullable
+ * ats and free-shape extras; the mapper must coerce the exact LedgerRowView
+ * shape (ats null-coalesced, error/timestamps defaulted) so the aggregator
+ * only ever sees its declared input.
+ */
+import { ledgerRowToView } from '../src/main/apply-analytics';
+
+describe('ledgerRowToView — the apply-store row mapping for the IPC surface', () => {
+  it('maps a full apply-store row to the LedgerRowView shape', () => {
+    const row = {
+      id: 'j1',
+      title: 'QA Engineer',
+      company: 'Rentman',
+      ats: 'arbeitnow',
+      state: 'submitted',
+      error: '',
+      created_at: '2026-12-30T00:00:00Z',
+      updated_at: '2026-12-30T00:06:00Z',
+      url: 'https://example/apply',
+      extra: 'ignored'
+    };
+    expect(ledgerRowToView(row)).toEqual({
+      title: 'QA Engineer',
+      company: 'Rentman',
+      ats: 'arbeitnow',
+      state: 'submitted',
+      error: '',
+      created_at: '2026-12-30T00:00:00Z',
+      updated_at: '2026-12-30T00:06:00Z'
+    });
+  });
+
+  it('coerces nullable/missing fields (ats null, empty error + timestamps)', () => {
+    const row = { title: 'T', company: 'C', state: 'failed' };
+    expect(ledgerRowToView(row)).toEqual({
+      title: 'T',
+      company: 'C',
+      ats: null,
+      state: 'failed',
+      error: '',
+      created_at: '',
+      updated_at: ''
+    });
+  });
+
+  it('the mapped views feed buildApplyAnalytics directly (the wiring contract: journal → outcomes, mapped ledger → time)', () => {
+    const rows = [
+      { title: 'A', company: 'C1', ats: 'greenhouse', state: 'submitted', created_at: '2026-12-30T00:00:00Z', updated_at: '2026-12-30T00:05:00Z' },
+      { title: 'B', company: 'C2', ats: 'greenhouse', state: 'failed', created_at: '2026-12-30T01:00:00Z', updated_at: '2026-12-30T01:02:00Z' }
+    ];
+    const entries: JournalEntry[] = [
+      entry({ jobId: 'j1', result: 'submitted', ats: 'greenhouse' }),
+      entry({ jobId: 'j2', result: 'failed', ats: 'greenhouse', taxonomy: 'CAPTCHA_FAILED' })
+    ];
+    const a = buildApplyAnalytics(entries, rows.map(ledgerRowToView));
+    const gh = a.byPlatform['greenhouse'];
+    expect(gh.attempts).toBe(2);
+    expect(gh.submitted).toBe(1);
+    expect(gh.failed).toBe(1);
+    expect(gh.time).toMatchObject({ avgMs: 3.5 * 60_000 });
+    expect(a.failureReasons).toEqual([{ reason: 'CAPTCHA_FAILED', count: 1 }]);
+  });
+});

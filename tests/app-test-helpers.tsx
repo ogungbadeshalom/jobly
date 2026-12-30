@@ -126,7 +126,12 @@ const baseApi: Api = {
       publicKeyConfigured: false
     }),
   activateLicense: () => Promise.resolve({ ok: true }),
-  deactivateLicense: () => Promise.resolve({ ok: true })
+  deactivateLicense: () => Promise.resolve({ ok: true }),
+  // Analytics layer (axis 4, PR 2): the default fake returns the EMPTY
+  // payload — the modal's new sections hide entirely (the no-data design),
+  // so existing App tests need no override for it.
+  applyAnalytics: () =>
+    Promise.resolve({ byPlatform: {}, totalAttempts: 0, failureReasons: [] })
 };
 
 let overrides: Api = {};
