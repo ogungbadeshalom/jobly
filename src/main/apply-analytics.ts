@@ -189,3 +189,59 @@ export function buildApplyAnalytics(
     failureReasons,
   };
 }
+
+/** The minimum a caller needs to feed `assembleFromStore` (an ApplyStore row). */
+export interface LedgerSourceRow {
+  title: string;
+  company: string;
+  ats: string | null;
+  state: string;
+  error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Map a ledger store row to the view the aggregator consumes (pure). */
+export function toLedgerViews(rows: LedgerSourceRow[]): LedgerRowView[] {
+  return rows
+    .filter((r) => r && typeof r === 'object')
+    .map((r) => ({
+      title: r.title,
+      company: r.company,
+      ats: r.ats ?? null,
+      state: r.state,
+      error: r.error,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }));
+}
+
+/** Assembly over BOTH stores: journal entries + ledger rows → analytics. Pure. */
+export function assembleFromStore(
+  entries: JournalEntry[],
+  ledgerRows: LedgerSourceRow[]
+): ApplyAnalytics {
+  return buildApplyAnalytics(entries, toLedgerViews(ledgerRows));
+}
+
+/** Per-attempt fill coverage (the follow-up capture — local journal only). */
+export interface FillCoverage {
+  found: number;
+  filled: number;
+  missed: number;
+}
+
+/**
+ * The fill-coverage capture (quality-program follow-up): from the scraped field
+ * count and the filled field ids, compute found/filled/missed. Pure — `missed`
+ * is never negative (a fill count exceeding the scraped set clamps to 0).
+ */
+export function computeFillCoverage(
+  scrapeFieldCount: number,
+  filledIds: string[],
+  _fieldSpace: Array<{ id: string }>
+): FillCoverage {
+  const found = Math.max(0, scrapeFieldCount);
+  const filled = Math.min(found, filledIds.length);
+  return { found, filled, missed: Math.max(0, found - filled) };
+}

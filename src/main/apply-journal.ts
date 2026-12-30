@@ -7,6 +7,7 @@ import { mkdirSync, appendFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FailureTaxonomy } from './failure-taxonomy';
 import { fingerprintAts } from './ats-recipes';
+import type { FillCoverage } from './apply-analytics';
 
 export interface JournalEntry {
   timestamp: string;
@@ -24,6 +25,11 @@ export interface JournalEntry {
    * The per-ATS report (scripts/apply-ats-report.ts) groups on this.
    */
   ats: string | null;
+  /**
+   * Fill-coverage capture (quality-program follow-up): found/filled/missed for
+   * this attempt, when known. Local-only — nothing leaves the machine.
+   */
+  coverage?: FillCoverage;
 }
 
 const FILE_REL = join('apply-state', 'apply-journal.jsonl');

@@ -96,6 +96,7 @@ import {
   loadPersistedSearchError
 } from './search-error-state';
 import { sourcingStatusLine } from './sourcing-status';
+import { assembleFromStore } from './apply-analytics';
 import { installMainWindowNavGuards } from './window-guards';
 import { installRenderCrashGuards, safeSend } from './render-crash-guard';
 import {
@@ -857,7 +858,12 @@ async function initStore(): Promise<void> {
           // report groups on this — attribute the DESTINATION (the post-
           // redirect ATS the run actually applied on) when known; the listing
           // url fingerprints as 'unknown'.
-          url: agent!.destinationUrl(jobId) ?? row.url
+          url: agent!.destinationUrl(jobId) ?? row.url,
+          // Fill-coverage capture (follow-up): record found/filled/missed for
+          // this attempt when the fill reached the coverage point.
+          ...(agent!.coverageFor(jobId)
+            ? { coverage: agent!.coverageFor(jobId) }
+            : {})
         });
       }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
@@ -2141,6 +2147,16 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('apply:queue', () => applyStore!.list());
+  // Analytics layer (axis 4): aggregate the apply journal + ledger into the
+  // per-platform / failure-reason / time metrics the Analytics view shows.
+  // Everything is read from the local stores — nothing new is tracked,
+  // nothing leaves the machine.
+  ipcMain.handle('analytics:get', () =>
+    assembleFromStore(
+      applyJournal ? applyJournal.read() : [],
+      applyStore!.list()
+    )
+  );
   // Issue #340 (defect B): the DB control table is the authority for "a run
   // is live". The renderer seeds runLive from this at startup; a broadcast
   // alone cannot distinguish a live run from recovered rows, which is how a
