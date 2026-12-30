@@ -1212,6 +1212,9 @@ export class ApplyAgent {
         this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
         return;
       }
+      // Legacy test doubles don't implement waitForTimeout; degrade to a no-op.
+      const pause = (ms: number) =>
+        typeof page.waitForTimeout === 'function' ? page.waitForTimeout(ms) : Promise.resolve();
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
       // PR-A §6: re-prove autopilot from the DB after the opening leg — a stop
       // that landed while the launch/navigation was in flight must abort the
@@ -1284,7 +1287,7 @@ export class ApplyAgent {
             await dismissConsentWall(page).catch(() => false);
             cand = await findApplyCandidateOnPage(page).catch(() => null);
             if (cand || Date.now() >= waitDeadline) break;
-            await page.waitForTimeout(700);
+            await pause(700);
           }
           return cand;
         })();
@@ -1322,7 +1325,7 @@ export class ApplyAgent {
           .catch(() => {});
         // SPA hops (Workday's wizard opens as an in-page modal): give the app
         // real time to mount the next screen.
-        await page.waitForTimeout(3_000);
+        await pause(3_000);
         if (workdayFlow && framesBefore && detectIframeSwitch(framesBefore, frameSnapshot())) {
           this.deps.onActivity?.({
             executionId: jobId,
@@ -1353,7 +1356,7 @@ export class ApplyAgent {
             await dismissConsentWall(page).catch(() => false);
             const ok = await clickContinueCandidate(page, continueCandidate).catch(() => false);
             await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {});
-            await page.waitForTimeout(3_000);
+            await pause(3_000);
             this.deps.onActivity?.({
               executionId: jobId,
               type: ok ? 'tool_success' : 'tool_failed',
