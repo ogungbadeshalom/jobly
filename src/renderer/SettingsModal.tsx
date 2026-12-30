@@ -10,6 +10,7 @@ import { default as Palette } from 'lucide-react/dist/esm/icons/palette';
 import { default as SlidersHorizontal } from 'lucide-react/dist/esm/icons/sliders-horizontal';
 import { default as Brain } from 'lucide-react/dist/esm/icons/brain';
 import { CQ_PRESETS } from './cq-presets';
+import { WIPE_FAILED_FALLBACK } from './submit-error';
 import { normalizeAutonomyMode, type AutonomyMode } from '../main/autonomy';
 import { Dialog, DialogContent, DialogTitle } from './components/ui/dialog';
 import { Switch } from './components/ui/switch';
@@ -280,7 +281,7 @@ export default function SettingsModal(props: {
   const resetAll = async () => {
     const res = (await window.jobly.wipeAllData()) as { ok: boolean; error?: string };
     if (!res?.ok) {
-      flash(res?.error ? `Could not wipe: ${res.error}` : 'Could not wipe — try again');
+      flash(res?.error ? `Could not wipe: ${res.error}` : WIPE_FAILED_FALLBACK);
       return;
     }
     flash('Everything wiped — all chats and user data removed');

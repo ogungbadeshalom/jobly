@@ -43,6 +43,7 @@ import {
 } from './ApplyPanel';
 import type { ApplicationRow } from '../main/apply-queue';
 import { ApplyErrorBoundary } from './apply-error-boundary';
+import { submitFailureText } from './submit-error';
 import AgentActivity, { type ActivityEventView } from './AgentActivity';
 import { dropRunningActivity, runningExecutionIds } from './activity-stop';
 import RunStatusCard from './RunStatusCard';
@@ -606,13 +607,13 @@ export default function App(): React.ReactElement {
       };
       if (!result?.ok) {
         // IPC-level failure reported as a result rather than a throw.
-        setSubmitError(result?.error || 'Submit failed');
+        setSubmitError(result?.error || submitFailureText('submit', new Error()));
         return;
       }
       setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
       setApplyReview(null);
     } catch (err) {
-      setSubmitError((err as Error).message || 'Submit failed');
+      setSubmitError(submitFailureText('submit', err));
     } finally {
       setSubmitting(false);
     }
@@ -629,7 +630,7 @@ export default function App(): React.ReactElement {
       setApplyQueue((await window.jobly.getApplyQueue()) as ApplicationRowView[]);
       setApplyReview(null);
     } catch (err) {
-      setSubmitError((err as Error).message || "Couldn't cancel — try again");
+      setSubmitError(submitFailureText('cancel', err));
     }
   };
 
@@ -690,7 +691,7 @@ export default function App(): React.ReactElement {
         .then((r) => setRunLive(!!(r as { live?: boolean } | null)?.live))
         .catch(() => setRunLive(false));
     } catch (err) {
-      setSubmitError((err as Error).message || "Couldn't stop the run — try again");
+      setSubmitError(submitFailureText('stop', err));
     }
   };
 
