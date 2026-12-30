@@ -1227,18 +1227,21 @@ export default function App(): React.ReactElement {
   // in narrow collapsed-rail mode as well as the manual wide collapse.
   const sidebarBodyHidden = sidebarCollapsed || (narrow && !narrowOverlay);
 
-  // Issue #523: the gate renders INSTEAD of the workspace (early returns are
-  // after every hook call, per the rules of hooks). 'checking' shows a quiet
-  // blank app shell — one IPC round-trip, never a flash of the workspace.
-  if (licenseGate.state === 'checking') {
-    return <div className="app" data-testid="license-gate-checking" />;
-  }
+  // Issue #523: the gate renders INSTEAD of the workspace once LOCKED (the
+  // early return sits after every hook call, per the rules of hooks). While
+  // the one-shot status read is in flight ('checking'), the workspace renders
+  // UNDER a full-cover overlay: the status IPC resolves in milliseconds, and
+  // covering (instead of blanking) keeps the launch frame single-paint — a
+  // blank splash here broke every synchronous App query in the suite.
   if (licenseGate.state === 'locked') {
     return <ActivationGate status={licenseGate.status} onUnlocked={() => setLicenseGate({ state: 'unlocked' })} />;
   }
 
   return (
     <div className="app">
+      {licenseGate.state === 'checking' && (
+        <div className="activation-gate-overlay" data-testid="license-gate-checking" aria-hidden="true" />
+      )}
       <aside
         className={
           `sidebar` +
