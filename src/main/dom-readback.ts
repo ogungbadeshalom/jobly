@@ -31,7 +31,7 @@ export interface ReadbackResult {
   reason?: string;
 }
 
-interface ReadbackPayload {
+export interface ReadbackPayload {
   found: boolean;
   value?: string;
   /** The field's type attribute ('tel' etc.) — the verdict needs it for
@@ -109,8 +109,10 @@ export const READBACK_SCRIPT = (a: {
   };
 };
 
-/** In-page script: native setter + input/change/blur (React/Angular rung). */
-const NATIVE_SET_SCRIPT = (args: { sel: string; value: string }): boolean => {
+/** In-page script: native setter + input/change/blur (React/Angular rung).
+ * Issue #513: exported so driver.fillOne's text path shares the SAME commit
+ * primitive the ladder uses — one native-setter implementation, never two. */
+export const NATIVE_SET_SCRIPT = (args: { sel: string; value: string }): boolean => {
   const el = document.querySelector<HTMLInputElement>(args.sel);
   if (!el) return false;
   const proto =
@@ -131,8 +133,10 @@ const NATIVE_SET_SCRIPT = (args: { sel: string; value: string }): boolean => {
 /** Verdict: fill is verified only when value matches intent AND no complaint.
  * Tel fields with a pre-filled country prefix (Recruitee's "+31" — canary-1)
  * verify on a SUFFIX match: the widget keeps its prefix and the typed intent
- * lands after it. */
-function verdict(rb: ReadbackPayload, intent: string): ReadbackResult {
+ * lands after it. Issue #513: exported — driver.fillOne's text path verifies
+ * its landing with the SAME verdict the ladder uses, so the two paths can
+ * never disagree about what "landed" means. */
+export function verdict(rb: ReadbackPayload, intent: string): ReadbackResult {
   if (!rb.found) return { ok: false, reason: 'field not found' };
   if (rb.occludedBy) return { ok: false, reason: `field covered by ${rb.occludedBy}` };
   const landed =
