@@ -436,6 +436,7 @@ import {
 import { resolveLocateModel } from './config';
 import { LocateCache } from './locate-cache';
 import { FieldMappingCache, fieldCacheKey } from './mapping-cache';
+import { conflictingSavedAnswer } from './answer-draft';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
@@ -1722,10 +1723,38 @@ export class ApplyAgent {
           const d = draftedById.get(f.id);
           if (d) {
             aiMapped.push({ field: f, value: d.answer, source: 'ai-drafted' });
-            draftedPayload.push({ id: f.id, label, value: d.answer, options: f.options, evidence: d.evidence });
-            // persist after use — the next form asking the same thing fills
-            // from the library with no AI call and no gate
-            this.deps.persistAnswer?.(label, d.answer);
+            draftedPayload.push({
+              id: f.id,
+              label,
+              value: d.answer,
+              options: f.options,
+              evidence: d.evidence,
+              ...(d.aiInferred ? { aiInferred: true } : {})
+            });
+            // Issue #515: the auto-learn holds ONLY when the draft is clean —
+            // an AI-INFERRED contact fact (resume-sourced, profile silent)
+            // never persists: a wrong learned pair poisons every future run.
+            // And a draft that CONFLICTS with the owner's saved answer for
+            // the same question is never learned silently — the
+            // source-conflict flag goes to the journal instead.
+            const conflictWith = conflictingSavedAnswer(
+              this.deps.settingsLookup?.(label) ?? null,
+              d.answer
+            );
+            if (conflictWith) {
+              answerSources.push({
+                question: label,
+                answer: null,
+                source: 'ai-drafted',
+                evidence: [
+                  `source conflict: your saved answer ("${conflictWith}") differs from the draft ("${d.answer.trim()}") — nothing was learned; edit at the review card`
+                ]
+              });
+            } else if (!d.aiInferred) {
+              // persist after use — the next form asking the same thing fills
+              // from the library with no AI call and no gate
+              this.deps.persistAnswer?.(label, d.answer);
+            }
             answerSources.push({ question: label, answer: d.answer, source: 'ai-drafted', evidence: d.evidence });
           } else {
             // the draft declined or failed validation — the question stays

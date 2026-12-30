@@ -42,6 +42,11 @@ export interface DraftOutput {
   answer: string;
   /** The exact source lines/fields the draft used (logged in the journal). */
   evidence: string[];
+  /** Issue #515: true when a CONTACT FACT (phone/email) had to be sourced
+   * from the RESUME because the stored profile is silent — the value fills
+   * (best-effort) but must NEVER be auto-learned: a wrong learned pair
+   * poisons every future run. */
+  aiInferred?: boolean;
 }
 
 export interface DraftResult {
@@ -166,6 +171,41 @@ function tracesToSources(answer: string, sources: DraftSources): boolean {
   return true;
 }
 
+/** Issue #515: contact-fact questions — phone/email. A draft for one of
+ * these is a biographical fact the form will contact the candidate through:
+ * a resume-sourced value is flagged ai-inferred and never auto-learned. */
+export function isContactFactQuestion(question: string): boolean {
+  return /\bphone\b|mobile|\btel\b|telefon|\be-?mail\b/i.test(question);
+}
+
+/** Issue #515: the persist-seam conflict guard. A draft that DIFFERS from the
+ * owner's saved answer for the same question is a CONFLICT — the saved answer
+ * is returned (the caller logs the flag and skips the auto-learn; the owner's
+ * edit at the review card remains the only overwrite path). Null = no
+ * conflict (no hit, empty draft, or identical values) — the normal learn. */
+export function conflictingSavedAnswer(
+  storeHit: string | null | undefined,
+  draftAnswer: string
+): string | null {
+  const hit = (storeHit ?? '').trim();
+  const draft = (draftAnswer ?? '').trim();
+  if (hit === '' || draft === '' || hit === draft) return null;
+  return hit;
+}
+
+/** Whether every fact token in the answer traces to the STORED PROFILE alone
+ * (the resume excluded) — the profile is the candidate's curated contact
+ * truth; the resume text is not (stale numbers, dead addresses). */
+function tracesToProfileOnly(answer: string, profile: Record<string, unknown>): boolean {
+  const available = new Set(factTokens(JSON.stringify(profile)));
+  const tokens = factTokens(answer);
+  if (tokens.length === 0) return false;
+  for (const t of tokens) {
+    if (!available.has(t)) return false;
+  }
+  return true;
+}
+
 /** Normalize + validate ONE drafted answer against its class. Null = drop
  * (invalid, invented, or declined). */
 function validateDraftAnswer(
@@ -234,7 +274,11 @@ export function parseDraftReply(
     const evidence = Array.isArray(e.evidence)
       ? e.evidence.filter((x): x is string => typeof x === 'string')
       : [];
-    drafts.push({ id: f.id, answer, evidence });
+    // Issue #515: a contact fact that traces only to the resume (the stored
+    // profile is silent) is ai-inferred — it fills but never auto-learns.
+    const aiInferred =
+      isContactFactQuestion(f.question) && !tracesToProfileOnly(answer, sources.profile);
+    drafts.push({ id: f.id, answer, evidence, ...(aiInferred ? { aiInferred: true } : {}) });
   }
   return drafts;
 }
