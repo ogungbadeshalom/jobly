@@ -118,7 +118,9 @@ export function looksLikeApplyControl(el: Element): boolean {
     if (t !== 'button' && t !== 'submit') return false;
   }
   const href = (el.getAttribute('href') ?? '').toLowerCase();
-  if (href && /apply|applyurl/i.test(href)) return true;
+  // Tighten the href rule to a delimited apply TOKEN (not "applying-...",
+  // e.g. arbeitnow's "https://www.arbeitnow.com/blog/applying-for-german-...").
+  if (href && /(?:^|[\/?&=.#-])apply(?=[\/?&=#]|$)|applyurl/i.test(href)) return true;
   const text = (el.textContent ?? '').trim();
   if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text)) return true;
   // Greenhouse job-boards (canary-1): aria-label="Apply" — the control is
@@ -175,7 +177,7 @@ export function findApplyCandidate(doc: {
           ? `a[href="${href.replace(/"/g, '\\"')}"]`
           : `text="${text}"`;
     const c: ApplyCandidate = { text, href, selector };
-    if (href && /apply|applyurl/i.test(href) && !hrefHit) hrefHit = c;
+    if (href && /(?:^|[\/?&=.#-])apply(?=[\/?&=#]|$)|applyurl/i.test(href) && !hrefHit) hrefHit = c;
     else if (/^apply\b|^apply now\b|^apply manually\b|^start your application\b/i.test(text) && !textHit) textHit = c;
     else if (!attrHit) attrHit = c;
   }
@@ -191,7 +193,7 @@ export function findApplyCandidate(doc: {
     const text = (a.textContent ?? '').trim();
     if (!href || !/^https?:\/\//i.test(href)) return false;
     if (!/apply|start your application|job\s+application|careers|workable|greenhouse|lever|bamboohr/i.test(href)) return false;
-    return /apply|apply now|start your application/i.test(text);
+    return /^apply\b|apply now|start your application/i.test(text);
   });
   if (outboundApply) {
     const href = (outboundApply.getAttribute('href') ?? '').trim();

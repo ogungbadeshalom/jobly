@@ -1264,18 +1264,26 @@ export class ApplyAgent {
         };
       };
       for (let hop = 0; hop < applyHops; hop++) {
-        // Cookie/consent walls (Workday, ADP) mask the Apply control and the
-        // form — dismiss first (live verification, issue #109).
-        const dismissed = await dismissConsentWall(page).catch(() => false);
-        if (workdayFlow && hop > 0 && dismissed) {
-          this.deps.onActivity?.({
-            executionId: jobId,
-            type: 'tool_failed',
-            operation: 'workdayFlowProbe',
-            detail: 'consent-wall: the consent wall reappeared mid-flow and was dismissed again'
-          });
-        }
-        const candidate = await findApplyCandidateOnPage(page).catch(() => null);
+        // Issue #512 — candidate detection is a BOUNDED WAIT, not a single
+        // probe: Workday's Apply button (<a data-automation-id="adventureButton">)
+        // renders ~11s after the landing page loads, so a one-shot
+        // findApplyCandidateOnPage under the DOMContentLoaded marker returns
+        // null and the hop wrongly stops with "didn't load a form" (the #510
+        // class). Poll until a candidate appears, capped by the OPENING
+        // deadline so expiry still fails the row (issue #295 contract).
+        // Cookie/consent walls (Workday, ADP) mask the Apply control — dismiss
+        // each pass before probing (issue #109 + #512A broadened set).
+        const candidate = await (async () => {
+          const waitDeadline = openingDeadlineAt ? Math.min(Date.now() + 15_000, openingDeadlineAt) : Date.now() + 15_000;
+          let cand: Awaited<ReturnType<typeof findApplyCandidateOnPage>> = null;
+          for (;;) {
+            await dismissConsentWall(page).catch(() => false);
+            cand = await findApplyCandidateOnPage(page).catch(() => null);
+            if (cand || Date.now() >= waitDeadline) break;
+            await page.waitForTimeout(700);
+          }
+          return cand;
+        })();
         const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
         const decision = nextApplyHopAction({
           form: { ok: probe.ok },

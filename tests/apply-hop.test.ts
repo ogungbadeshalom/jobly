@@ -211,4 +211,20 @@ describe('issue #512C — job-board outbound application link (Arbeitnow)', () =
     );
     expect(findApplyCandidate(dom.window.document)).toBeNull();
   });
+
+  it('does not pick an "Applying for …" blog/article link over a real Apply Now button (arbeitnow #510)', () => {
+    const dom = new JSDOM(
+      '<html><body><main><h1>SAP SuccessFactors Berater</h1>' +
+        '<a href="/blog/applying-for-german-citizenship">Applying for German Citizenship</a>' +
+        '<a href="/blog/how-long-to-live-in-germany">How long do you need to live in Germany</a>' +
+        '<a id="apply-now" href="/jobs/companies/employer/sap-.../apply">Apply Now</a>' +
+        '</main></body></html>'
+    );
+    const c = findApplyCandidate(dom.window.document)!;
+    // Must land on the Apply Now affordance, never the blog/article links.
+    expect(c).not.toBeNull();
+    expect(c.href).toContain('apply');
+    expect(c.text).toMatch(/^apply/i);
+    expect(c.href).not.toMatch(/apply.*-.*(german|citizenship|germany)/i);
+  });
 });

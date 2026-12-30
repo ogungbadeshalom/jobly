@@ -380,7 +380,7 @@ export async function findApplyCandidateOnPage(
         const sel =
           'a, button, input[type="button"], input[type="submit"], [role="button"]';
         const els = Array.from(document.querySelectorAll(sel));
-        const hrefRe = /apply|applyurl/i;
+        const hrefRe = /(?:^|[\/?&=.#-])apply(?=[\/?&=#]|$)|applyurl/i;
         const textRe = /^apply\b|^apply now\b|^apply manually\b|^start your application\b/i;
         const ariaRe = /^apply\b/i;
         let hrefHit: { text: string; href: string; selector: string } | null = null;
