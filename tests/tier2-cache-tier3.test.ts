@@ -173,9 +173,20 @@ describe('ats-recipes', () => {
     expect(mappings['question_123']).toBeUndefined();
   });
 
-  it('non-greenhouse ATSes have a registry slot but no recipe yet', () => {
+  it('the recipe registry carries the documented cores; the remaining slots stay stubbed (playbook audit)', () => {
+    // Playbook-coverage slice 1 (#546): the shared-engine + Lever
+    // dictionaries slot in as data (docs/RESEARCH-ats-form-playbooks.md
+    // move 2). The slots still WITHOUT recipes: ashby (its vocabulary is
+    // the scrape's orphan/managed/radio handling), smartrecruiters (awaits
+    // the apply-configuration lane), icims (awaits live field naming),
+    // workday (the data-automation-id map lives in ats-resolver).
     expect(RECIPES.greenhouse).not.toBeNull();
-    for (const ats of ['ashby', 'lever', 'workable', 'smartrecruiters'] as const) {
+    expect(RECIPES.lever).not.toBeNull();
+    expect(RECIPES.workable).not.toBeNull();
+    expect(RECIPES.recruitee).not.toBeNull();
+    expect(RECIPES.bamboohr).not.toBeNull();
+    expect(RECIPES.breezy).not.toBeNull();
+    for (const ats of ['ashby', 'smartrecruiters', 'icims', 'workday'] as const) {
       expect(RECIPES[ats]).toBeNull();
     }
     expect(applyRecipe([{ id: 'x', label: 'Email', nameAttr: 'email', type: 'email' }], 'ashby')).toEqual({});
