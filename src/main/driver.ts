@@ -193,6 +193,9 @@ import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
 import { fieldSelector } from './field-selector';
 import { driveManagedWidget, driveRadioChoice, driveCheckboxChoice, MANAGED_WIDGET_SYNC_SCRIPT, HIDDEN_FIELD_CHECK_SCRIPT } from './managed-widget';
+// Issue #513: the text fill VERIFIES via the shared read-back + verdict and
+// escalates through the SAME commit primitive the ladder uses.
+import { READBACK_SCRIPT, NATIVE_SET_SCRIPT, verdict, type ReadbackPayload } from './dom-readback';
 import { assertHttpUrl } from '../jobpond/client.js';
 import {
   RealismDeps,
@@ -577,6 +580,19 @@ export async function fillOne(
     // every character goes through real key events the way a human types.
     // Jitter uses the realism rng when wired, else a fixed 25ms cadence.
     // SELECT and file inputs are handled above.
+    //
+    // Issue #513 (the Greenhouse defect): the mechanical fill NO LONGER
+    // reports ok blindly. React-controlled inputs silently reject fill +
+    // pressSequentially — the review card claimed values the DOM never held.
+    // Every typing attempt is VERIFIED by the shared DOM read-back (the same
+    // verdict the ladder uses), and a non-landing value escalates: native
+    // setter + input/change/blur (the React commit) → click → select-all →
+    // per-character type → page-scoped insertText. ok ONLY on a verified
+    // landing; the honest {ok:false, reason} otherwise (the caller reports
+    // the miss — never a silent claim). A read-back that does not answer in
+    // our payload shape (unavailable) leaves the mechanical result standing —
+    // there is no DOM truth to verify against, and failing every fill on a
+    // blocked evaluate would over-refuse honest fills.
     const delay = realism
       ? jitterMs(realism.rng, TYPE_JITTER_MIN_MS, TYPE_JITTER_MAX_MS)
       : 25;
@@ -584,6 +600,76 @@ export async function fillOne(
     await (locator as {
       pressSequentially(v: string, o: { delay: number }): Promise<unknown>;
     }).pressSequentially(value, { delay });
+    const readBack = async (): Promise<ReadbackPayload | null> => {
+      try {
+        const rb = (await page.evaluate(READBACK_SCRIPT, {
+          kind: 'readback',
+          sel: fieldSelector(id)
+        })) as ReadbackPayload | null;
+        return rb ?? null;
+      } catch {
+        return null; // read-back unavailable — no DOM truth to verify against
+      }
+    };
+    let rb = await readBack();
+    // An alien payload (no `found` boolean) is not a DOM read-back — the
+    // mechanical result stands (test doubles, blocked evaluate).
+    if (rb && rb.found === true) {
+      let v = verdict(rb, value);
+      if (v.ok) return { ok: true };
+      if (rb.occludedBy) return { ok: false, reason: v.reason };
+      // Rung 1: native setter + input/change/blur — the React/Angular commit.
+      try {
+        await page.evaluate(NATIVE_SET_SCRIPT, {
+          kind: 'nativeSet',
+          sel: fieldSelector(id),
+          value
+        });
+        rb = await readBack();
+        if (rb && rb.found === true) {
+          v = verdict(rb, value);
+          if (v.ok) return { ok: true };
+          if (rb.occludedBy) return { ok: false, reason: v.reason };
+        }
+      } catch {
+        // fall through to the typing rung
+      }
+      // Rung 2: click → select-all → per-character type.
+      try {
+        await locator.click();
+        await locator.press('ControlOrMeta+a');
+        await (locator as {
+          pressSequentially(v: string, o: { delay: number }): Promise<unknown>;
+        }).pressSequentially(value, { delay });
+        rb = await readBack();
+        if (rb && rb.found === true) {
+          v = verdict(rb, value);
+          if (v.ok) return { ok: true };
+          if (rb.occludedBy) return { ok: false, reason: v.reason };
+        }
+      } catch {
+        // fall through to the last rung
+      }
+      // Rung 3: page-scoped insertText into the focused field (CDP dispatch
+      // inside the browser process — never the OS keyboard; the input-leak
+      // guard's ban is on the qualified OS-level API, not this page-scoped use).
+      try {
+        const kb = (page as unknown as { keyboard?: { insertText: (v: string) => Promise<void> } })
+          .keyboard;
+        if (kb) {
+          await kb.insertText(value);
+          rb = await readBack();
+          if (rb && rb.found === true) {
+            v = verdict(rb, value);
+            if (v.ok) return { ok: true };
+            if (rb.occludedBy) return { ok: false, reason: v.reason };
+          }
+        }
+      } catch {
+        // the final verdict below reports the miss
+      }
+      return { ok: false, reason: v.reason };
+    }
     return { ok: true };
   };
 

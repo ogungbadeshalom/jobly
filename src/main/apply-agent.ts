@@ -1772,22 +1772,32 @@ export class ApplyAgent {
       for (const m of allMappedUnfiltered) lastById.set(m.field.id, m);
       const allMapped = allMappedUnfiltered.filter((m) => lastById.get(m.field.id) === m);
       const textFills = allMapped.filter((m) => m.value !== null && m.field.type !== 'file');
+      // Issue #513: per-field fill outcomes — the review claims follow the
+      // DOM, never the mapping. A field whose read-back never showed the
+      // value is a MISSED fill: unclaimed, unanswered-required, reviewable.
+      const fillMissed = new Map<string, string>();
       if (textFills.length > 0) {
 
         this.deps.onActivity?.({ executionId: jobId, type: 'tool_call', operation: 'fillFields' });
         for (const m of textFills) {
           if (checkCancel()) return; // v12 D3: cooperative cancel between steps
-          const res = await fillOne(page, m.field.id, m.value as string, realism).catch(() => ({ ok: false }));
+          const res = await fillOne(page, m.field.id, m.value as string, realism).catch(() => ({
+            ok: false,
+            reason: 'the fill threw'
+          }));
           if (res.ok) {
             fillOk = true;
-          } else if (workdayRow && !rerenderProbed) {
-            rerenderProbed = true;
-            this.deps.onActivity?.({
-              executionId: jobId,
-              type: 'tool_failed',
-              operation: 'workdayRerenderProbe',
-              detail: `rerender suspected: field "${m.field.id}" failed the fill (virtualized DOM may have re-rendered it away)`
-            });
+          } else {
+            fillMissed.set(m.field.id, res.reason ?? 'the value did not land');
+            if (workdayRow && !rerenderProbed) {
+              rerenderProbed = true;
+              this.deps.onActivity?.({
+                executionId: jobId,
+                type: 'tool_failed',
+                operation: 'workdayRerenderProbe',
+                detail: `rerender suspected: field "${m.field.id}" failed the fill (virtualized DOM may have re-rendered it away)`
+              });
+            }
           }
         }
       }
@@ -2036,31 +2046,49 @@ export class ApplyAgent {
         .evaluate(() => document.title)
         .then((t) => String(t ?? ''))
         .catch(() => '');
-      // Issue #187: aggregate the required questions nothing could answer —
-      // every tier's fills count as answered; the misses are the review's
-      // "unanswered required" list.
-      const answeredIds = new Set(allMapped.map((m) => m.field.id));
+      // Issue #187 + #513: aggregate the required questions nothing could
+      // answer — every tier's LANDED fill counts as answered (a mapped fill
+      // whose value never landed is a miss, not an answer); the misses are
+      // the review's "unanswered required" list.
+      const answeredIds = new Set(
+        allMapped.filter((m) => !fillMissed.has(m.field.id)).map((m) => m.field.id)
+      );
       const unansweredRequired = unansweredRequiredFields(scrape.fields, answeredIds);
       const draftedIds = new Set(draftedPayload.map((d) => d.id));
+      // Issue #513: the mapped fills whose value never landed lose their
+      // claim — the card shows them as unanswered questions (fillable at
+      // review), never as filled.
+      const missedMapped = mapped.filter((m) => fillMissed.has(m.field.id));
       const payload: ReviewPayload = {
         jobId,
-        fields: mapped.map((m) => ({
-          key: m.field.id,
-          label: greenhouseLabel(m.field),
-          value: m.value ?? '',
-          source: resolveMappedSource(m)
-        })),
-        unmapped: finalUnmapped
-          // Issue #506: a drafted question left the unmapped section — it
-          // renders in the drafted block (pre-filled), and the full-auto
-          // gate's askUserLabels must not stop on it anymore.
-          .filter((f) => !draftedIds.has(f.id))
-          .map((f) => ({
-            id: f.id,
-            label: greenhouseLabel(f) || f.id,
-            // Issue #432: option values belong on the choices, not the label.
-            options: f.options
+        fields: mapped
+          .filter((m) => !fillMissed.has(m.field.id))
+          .map((m) => ({
+            key: m.field.id,
+            label: greenhouseLabel(m.field),
+            value: m.value ?? '',
+            source: resolveMappedSource(m)
           })),
+        unmapped: [
+          ...finalUnmapped
+            // Issue #506: a drafted question left the unmapped section — it
+            // renders in the drafted block (pre-filled), and the full-auto
+            // gate's askUserLabels must not stop on it anymore.
+            .filter((f) => !draftedIds.has(f.id))
+            .map((f) => ({
+              id: f.id,
+              label: greenhouseLabel(f) || f.id,
+              // Issue #432: option values belong on the choices, not the label.
+              options: f.options
+            })),
+          ...missedMapped
+            .filter((m) => !finalUnmapped.some((f) => f.id === m.field.id))
+            .map((m) => ({
+              id: m.field.id,
+              label: greenhouseLabel(m.field) || m.field.label || m.field.id,
+              options: m.field.options
+            }))
+        ],
         screenshot,
         unansweredRequired,
         // Issue #157: memory-derived company context, shown in the review
