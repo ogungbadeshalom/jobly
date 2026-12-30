@@ -26,7 +26,9 @@ import {
   attachResume,
   dismissConsentWall,
   clickApplyCandidate,
+  clickContinueCandidate,
   findApplyCandidateOnPage,
+  findContinueCandidateOnPage,
   POST_SUBMIT_EVIDENCE_SCRIPT,
   submitEvidenceVerdict,
   formatSubmitPosts,
@@ -315,7 +317,9 @@ export {
   scrapeFields,
   dismissConsentWall,
   clickApplyCandidate,
+  clickContinueCandidate,
   findApplyCandidateOnPage,
+  findContinueCandidateOnPage,
   fillOne,
   attachResume,
   clickSubmit
@@ -1260,6 +1264,9 @@ export class ApplyAgent {
         this.deps.onStateChange(jobId, 'failed', applyStore.getByJobId(jobId));
         return;
       }
+      // Legacy test doubles don't implement waitForTimeout; degrade to a no-op.
+      const pause = (ms: number) =>
+        typeof page.waitForTimeout === 'function' ? page.waitForTimeout(ms) : Promise.resolve();
       this.deps.onActivity?.({ executionId: jobId, type: 'browser_navigated', operation: 'navigate' });
       // PR-A §6: re-prove autopilot from the DB after the opening leg — a stop
       // that landed while the launch/navigation was in flight must abort the
@@ -1312,18 +1319,30 @@ export class ApplyAgent {
         };
       };
       for (let hop = 0; hop < applyHops; hop++) {
-        // Cookie/consent walls (Workday, ADP) mask the Apply control and the
-        // form — dismiss first (live verification, issue #109).
-        const dismissed = await dismissConsentWall(page).catch(() => false);
-        if (workdayFlow && hop > 0 && dismissed) {
-          this.deps.onActivity?.({
-            executionId: jobId,
-            type: 'tool_failed',
-            operation: 'workdayFlowProbe',
-            detail: 'consent-wall: the consent wall reappeared mid-flow and was dismissed again'
-          });
-        }
-        const candidate = await findApplyCandidateOnPage(page).catch(() => null);
+        // Issue #512 — candidate detection is a BOUNDED WAIT, not a single
+        // probe: Workday's Apply button (<a data-automation-id="adventureButton">)
+        // renders ~11s after the landing page loads, so a one-shot
+        // findApplyCandidateOnPage under the DOMContentLoaded marker returns
+        // null and the hop wrongly stops with "didn't load a form" (the #510
+        // class). Poll until a candidate appears, capped by the OPENING
+        // deadline so expiry still fails the row (issue #295 contract).
+        // Cookie/consent walls (Workday, ADP) mask the Apply control — dismiss
+        // each pass before probing (issue #109 + #512A broadened set).
+        const candidate = await (async () => {
+          const waitDeadline = openingDeadlineAt ? Math.min(Date.now() + 15_000, openingDeadlineAt) : Date.now() + 15_000;
+          // Bound by probe count too: Date.now() is frozen under fake timers and
+          // test page stubs resolve waitForTimeout immediately, so the clock
+          // alone would spin forever (CI hang) or for 15s of real time.
+          const maxProbes = Math.ceil(15_000 / 700);
+          let cand: Awaited<ReturnType<typeof findApplyCandidateOnPage>> = null;
+          for (let probe = 0; probe < maxProbes; probe++) {
+            await dismissConsentWall(page).catch(() => false);
+            cand = await findApplyCandidateOnPage(page).catch(() => null);
+            if (cand || Date.now() >= waitDeadline) break;
+            await pause(700);
+          }
+          return cand;
+        })();
         const probe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
         const decision = nextApplyHopAction({
           form: { ok: probe.ok },
@@ -1358,7 +1377,7 @@ export class ApplyAgent {
           .catch(() => {});
         // SPA hops (Workday's wizard opens as an in-page modal): give the app
         // real time to mount the next screen.
-        await page.waitForTimeout(3_000);
+        await pause(3_000);
         if (workdayFlow && framesBefore && detectIframeSwitch(framesBefore, frameSnapshot())) {
           this.deps.onActivity?.({
             executionId: jobId,
@@ -1366,6 +1385,39 @@ export class ApplyAgent {
             operation: 'workdayFlowProbe',
             detail: 'iframe-switch: the frame set changed across the hop — cached locators are stale'
           });
+        }
+      }
+
+      // Issue #512B — Workday sign-in-or-continue interstitial. After the
+      // Apply hops, the wizard may pause on a "let's verify it's you" sheet
+      // (Sign in vs Continue-without-account). If Workday and no form fields
+      // are scrapable yet, look for and click the guest/continue control (the
+      // wizard then renders the real form). Bounded: one continue attempt, and
+      // only taken when there is genuinely no form to fill.
+      if (workdayFlow) {
+        const preContinueProbe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
+        if (!preContinueProbe.ok || preContinueProbe.fields.length === 0) {
+          const continueCandidate = await findContinueCandidateOnPage(page).catch(() => null);
+          if (continueCandidate) {
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_call',
+              operation: 'clickContinue',
+              detail: `workday guest/continue: clicking "${continueCandidate.text.slice(0, 40)}"`
+            });
+            await dismissConsentWall(page).catch(() => false);
+            const ok = await clickContinueCandidate(page, continueCandidate).catch(() => false);
+            await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {});
+            await pause(3_000);
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: ok ? 'tool_success' : 'tool_failed',
+              operation: 'clickContinue',
+              detail: ok
+                ? 'guest/continue accepted — re-scraping'
+                : 'guest/continue control could not be clicked'
+            });
+          }
         }
       }
 
