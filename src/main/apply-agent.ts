@@ -1275,8 +1275,12 @@ export class ApplyAgent {
         // each pass before probing (issue #109 + #512A broadened set).
         const candidate = await (async () => {
           const waitDeadline = openingDeadlineAt ? Math.min(Date.now() + 15_000, openingDeadlineAt) : Date.now() + 15_000;
+          // Bound by probe count too: Date.now() is frozen under fake timers and
+          // test page stubs resolve waitForTimeout immediately, so the clock
+          // alone would spin forever (CI hang) or for 15s of real time.
+          const maxProbes = Math.ceil(15_000 / 700);
           let cand: Awaited<ReturnType<typeof findApplyCandidateOnPage>> = null;
-          for (;;) {
+          for (let probe = 0; probe < maxProbes; probe++) {
             await dismissConsentWall(page).catch(() => false);
             cand = await findApplyCandidateOnPage(page).catch(() => null);
             if (cand || Date.now() >= waitDeadline) break;
