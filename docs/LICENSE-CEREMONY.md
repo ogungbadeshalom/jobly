@@ -317,6 +317,51 @@ active trial).”* once it's on.
 
 ---
 
+## STEP 5 — Issue the testers' portable keys (issue #523, the live gate)
+
+Since #523 the gate is LIVE in released builds: the app opens on a
+**first-run activation screen** ("Enter your license key") and only a valid
+license unlocks it. Dev sessions (`npm run dev`, i.e. `VITE_DEV_SERVER_URL`)
+and the `JOBLY_BYPASS_LICENSE_GATE=1` escape never see the gate — QA and
+development stay unlocked by design.
+
+The tester flow uses the SAME ceremony as STEP 3 with one profile: **portable,
+unbound, expiring** keys.
+
+```powershell
+$env:JOBLY_LICENSE_PRIVATE_KEY = (Get-Content E:\jobly-keys\jobly-license-private.pem -Raw)
+node --experimental-strip-types scripts/license-gen.ts --licensee "Jobly Tester (test cohort)" --expires 2027-03-31 --license-id JL-TESTER-001
+```
+
+- Omit `--machine` → `machine: "any"` → the key activates on ANY tester
+  install (portable — the whole point for a test cohort; tests/license-seeding.test.ts
+  pins this).
+- Set `--expires` to the end of the testing window (the expiry is inclusive
+  through that day). After expiry the app locks again on next launch; issue a
+  renewal token and have the tester re-paste.
+- One `--license-id` per tester (or per cohort — your bookkeeping).
+
+**Where things go (and never go):**
+
+| material | goes | never goes |
+|---|---|---|
+| The PRIVATE half | your offline key folder | the repo, a PR, chat, a report |
+| The PUBLIC half | `src/main/license-public-key.ts` (STEP 2) + rebuild | — (public by design) |
+| The tester TOKEN | email/DM to the tester | the repo, the PR, any file |
+
+Before the public key is bundled (STEP 2 not done or not rebuilt), the
+activation screen shows **"Activation is unavailable in this build (license
+key ceremony pending)"** — a clean locked state; testers can still be unlocked
+the moment you bundle the public key and ship the build.
+
+A tester pastes the token into the activation screen at launch (or later via
+Settings → Billing — both use the same `license:activate` verification and the
+same safeStorage-encrypted store). Wrong key → a clear error, still locked;
+correct key → the full app unlocks in place, and it stays unlocked across
+restarts until Deactivate or expiry.
+
+---
+
 ## Troubleshooting — the verified failure modes
 
 | you see | what it means | fix |

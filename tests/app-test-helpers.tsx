@@ -114,7 +114,19 @@ const baseApi: Api = {
   // User choice (v0.3.3): banner actions + dismissal broadcast
   installUpdate: () => Promise.resolve({ ok: true }),
   dismissUpdate: () => Promise.resolve({ ok: true }),
-  onDismissUpdate: () => () => {}
+  onDismissUpdate: () => () => {},
+  // Issue #523: the key-activation gate. Default: gate NOT enforcing, no
+  // activation — the app "unlocked" so existing App tests keep rendering.
+  licenseStatus: () =>
+    Promise.resolve({
+      gateEnabled: false,
+      activated: false,
+      license: null,
+      trial: null,
+      publicKeyConfigured: false
+    }),
+  activateLicense: () => Promise.resolve({ ok: true }),
+  deactivateLicense: () => Promise.resolve({ ok: true })
 };
 
 let overrides: Api = {};
