@@ -84,6 +84,19 @@ describe('streamChat uses the gateway without credentials', () => {
   });
 });
 
+describe('engraved LLM_MODEL stays on a served model (QA r45 regression)', () => {
+  // The direct-dev endpoint (freeinference) returns 503 for models it does not
+  // serve. QA round 45 (#521) found config.ts engraved `glm-5.3-flash`, which
+  // freeinference does NOT serve (only `deepseek-v4-flash` answers 200), so the
+  // new key could not power a single LLM call until the model was corrected.
+  // Guard the engraved model against regressing to an unserved value.
+  it('LLM_MODEL is the known-served direct-dev model (not glm-5.3-flash)', async () => {
+    const { LLM_MODEL } = await import('../src/main/config');
+    expect(LLM_MODEL).toBe('deepseek-v4-flash');
+    expect(LLM_MODEL).not.toMatch(/glm-5\.[\w.]+-flash/i);
+  });
+});
+
 describe('gateway failure degrades gracefully', () => {
   it('streamChat throws a gateway-unreachable error tagged for graceful narration', async () => {
     const fetchImpl = (async () => new Response('down', { status: 503 })) as unknown as typeof fetch;

@@ -4,7 +4,7 @@
 // Dev machines only: set JOBLY_LLM_GATEWAY_URL to point elsewhere (e.g. the
 // freeinference endpoint) and JOBLY_LLM_API_KEY for direct-dev mode.
 export const LLM_GATEWAY_DEFAULT = 'https://jobly-gateway.pitchr.com.ng/v1';
-export const LLM_MODEL = 'glm-5.3-flash';
+export const LLM_MODEL = 'deepseek-v4-flash';
 
 /** Engraved gateway URL, with a dev-only env override (no settings UI). */
 export function resolveLlmGatewayUrl(env: { JOBLY_LLM_GATEWAY_URL?: string } = process.env): string {
