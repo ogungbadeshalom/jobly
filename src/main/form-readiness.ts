@@ -90,14 +90,20 @@ export type FormReadyResult =
  * already applies to iCIMS shells. Exported for direct unit tests: the
  * function runs in-page via page.evaluate, where `document` is the page's.
  */
-export const FILLABLE_CONTROL_SELECTOR =
-  'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select';
-
 export function inPageProbe(_selectors: string[]): FormProbe {
+  // The selector is INLINED on purpose: page.evaluate serializes ONLY the
+  // function source, so any module-level reference (const, import) throws
+  // ReferenceError in the page and readiness silently degrades to 0 forever.
+  // This function must stay fully self-contained — no closures, no globals
+  // beyond `document`.
   const form = document.querySelector('form');
   const controls = form
-    ? form.querySelectorAll(FILLABLE_CONTROL_SELECTOR)
-    : document.querySelectorAll(FILLABLE_CONTROL_SELECTOR);
+    ? form.querySelectorAll(
+        'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select'
+      )
+    : document.querySelectorAll(
+        'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select'
+      );
   return { form: !!form, fields: controls.length };
 }
 

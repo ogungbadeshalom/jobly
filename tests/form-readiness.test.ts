@@ -189,4 +189,19 @@ describe('r46 blocking fix — the readiness probe counts only application filla
     expect(probe.form).toBe(true);
     expect(probe.fields).toBe(0);
   });
+
+  it('stays self-contained when serialized into a page — the r46 CI regression: a module-level reference throws ReferenceError under page.evaluate and readiness silently degrades to 0 forever', () => {
+    // page.evaluate serializes ONLY the function source; any free module-level
+    // reference (const/import) is undefined in the page. This reproduces the
+    // serialization faithfully: bare Function with only document/window bound.
+    const dom = new JSDOM(`<html><body>${SEVEN_CHECKBOXES}</body></html>`);
+    const fn = new Function(
+      'document',
+      'window',
+      `"use strict"; return (${inPageProbe.toString()});`
+    );
+    const probe = fn(dom.window.document, dom.window)([]);
+    expect(probe.form).toBe(false);
+    expect(probe.fields).toBe(0);
+  });
 });
