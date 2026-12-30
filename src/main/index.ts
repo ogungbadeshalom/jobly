@@ -41,6 +41,11 @@ import {
   TRIAL_DAYS,
   type LicensePayload
 } from './license';
+// Issue #523: gate ON for releases, bypassed for dev/QA.
+import {
+  shouldEnforceLicenseGate,
+  licenseGateInputFromEnv
+} from './license-gate';
 import { JOBLY_LICENSE_PUBLIC_KEY } from './license-public-key';
 import { resolveCaptchaApiKey } from './config';
 import { EmailStore } from './email-store';
@@ -150,16 +155,19 @@ let emailCreds: EmailCredentialStore | null = null;
 let captchaCreds: CaptchaCredentialStore | null = null;
 /**
  * v1.0 licensing (docs/DESIGN-auth-and-licensing.md): the encrypted license
- * token store + the per-install machine binding hash. The GATE ships INERT:
- * the `licenseGateEnabled` preference defaults false, and the trial flag
- * (`trialEnabled`) defaults false — nothing observable changes until the
- * owner flips them (§4.5 step 6).
+ * token store + the per-install machine binding hash. Issue #523 flips the
+ * GATE ON for released builds: `licenseGateEnabled()` now derives from
+ * dev-mode / the JOBLY_BYPASS_LICENSE_GATE escape instead of the inert
+ * preference flag (whose default was OFF). Dev and QA sessions stay unlocked.
  */
 let licenseCreds: LicenseStore | null = null;
 let machineIdHashHex = '';
 
 // ── v1.0 licensing helpers (docs/DESIGN-auth-and-licensing.md §4) ─────────
-const licenseGateEnabled = (): boolean => settings!.getPreference<boolean>('licenseGateEnabled') === true;
+// Issue #523: the gate is ON except in dev mode or with the env escape — so a
+// tester release enforces entry unless the owner explicitly bypasses.
+const licenseGateEnabled = (): boolean =>
+  shouldEnforceLicenseGate(licenseGateInputFromEnv(process.env));
 
 /**
  * The trial state (§4.3 — the owner's flag decision). null when the trial is

@@ -54,7 +54,8 @@ import PlanCard from './PlanCard';
 import type { PlanCard as PlanCardModel, PlanActionResult } from '../main/apply-plan';
 import { deriveRunView, type RunView } from '../main/apply-run';
 import { buildRunReport, startedAtFromRows, type RunReport } from '../main/run-report';
-import SettingsModal from './SettingsModal';
+import SettingsModal, { type LicenseStatusView } from './SettingsModal';
+import ActivationGate from './ActivationGate';
 import { HeroCycle } from './HeroCycle';
 import OnboardingWizard from './OnboardingWizard';
 import { Switch } from './components/ui/switch';
@@ -409,6 +410,36 @@ export default function App(): React.ReactElement {
   // null = onboarding not started yet / done; 'wizard' = show it
   const [onboarding, setOnboarding] = useState<'pending' | 'wizard' | 'done'>('pending');
   const listRef = useRef<HTMLDivElement>(null);
+
+  // Issue #523: the launch key gate. While main reports the gate ENFORCING
+  // (a released build) with no valid license activated, App renders the
+  // ActivationGate instead of the workspace; dev/QA runs report
+  // gateEnabled:false and never see it. IPC failure fails OPEN — a broken
+  // license read must never lock a working install out.
+  const [licenseGate, setLicenseGate] = useState<
+    { state: 'checking' } | { state: 'locked'; status: LicenseStatusView } | { state: 'unlocked' }
+  >({ state: 'checking' });
+  useEffect(() => {
+    let alive = true;
+    const statusPromise = window.jobly.licenseStatus?.();
+    if (!statusPromise) {
+      setLicenseGate({ state: 'unlocked' });
+      return undefined;
+    }
+    statusPromise
+      .then((s) => {
+        if (!alive) return;
+        const st = s as LicenseStatusView | null;
+        if (st?.gateEnabled && !st?.activated) setLicenseGate({ state: 'locked', status: st });
+        else setLicenseGate({ state: 'unlocked' });
+      })
+      .catch(() => {
+        if (alive) setLicenseGate({ state: 'unlocked' });
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // r43: the empty-state hero phrases — the cycler is PURE CSS now
   // (HeroCycle + the hero-fade keyframes): no JS typing, no JS cycling,
@@ -1195,6 +1226,16 @@ export default function App(): React.ReactElement {
   // Issue #136: the sidebar body (search, list, footer) hides when collapsed —
   // in narrow collapsed-rail mode as well as the manual wide collapse.
   const sidebarBodyHidden = sidebarCollapsed || (narrow && !narrowOverlay);
+
+  // Issue #523: the gate renders INSTEAD of the workspace (early returns are
+  // after every hook call, per the rules of hooks). 'checking' shows a quiet
+  // blank app shell — one IPC round-trip, never a flash of the workspace.
+  if (licenseGate.state === 'checking') {
+    return <div className="app" data-testid="license-gate-checking" />;
+  }
+  if (licenseGate.state === 'locked') {
+    return <ActivationGate status={licenseGate.status} onUnlocked={() => setLicenseGate({ state: 'unlocked' })} />;
+  }
 
   return (
     <div className="app">

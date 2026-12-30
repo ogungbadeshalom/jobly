@@ -427,6 +427,39 @@ body {
   width: 44px; height: 44px; border-radius: var(--radius-md);
   margin-bottom: 18px; display: block;
 }
+
+/* Issue #523 — the first-run activation gate (launch screen). */
+.activation-gate {
+  height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: var(--bg); color: var(--text); padding: 24px;
+}
+.activation-gate .empty-state {
+  width: min(440px, 100%); padding: 0;
+}
+.activation-subline {
+  color: var(--muted); font-size: var(--fs-sm); line-height: 1.5;
+  margin: 6px 0 20px; max-width: 360px;
+}
+.activation-form {
+  display: flex; gap: 8px; width: 100%; justify-content: center;
+}
+.activation-form input[type='text'] {
+  flex: 1 1 auto; min-width: 0; max-width: 300px;
+  padding: 9px 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font-size: 14px;
+}
+.activation-form input[type='text']:focus {
+  outline: none; border-color: var(--accent);
+}
+.activation-form .apply-submit { white-space: nowrap; }
+.activation-error {
+  color: var(--danger); font-size: var(--fs-xs); margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.activation-ok {
+  color: var(--success, #22c55e); font-size: var(--fs-sm); margin-top: 12px;
+}
 .empty-headline {
   font-size: var(--fs-xl); font-weight: 600; letter-spacing: -0.015em; line-height: 1.3;
   color: var(--text); margin-top: 0;
