@@ -125,12 +125,14 @@ describe('playbook slice 2 — the greenhouse schema-first pre-pass', () => {
       return { ok: true, json: SCHEMA_JSON };
     });
     const reviews: ReviewPayload[] = [];
+    const activities: { operation: string; detail: string }[] = [];
     const agent = new ApplyAgent({
       applyStore: store,
       profileDir: 'X:\\irrelevant',
       getProfile: (() => PROFILE) as never,
       learnedLookup: () => null,
       schemaFetch,
+      onActivity: (e) => activities.push({ operation: e.operation, detail: e.detail ?? '' }),
       onReview: (p) => reviews.push(p),
       onStateChange: () => {},
       launchContext: async () => fakeContext(page)
@@ -144,6 +146,9 @@ describe('playbook slice 2 — the greenhouse schema-first pre-pass', () => {
     // schema resolution (profile precedence), not from page discovery.
     expect(fills).toHaveLength(1);
     expect(fills[0].value).toBe('Test');
+    // playbook slice 3: the captcha plan is narrated BEFORE filling begins
+    const captchaPlan = activities.find((a) => a.operation === 'captchaPlan');
+    expect(captchaPlan?.detail).toContain('reCAPTCHA');
     store.close();
   });
 
