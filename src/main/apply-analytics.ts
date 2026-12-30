@@ -223,3 +223,25 @@ export function assembleFromStore(
 ): ApplyAnalytics {
   return buildApplyAnalytics(entries, toLedgerViews(ledgerRows));
 }
+
+/** Per-attempt fill coverage (the follow-up capture — local journal only). */
+export interface FillCoverage {
+  found: number;
+  filled: number;
+  missed: number;
+}
+
+/**
+ * The fill-coverage capture (quality-program follow-up): from the scraped field
+ * count and the filled field ids, compute found/filled/missed. Pure — `missed`
+ * is never negative (a fill count exceeding the scraped set clamps to 0).
+ */
+export function computeFillCoverage(
+  scrapeFieldCount: number,
+  filledIds: string[],
+  _fieldSpace: Array<{ id: string }>
+): FillCoverage {
+  const found = Math.max(0, scrapeFieldCount);
+  const filled = Math.min(found, filledIds.length);
+  return { found, filled, missed: Math.max(0, found - filled) };
+}

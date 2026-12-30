@@ -42,6 +42,7 @@ import {
 } from './field-mapping';
 import type { ProfileRegistry } from './profile-registry';
 import { classifyQuestion, draftAnswers, isSignatureField } from './answer-draft';
+import { computeFillCoverage, type FillCoverage } from './apply-analytics';
 import { ApplyStore, ReviewPayload, ApplicationRow, AnswerSourceEntry } from './apply-queue';
 import { assertHttpUrl } from '../jobpond/client.js';
 import type { ActivityType } from './agent-activity';
@@ -784,6 +785,13 @@ export class ApplyAgent {
      * never reach another employer's form. */
     reviewIds: string[];
   } | null = null;
+  /** Fill-coverage capture (follow-up): per-job found/filled/missed, set at
+   * the fill-completion point and read by the terminal journal append. */
+  private coverage: Map<string, FillCoverage> = new Map();
+  /** Read the last recorded fill coverage for a job (for the journal). */
+  coverageFor(jobId: string): FillCoverage | undefined {
+    return this.coverage.get(jobId);
+  }
   /** v8 QA D2 flag: the cached driver's context was destroyed (browser
    * killed / crashed) — the next pageForJob rebuilds it behind the
    * PR-B relaunch gate. */
@@ -2084,6 +2092,11 @@ export class ApplyAgent {
       );
       const unansweredRequired = unansweredRequiredFields(scrape.fields, answeredIds);
       const draftedIds = new Set(draftedPayload.map((d) => d.id));
+      // Fill-coverage capture (follow-up): the scraped fields found, and the
+      // subset actually filled (landed values), recorded for the journal.
+      const scrapedFieldIds = scrape.fields.map((f) => f.id);
+      const filledIds = scrapedFieldIds.filter((id) => answeredIds.has(id));
+      this.coverage.set(jobId, computeFillCoverage(scrape.fields.length, filledIds, scrape.fields));
       // Issue #513: the mapped fills whose value never landed lose their
       // claim — the card shows them as unanswered questions (fillable at
       // review), never as filled.

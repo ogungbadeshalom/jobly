@@ -858,7 +858,12 @@ async function initStore(): Promise<void> {
           // report groups on this — attribute the DESTINATION (the post-
           // redirect ATS the run actually applied on) when known; the listing
           // url fingerprints as 'unknown'.
-          url: agent!.destinationUrl(jobId) ?? row.url
+          url: agent!.destinationUrl(jobId) ?? row.url,
+          // Fill-coverage capture (follow-up): record found/filled/missed for
+          // this attempt when the fill reached the coverage point.
+          ...(agent!.coverageFor(jobId)
+            ? { coverage: agent!.coverageFor(jobId) }
+            : {})
         });
       }
       // Issue #157 hook 1: post-run reflection — one episode per terminal
