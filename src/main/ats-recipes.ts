@@ -19,6 +19,7 @@ export type AtsName =
   | 'smartrecruiters'
   | 'bamboohr'
   | 'recruitee'
+  | 'breezy'
   | 'workday';
 
 /** Minimal field shape recipes consume (subset of FormField). */
@@ -56,6 +57,10 @@ const URL_PATTERNS: Array<{ ats: AtsName; test: RegExp }> = [
   // (secure.bamboohr.com for the ATS app), recruitee on <company>.recruitee.com.
   { ats: 'bamboohr', test: /bamboohr\.com/i },
   { ats: 'recruitee', test: /recruitee\.com|recruitee\.io/i },
+  // Playbook-coverage audit (docs/RESEARCH-ats-form-playbooks.md §8): Breezy
+  // hosts at breezy.hr (and <company>.breezy.hr — the r510 Cambridge Dental
+  // tenant). Recognizable so the shared-engine dictionary claims its core.
+  { ats: 'breezy', test: /breezy\.hr|breezy\.io/i },
   // PR-G: Workday hosts (myworkdayjobs.com / wdN.myworkdayjobs.com) get the
   // page-level dwell + combobox recipe.
   { ats: 'workday', test: /myworkdayjobs\.com|myworkdaysite\.com|workday\.com/i },
@@ -89,7 +94,65 @@ const GREENHOUSE_RULES: RecipeRule[] = [
 /**
  * Registry: recipes slot in here per ATS. null = no recipe yet (falls through
  * to Tier 1 immediately).
+ *
+ * Playbook-coverage audit (docs/RESEARCH-ats-form-playbooks.md §3/§6/§7/§8/§9,
+ * cross-ATS move 2 — "per-ATS selector dictionaries as data, not code"):
+ * Lever and the four shared-engine ATSs carry their DOCUMENTED stable cores
+ * as recipes. The rules are deliberately conservative — anchored patterns on
+ * each engine's documented naming plus the core labels only — so custom
+ * questions, EEO, salary and honeypots always fall through to the
+ * resolver/LLM tiers exactly as before. Resume/cover-letter are NOT claimed
+ * (the dedicated attach flow owns file inputs).
  */
+
+/** The core identity rules shared by the hosted engines: the documented
+ * name/email/phone/urls core matched by name-attr token, then the core
+ * LABELS (full-word anchored — 'Email address', 'Phone number', …) — never
+ * a bare /name/ substring, which would over-claim custom questions. */
+const SHARED_CORE_RULES: RecipeRule[] = [
+  { key: 'first_name', test: /(^|[_\[-])(first|given)[_\]?]*name/i },
+  { key: 'last_name', test: /(^|[_\[-])(last|family|sur)[_\]?]*name/i },
+  { key: 'full_name', test: /(^|[_\[-])(full[_\]?]*)?name$|^your[_\]?]*name/i },
+  { key: 'email', test: /(^|[_\[-])e?mail|(^|[_\[-])e-?mail[_\]?]*address/i },
+  { key: 'phone', test: /(^|[_\[-])phone|(^|[_\[-])mobile|(^|[_\[-])tel(_number)?$/i },
+  { key: 'linkedin', test: /linkedin/i },
+  { key: 'website', test: /(^|[_\[-])website|(^|[_\[-])portfolio|urls\[website\]/i }
+];
+
+const LEVER_RULES: RecipeRule[] = [
+  ...SHARED_CORE_RULES,
+  // Lever's hosted forms carry the links dictionary: urls[linkedin],
+  // urls[website] (github.com/lever/postings-api resume-parse contract).
+  { key: 'linkedin', test: /urls\[linkedin\]|links\[linkedin\]/i },
+  { key: 'website', test: /urls\[website\]|links\[portfolio\]/i }
+];
+
+const RECRUITEE_RULES: RecipeRule[] = [...SHARED_CORE_RULES];
+
+const WORKABLE_RULES: RecipeRule[] = [
+  ...SHARED_CORE_RULES,
+  // Workable's stable core names the profile URLs camelCased
+  // (apply.workable.com widget vocabulary).
+  { key: 'linkedin', test: /linkedin[_]?url/i },
+  { key: 'website', test: /website[_]?url|portfolio[_]?url/i }
+];
+
+const BAMBOOHR_RULES: RecipeRule[] = [
+  ...SHARED_CORE_RULES,
+  // The uniform BambooHR dialog uses camelCase field ids (firstName, …).
+  { key: 'first_name', test: /^firstName$/ },
+  { key: 'last_name', test: /^lastName$/ }
+];
+
+const BREEZY_RULES: RecipeRule[] = [
+  ...SHARED_CORE_RULES,
+  // Breezy's application fields live under application[...] (the r510
+  // Cambridge Dental anatomy: application[dental_office_experience], …).
+  { key: 'full_name', test: /^application\[name\]$/ },
+  { key: 'email', test: /^application\[email(_address)?\]$/ },
+  { key: 'phone', test: /^application\[phone(_number)?\]$/ }
+];
+
 export const RECIPES: Record<AtsName, AtsRecipe | null> = {
   greenhouse: {
     notes: 'job_application[...] structured names; question_<id> for custom questions',
@@ -100,11 +163,27 @@ export const RECIPES: Record<AtsName, AtsRecipe | null> = {
   // until real iCIMS field naming is captured from live postings.
   icims: null,
   ashby: null,
-  lever: null,
-  workable: null,
+  lever: {
+    notes: 'documented 7-field core (name/email/phone/urls/links + resume/cover-letter); custom questions per account',
+    rules: LEVER_RULES,
+  },
+  workable: {
+    notes: 'stable core (name/email/phone/resume/cover letter) + per-job screening questions',
+    rules: WORKABLE_RULES,
+  },
   smartrecruiters: null,
-  bamboohr: null,
-  recruitee: null,
+  bamboohr: {
+    notes: 'the uniform dialog core (name/email/phone/resume + screening questions), camelCase ids',
+    rules: BAMBOOHR_RULES,
+  },
+  recruitee: {
+    notes: 'one shared-engine dictionary serves every tenant (name/email/phone/resume/cover letter + custom)',
+    rules: RECRUITEE_RULES,
+  },
+  breezy: {
+    notes: 'shared-engine core under application[...] plus the standard labels; custom questions per tenant',
+    rules: BREEZY_RULES,
+  },
   // PR-G: Workday's field naming is covered by ats-resolver's
   // data-automation-id map; the recipe stays a stub (the input-realism
   // behaviors for Workday — dwell, combobox — live in input-realism.ts).
