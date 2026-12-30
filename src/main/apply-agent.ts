@@ -436,6 +436,13 @@ import {
 import { resolveLocateModel } from './config';
 import { LocateCache } from './locate-cache';
 import { FieldMappingCache, fieldCacheKey } from './mapping-cache';
+// Playbook-coverage slice 2: the Greenhouse schema-first pre-pass.
+import {
+  greenhouseSchemaRequest,
+  parseGreenhouseSchema,
+  planFromSchema,
+  type RawGreenhouseSchema
+} from './greenhouse-schema';
 import { conflictingSavedAnswer } from './answer-draft';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { resolveField, isCoverLetterField } from './ats-resolver';
@@ -561,6 +568,14 @@ export interface AgentDeps {
   /** C.Q ("Commonly Asked Questions") lookup — user-entered Q&A for fields
    * the AI cannot infer. Checked after profile fields, before learned answers. */
   cqLookup?: (question: string) => string | null;
+  /**
+   * Playbook-coverage slice 2 (docs/RESEARCH-ats-form-playbooks.md move 1):
+   * the schema-fetch seam — the injected fetch for the Greenhouse
+   * ?questions=true metadata endpoint (production: global fetch, which rides
+   * the app-wide dispatcher; tests: a stub). Absent → the schema lane is
+   * skipped and the page tiers scrape blind, as before.
+   */
+  schemaFetch?: (url: string) => Promise<{ ok: boolean; json?: unknown }>;
   /** Issue #506: persist an answer into the library after use — the AI's
    * drafts land here, so the next form asking the same thing fills from the
    * library with no AI call and no gate. */
@@ -826,6 +841,31 @@ export class ApplyAgent {
    * armed). Every acting path re-proves it against the DB before it acts.
    */
   private claimedEpoch: number | null = null;
+
+  /**
+   * Playbook-coverage slice 2: the Greenhouse schema pre-pass loader.
+   * Hosted board URL + an injected schemaFetch → the documented
+   * ?questions=true response parsed into fields and resolved through the
+   * SAME precedence as the page tiers. Any failure (no token, no seam, HTTP
+   * failure, malformed body) degrades to an EMPTY plan — the page tiers
+   * proceed unchanged. Never throws.
+   */
+  private async loadGreenhouseSchemaPlan(
+    url: string,
+    lookup: (question: string) => string | null,
+    profile: unknown
+  ): Promise<Map<string, string>> {
+    const req = greenhouseSchemaRequest(url);
+    if (!req || !this.deps.schemaFetch) return new Map();
+    try {
+      const res = await this.deps.schemaFetch(req.url);
+      if (!res?.ok) return new Map();
+      const parsed = parseGreenhouseSchema(res.json as RawGreenhouseSchema);
+      return planFromSchema(parsed, profile as ProfileData, lookup).mapped;
+    } catch {
+      return new Map();
+    }
+  }
 
   /**
    * Issue #248: per-run identical-failure circuit breaker. Tripped on the 3rd
@@ -1455,6 +1495,17 @@ export class ApplyAgent {
       });
       this.deps.onActivity?.({ executionId: jobId, type: 'planning', operation: 'mapForm' });
 
+      // ── TIER 0−: the Greenhouse SCHEMA PRE-PASS (playbook move 1) ──
+      // On a hosted greenhouse board URL, fetch ?questions=true and compile
+      // the fill plan from METADATA before any page tier runs — the page
+      // scrape stays the executor/verifier, not the discoverer. The plan
+      // goes through the SAME profile > C.Q > library precedence (mapField),
+      // so a schema claim can never disagree with what the page tiers would
+      // have resolved — metadata only moves the resolution earlier. A fetch
+      // failure or a non-hosted URL degrades gracefully: the page tiers
+      // proceed unchanged.
+      const schemaPlanValues = await this.loadGreenhouseSchemaPlan(row.url, lookup, profile);
+
       // ── TIER 0: ATS recipe ──
       // Deterministic, per-ATS field naming. Claims what it can out of the
       // still-unmapped fields before any matching/LLM work — and the claims
@@ -1791,7 +1842,16 @@ export class ApplyAgent {
         const field = scrape.fields.find((f) => f.id === fieldId)!;
         return { field, value, source: 'profile' as const };
       });
-      const allMappedUnfiltered = [...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped, ...aiMapped];
+      // The schema pre-pass claims join the fill set FIRST (playbook move 1):
+      // only fields the page actually scraped (the schema is up front; the
+      // page is the executor). A schema claim absent from the page is skipped.
+      const schemaMapped = [...schemaPlanValues.entries()]
+        .filter(([fieldId]) => scrape.fields.some((f) => f.id === fieldId))
+        .map(([fieldId, value]) => {
+          const field = scrape.fields.find((f) => f.id === fieldId)!;
+          return { field, value, source: 'profile' as const };
+        });
+      const allMappedUnfiltered = [...schemaMapped, ...mapped, ...recipeMapped, ...semanticMapped, ...tier2Mapped, ...aiMapped];
       // Endurance find: the tiers overlap — recipe + resolver + LLM can map
       // the SAME field id, so allMapped carried duplicate entries and the
       // fill loop (and lastFillPlan) reported/filled the same field twice.

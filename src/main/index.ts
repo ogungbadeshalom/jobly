@@ -727,6 +727,19 @@ async function initStore(): Promise<void> {
     // C.Q ("Commonly Asked Questions") pairs: user-entered answers for fields
     // the AI cannot infer — precedence profile > C.Q > learned (mapForm).
     cqLookup: (q) => settings!.lookupCqAnswer(q),
+    // Playbook-coverage slice 2: the Greenhouse schema-first pre-pass rides
+    // global fetch — the app-wide dispatcher (fetch-dispatcher.ts) is already
+    // installed before any apply run, so the undici pin constraint holds
+    // (no second HTTP stack). Failures degrade to the page tiers.
+    schemaFetch: async (url) => {
+      try {
+        const res = await fetch(url, { headers: { accept: 'application/json' } });
+        if (!res.ok) return { ok: false };
+        return { ok: true, json: await res.json() };
+      } catch {
+        return { ok: false };
+      }
+    },
     // Issue #506: AI-drafted answers persist into the library after use —
     // the next form asking the same thing fills from the library with no AI
     // call and no gate. Same path as apply:learn (save + memory + broadcast).
