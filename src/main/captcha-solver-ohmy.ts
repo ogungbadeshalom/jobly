@@ -55,11 +55,15 @@ export interface OhmyTask {
  * the token comes back in solution.gRecaptchaResponse like plain v2. */
 export function buildOhmyTask(widget: CaptchaWidget, pageUrl: string, challenge?: { imageB64: string; question: string } | null): OhmyTask | null {
   if (widget.kind === 'hcaptcha') {
-    // A visible challenge → the CLASSIFICATION flow (the screenshot grid);
-    // no visible challenge → the token task (the invisible hCaptcha).
+    // A visible challenge → the CLASSIFICATION flow (the screenshot grid) —
+    // it needs NO sitekey, so it is also the ONLY buildable task for the
+    // sitekey-less enclave (#508). No visible challenge → the token task,
+    // which REQUIRES a sitekey: without one the job is unbuildable (the
+    // #508 enclave) — return null so the local leg is skipped honestly.
     if (challenge) {
       return { type: 'HCaptchaClassification', image: challenge.imageB64, question: challenge.question };
     }
+    if (!widget.sitekey.trim()) return null;
     return { type: 'HCaptchaTaskProxyless', websiteURL: pageUrl, websiteKey: widget.sitekey };
   }
   if (widget.kind === 'turnstile') {
@@ -362,6 +366,19 @@ export async function solveCaptchaChain(deps: ChainDeps): Promise<ChainResult> {
   }
 
   // ── Leg 2: the 2Captcha account (the paid fallback). ──
+  // Issue #508: the sitekey-less hCaptcha enclave CANNOT build a 2Captcha
+  // job (the hcaptcha method requires a sitekey) — never burn the paid leg
+  // on an unbuildable job. Both solvers being unable to produce a token for
+  // the enclave is the #508 failsafe: skip with "hCaptcha token not
+  // obtained" — NEVER a tokenless click.
+  if (widget.kind === 'hcaptcha' && !widget.sitekey.trim()) {
+    return {
+      solved: false,
+      solver: null,
+      skipReason: `hCaptcha token not obtained — sitekey-less enclave (${classLabel}); the local solver produced no token${solverUrl ? '' : ' and no local solver URL is configured'} and the 2Captcha hCaptcha job is unbuildable without a sitekey`,
+      error: null
+    };
+  }
   if (twoCaptchaKey) {
     try {
       const token = await deps.solveTwoCaptcha();
