@@ -445,6 +445,8 @@ import {
   type RawGreenhouseSchema
 } from './greenhouse-schema';
 import { conflictingSavedAnswer } from './answer-draft';
+// Playbook-coverage slice 3: captchas as first-class plan inputs.
+import { CAPTCHA_PLAN_MESSAGE } from './captcha-plan';
 import { fingerprintAts, applyRecipe } from './ats-recipes';
 import { resolveField, isCoverLetterField } from './ats-resolver';
 import { waitForFormReady, userFacingFormFailure } from './form-readiness';
@@ -1522,6 +1524,16 @@ export class ApplyAgent {
       // the field from the tiers below without filling anything, silently
       // leaving e.g. Greenhouse job_application[full_name] empty.)
       const ats = fingerprintAts(row.url);
+      // Playbook-coverage slice 3: captchas are first-class PLAN inputs — the
+      // expected submit captcha is named BEFORE filling begins (move 3), so
+      // the token path is planned, not discovered mid-click. The runtime
+      // classifier (#533) remains the enforcement; this is the heads-up.
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'planning',
+        operation: 'captchaPlan',
+        detail: CAPTCHA_PLAN_MESSAGE(ats)
+      });
       const recipeMappings = applyRecipe(scrape.fields, ats);
       const allowlistForRecipe = buildValueAllowlist(profile, {});
       const recipeValues: Record<string, string> = {};
