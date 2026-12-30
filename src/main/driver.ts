@@ -191,6 +191,7 @@ export async function probeDriver(id: string): Promise<DriverProbeResult> {
 
 import { FormField } from './field-mapping';
 import { collectFields } from './form-collect';
+import { findConsentDismissButton } from './apply-hop';
 import { fieldSelector } from './field-selector';
 import { driveManagedWidget, driveRadioChoice, driveCheckboxChoice, MANAGED_WIDGET_SYNC_SCRIPT, HIDDEN_FIELD_CHECK_SCRIPT } from './managed-widget';
 import { assertHttpUrl } from '../jobpond/client.js';
@@ -247,26 +248,22 @@ export async function scrapeFields(page: DP): Promise<
 }
 
 /**
- * Issue #109: dismiss cookie/consent walls (OneTrust, Workday's own banner)
- * that mask both the Apply control and the form. Clicks an obvious
- * accept/decline button; failure is fine (no wall present). Self-contained
- * for page.evaluate serialization.
+ * Issue #109: dismiss cookie/consent walls (OneTrust, Workday's own banner,
+ * Workable/BambooHR overlays) that mask both the Apply control and the form.
+ * Uses the broadened pure picker (apply-hop.findConsentDismissButton) so cookie
+ * variants like "Got it", "OK", "I accept", "Accept cookies" and the OneTrust
+ * close handler are all handled. Failure is fine (no wall present).
+ * Self-contained for page.evaluate serialization.
  */
 export async function dismissConsentWall(page: DP): Promise<boolean> {
-  return await page.evaluate(() => {
-    const texts = [
-      /^(accept|agree|allow)( all)?( cookies)?$/i,
-      /^accept all$/i,
-      /^accept and close$/i,
-      /^decline$/i,
-      /^reject( all)?$/i
-    ];
-    const btn = Array.from(document.querySelectorAll('button, a')).find((b) => {
-      const t = (b.textContent ?? '').trim();
-      return texts.some((re) => re.test(t));
-    });
-    if (!btn) return false;
-    (btn as HTMLElement).click();
+  // findConsentDismissButton is fully self-contained, so its source can be
+  // shipped into the page as an expression (same as collectFields).
+  return await page.evaluate(
+    `(${findConsentDismissButton.toString()})(document)` as never,
+    undefined
+  ).then((hit) => {
+    if (!hit) return false;
+    (hit as HTMLElement).click();
     return true;
   });
 }
@@ -329,6 +326,42 @@ export async function clickApplyCandidate(
       });
       return true;
     } catch { /* fall through */ }
+  }
+  return false;
+}
+
+/**
+ * Issue #512B — click a Workday guest/continue control on the
+ * sign-in-or-continue interstitial. Mirrors clickApplyCandidate's fallbacks;
+ * never navigates to a href (the continue control is an in-sheet action).
+ */
+export async function clickContinueCandidate(
+  page: DP,
+  candidate: { text: string; href: string; selector: string }
+): Promise<boolean> {
+  const scopes: DP[] = [page, ...(typeof page.frames === 'function' ? page.frames() : [])];
+  for (const scope of scopes) {
+    try {
+      await scope.locator(candidate.selector).first().click({ timeout: 5_000 });
+      return true;
+    } catch { /* next */ }
+    try {
+      const did = await scope.evaluate((text: string, sel: string) => {
+        let el = sel.startsWith('#') || sel.startsWith('a[') || sel.startsWith('[') || sel.startsWith('text=')
+          ? document.querySelector(sel)
+          : null;
+        if (!el) {
+          const needle = text.trim().toLowerCase();
+          el = Array.from(document.querySelectorAll('a, button, [role="button"]')).find(
+            (b) => (b.textContent ?? '').trim().toLowerCase() === needle
+          );
+        }
+        if (!el) return false;
+        (el as HTMLElement).click();
+        return true;
+      }, candidate.text, candidate.selector);
+      if (did) return true;
+    } catch { /* next */ }
   }
   return false;
 }
@@ -433,6 +466,68 @@ export async function findApplyCandidateOnPage(
       href: jobLink.href,
       selector: `a[href="${jobLink.href.replace(/"/g, '\\"')}"]`
     };
+  }
+  return null;
+}
+
+/**
+ * Issue #512B — find the Workday guest/continue control on the
+ * sign-in-or-continue interstitial (main frame + child frames). Same shape as
+ * findApplyCandidateOnPage; returns null when no guest/continue affordance
+ * exists (the sheet only offers Sign in).
+ */
+export async function findContinueCandidateOnPage(
+  page: DP
+): Promise<{ text: string; href: string; selector: string } | null> {
+  const probeOne = async (scope: DP) => {
+    try {
+      const hit = await scope.evaluate(() => {
+        const els = Array.from(
+          document.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]')
+        );
+        const continueRe =
+          /continue without an account|continue as guest|apply without|start your application|apply manually|^continue\b|^continue as guest\b|^apply now\b/i;
+        const signInRe = /sign\s*in|log\s*in|login/i;
+        for (const el of els) {
+          const text = (el.textContent ?? '').trim();
+          const aria = (el.getAttribute('aria-label') ?? '').trim();
+          const dataAuto = el.getAttribute('data-automation-id') ?? '';
+          const cls = `${el.id} ${typeof el.className === 'string' ? el.className : ''}`;
+          const label = `${text} ${aria}`;
+          if (signInRe.test(label)) continue;
+          const isContinue =
+            continueRe.test(label) || /^(guest|continue)$/i.test(cls) || /\bcontinue\b|\bguest\b/i.test(dataAuto);
+          if (!isContinue) continue;
+          const href = (el.getAttribute('href') ?? '').trim();
+          const cssEsc = (v: string) => v.replace(/([^a-zA-Z0-9_ -￿-])/g, '\\$1');
+          const selector = el.id
+            ? `#${cssEsc(el.id)}`
+            : href
+              ? `a[href="${href.replace(/"/g, '\\"')}"]`
+              : dataAuto
+                ? `[data-automation-id="${dataAuto}"]`
+                : `text="${text}"`;
+          return { text: text || aria, href, selector };
+        }
+        return null;
+      });
+      return hit &&
+        typeof hit === 'object' &&
+        typeof (hit as { selector?: unknown }).selector === 'string'
+        ? (hit as { text: string; href: string; selector: string })
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const main = await probeOne(page);
+  if (main) return main;
+  if (typeof page.frames === 'function') {
+    for (const frame of page.frames()) {
+      if (frame === page) continue;
+      const r = await probeOne(frame);
+      if (r) return r;
+    }
   }
   return null;
 }

@@ -26,7 +26,9 @@ import {
   attachResume,
   dismissConsentWall,
   clickApplyCandidate,
+  clickContinueCandidate,
   findApplyCandidateOnPage,
+  findContinueCandidateOnPage,
   POST_SUBMIT_EVIDENCE_SCRIPT,
   submitEvidenceVerdict,
   formatSubmitPosts,
@@ -314,7 +316,9 @@ export {
   scrapeFields,
   dismissConsentWall,
   clickApplyCandidate,
+  clickContinueCandidate,
   findApplyCandidateOnPage,
+  findContinueCandidateOnPage,
   fillOne,
   attachResume,
   clickSubmit
@@ -1314,6 +1318,39 @@ export class ApplyAgent {
             operation: 'workdayFlowProbe',
             detail: 'iframe-switch: the frame set changed across the hop — cached locators are stale'
           });
+        }
+      }
+
+      // Issue #512B — Workday sign-in-or-continue interstitial. After the
+      // Apply hops, the wizard may pause on a "let's verify it's you" sheet
+      // (Sign in vs Continue-without-account). If Workday and no form fields
+      // are scrapable yet, look for and click the guest/continue control (the
+      // wizard then renders the real form). Bounded: one continue attempt, and
+      // only taken when there is genuinely no form to fill.
+      if (workdayFlow) {
+        const preContinueProbe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
+        if (!preContinueProbe.ok || preContinueProbe.fields.length === 0) {
+          const continueCandidate = await findContinueCandidateOnPage(page).catch(() => null);
+          if (continueCandidate) {
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_call',
+              operation: 'clickContinue',
+              detail: `workday guest/continue: clicking "${continueCandidate.text.slice(0, 40)}"`
+            });
+            await dismissConsentWall(page).catch(() => false);
+            const ok = await clickContinueCandidate(page, continueCandidate).catch(() => false);
+            await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {});
+            await page.waitForTimeout(3_000);
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: ok ? 'tool_success' : 'tool_failed',
+              operation: 'clickContinue',
+              detail: ok
+                ? 'guest/continue accepted — re-scraping'
+                : 'guest/continue control could not be clicked'
+            });
+          }
         }
       }
 

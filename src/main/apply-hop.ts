@@ -16,6 +16,78 @@
 /** Max Apply clicks per job. Workday needs exactly two (Apply → Apply manually). */
 export const MAX_APPLY_HOPS = 2;
 
+/**
+ * Issue #512A — a cookie/consent banner that masks the Apply control and the
+ * form. Pure matcher: picks the first element that is a consent-wall dismiss
+ * control. Scope-limited so a Save/Log in button is never treated as a wall.
+ */
+export function findConsentDismissButton(doc: {
+  querySelectorAll: (sel: string) => ArrayLike<Element>;
+}): HTMLElement | null {
+  // Fully self-contained (no module-scope closures) so the source survives
+  // Playwright's page.evaluate serialization (driver.dismissConsentWall).
+  const texts = [
+    /^(got it|ok|okay|i accept|accept|accept cookies|accept all|accept all cookies|accept and close|agree|allow|allow all|decline|reject|reject all)([!.])?$/i,
+    /^manage consent$/i
+  ];
+  const bannerCls = /onetrust|cookie|consent|privacy-banner|gdpr/i;
+  const els = Array.from(
+    doc.querySelectorAll('button, a, [role="button"], [aria-label]')
+  ) as Element[];
+  for (const el of els) {
+    const text = (el.textContent ?? '').trim();
+    const aria = (el.getAttribute('aria-label') ?? '').trim();
+    const cls = `${el.className ?? ''} ${el.id}`;
+    // OneTrust close handlers or a banner-scoped accept/close control.
+    const inBanner = typeof el.className === 'string' ? bannerCls.test(cls) : false;
+    if (inBanner && (/^(close|x|accept)$/i.test(text) || /onetrust-close/i.test(cls))) {
+      return el as HTMLElement;
+    }
+    if (texts.some((re) => re.test(text) || re.test(aria))) {
+      return el as HTMLElement;
+    }
+  }
+  return null;
+}
+
+/**
+ * Issue #512B — Workday "sign-in-or-continue" interstitial. After Apply, the
+ * wizard pauses on a verify-you sheet offering Sign in vs a guest/continue
+ * path. Return the guest/continue control, NEVER a Sign-in one; null when only
+ * a sign-in path exists.
+ */
+export function findContinueCandidate(doc: {
+  querySelectorAll: (sel: string) => ArrayLike<Element>;
+}): ApplyCandidate | null {
+  const els = Array.from(
+    doc.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]')
+  ) as Element[];
+  for (const el of els) {
+    const text = (el.textContent ?? '').trim();
+    const aria = (el.getAttribute('aria-label') ?? '').trim();
+    const dataAuto = el.getAttribute('data-automation-id') ?? '';
+    const cls = `${el.id} ${el.className ?? ''}`;
+    const label = `${text} ${aria}`;
+    // A sign-in path is never a continue candidate.
+    if (/sign\s*in|log\s*in|login/i.test(label)) continue;
+    const isContinue =
+      /continue without an account|continue as guest|apply without|start your application|apply manually|^continue\b|^continue as guest\b|^apply now\b/i.test(label) ||
+      /^(guest|continue)$/i.test(cls) ||
+      /\bcontinue\b|\bguest\b/i.test(dataAuto);
+    if (!isContinue) continue;
+    const href = (el.getAttribute('href') ?? '').trim();
+    const selector = el.id
+      ? `#${cssPathEscape(el.id)}`
+      : href
+        ? `a[href="${href.replace(/"/g, '\\"')}"]`
+        : el.getAttribute('data-automation-id')
+          ? `[data-automation-id="${el.getAttribute('data-automation-id')}"]`
+          : `text="${text}"`;
+    return { text: text || aria, href, selector };
+  }
+  return null;
+}
+
 /** One findable Apply candidate. */
 export interface ApplyCandidate {
   /** Human label (trimmed). */
@@ -108,6 +180,28 @@ export function findApplyCandidate(doc: {
     else if (!attrHit) attrHit = c;
   }
   if (hrefHit ?? textHit ?? attrHit) return hrefHit ?? textHit ?? attrHit;
+  // Issue #512C — job-board outbound application link (Arbeitnow et al.). A
+  // board page's real apply affordance is an EXTERNAL link to the employer's
+  // ATS (e.g. https://<employer>/careers/...). When no in-page Apply control
+  // matched, prefer a same-label outbound application link over any in-page
+  // content link (blog/about) so the driver follows Apply to the ATS instead
+  // of wandering to an article (#510: arbeitnow landed on a blog post).
+  const outboundApply = Array.from(doc.querySelectorAll('a')).find((a) => {
+    const href = (a.getAttribute('href') ?? '').trim();
+    const text = (a.textContent ?? '').trim();
+    if (!href || !/^https?:\/\//i.test(href)) return false;
+    if (!/apply|start your application|job\s+application|careers|workable|greenhouse|lever|bamboohr/i.test(href)) return false;
+    return /apply|apply now|start your application/i.test(text);
+  });
+  if (outboundApply) {
+    const href = (outboundApply.getAttribute('href') ?? '').trim();
+    const text = (outboundApply.textContent ?? '').trim();
+    return {
+      text: text || href,
+      href,
+      selector: `a[href="${href.replace(/"/g, '\\"')}"]`
+    };
+  }
   // Canary-1 board-root fallback: a Greenhouse job link (/jobs/<numeric id>)
   // navigates to the page that carries the real Apply control.
   const jobLink = Array.from(doc.querySelectorAll('a[href*="/jobs/"]')).find((a) => {
