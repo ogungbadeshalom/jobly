@@ -129,3 +129,64 @@ describe('issue #104 — per-ATS readiness strategies', () => {
     expect(sel).toContain('form');
   });
 });
+
+/**
+ * r46 live finding (www.bamboohr.com homepage): a formless MARKETING page
+ * whose only inputs are UI checkbox toggles counted as "form ready" — the
+ * probe fell back to ALL page inputs when no <form> exists, 7 checkboxes
+ * cleared the formless threshold, the fill stage "filled" the toggles, and
+ * the run parked at a false "the form is filled" needs-you gate with zero
+ * real fields. The probe must count only APPLICATION fillables (text-like
+ * inputs, textarea, select) — same discipline collectFormControls applies.
+ */
+import { JSDOM } from 'jsdom';
+import { inPageProbe } from '../src/main/form-readiness';
+
+function probeOverHtml(html: string): { form: boolean; fields: number } {
+  const dom = new JSDOM(html);
+  const prevDoc = (globalThis as { document?: Document }).document;
+  (globalThis as { document?: Document }).document = dom.window.document;
+  try {
+    return inPageProbe([]);
+  } finally {
+    (globalThis as { document?: Document }).document = prevDoc;
+  }
+}
+
+const SEVEN_CHECKBOXES = Array.from({ length: 7 }, (_, i) => `<input type="checkbox" id="icon-strip-item-${i}-checkbox-input" value="on">`).join('');
+
+describe('r46 blocking fix — the readiness probe counts only application fillables', () => {
+  it('a formless marketing page whose only inputs are checkbox toggles is NOT ready', () => {
+    const probe = probeOverHtml(`<html><body><div class="icon-strip">${SEVEN_CHECKBOXES}</div></body></html>`);
+    expect(probe.form).toBe(false);
+    expect(probe.fields).toBe(0);
+  });
+
+  it('a formless Ashby-style page with real text inputs still reaches the formless threshold', () => {
+    const probe = probeOverHtml(
+      `<html><body>${Array.from({ length: 4 }, (_, i) => `<input type="text" name="f${i}">`).join('')}${SEVEN_CHECKBOXES}</body></html>`
+    );
+    expect(probe.form).toBe(false);
+    expect(probe.fields).toBe(4);
+  });
+
+  it('a real form counts its text/textarea/select fillables, not its checkboxes', () => {
+    const probe = probeOverHtml(
+      `<html><body><form>
+        <input type="text" name="first"><input type="text" name="last"><input type="email" name="email">
+        <textarea name="cover"></textarea><select name="country"><option>NL</option></select>
+        <input type="checkbox" name="consent"><input type="radio" name="remote" value="yes"><input type="hidden" name="csrf">
+      </form></body></html>`
+    );
+    expect(probe.form).toBe(true);
+    expect(probe.fields).toBe(5);
+  });
+
+  it('a form with ONLY checkbox/radio controls is not a fillable application form', () => {
+    const probe = probeOverHtml(
+      `<html><body><form><input type="checkbox" name="a"><input type="radio" name="b" value="x"></form></body></html>`
+    );
+    expect(probe.form).toBe(true);
+    expect(probe.fields).toBe(0);
+  });
+});

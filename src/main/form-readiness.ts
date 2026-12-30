@@ -79,12 +79,25 @@ export type FormReadyResult =
   | { ok: true; fields: number }
   | { ok: false; error: string };
 
-/** The in-page evaluator waitForFormReady runs by default (no closures). */
-function inPageProbe(_selectors: string[]): FormProbe {
+/**
+ * r46 live finding (www.bamboohr.com homepage): a formless MARKETING page
+ * whose only inputs are UI checkbox toggles counted as "form ready" — the
+ * probe fell back to ALL page inputs when no <form> exists, 7 checkboxes
+ * cleared the formless threshold, the fill stage "filled" the toggles, and
+ * the run parked at a false "the form is filled" needs-you gate with zero
+ * real fields. Readiness counts only APPLICATION fillables (text-like
+ * inputs, textarea, select) — the same discipline collectFormControls
+ * already applies to iCIMS shells. Exported for direct unit tests: the
+ * function runs in-page via page.evaluate, where `document` is the page's.
+ */
+export const FILLABLE_CONTROL_SELECTOR =
+  'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio]), textarea, select';
+
+export function inPageProbe(_selectors: string[]): FormProbe {
   const form = document.querySelector('form');
   const controls = form
-    ? form.querySelectorAll('input, textarea, select')
-    : document.querySelectorAll('input, textarea, select');
+    ? form.querySelectorAll(FILLABLE_CONTROL_SELECTOR)
+    : document.querySelectorAll(FILLABLE_CONTROL_SELECTOR);
   return { form: !!form, fields: controls.length };
 }
 
