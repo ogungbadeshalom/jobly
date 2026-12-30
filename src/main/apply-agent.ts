@@ -2645,9 +2645,17 @@ export class ApplyAgent {
     // even with NO 2Captcha key configured — the local solver may still solve
     // it, and if no solver can, the row SKIPS with "hCaptcha token not
     // obtained" (the chain's failsafe). Never the r44 tokenless click.
-    const submitHtml = await page
-      .evaluate(() => document.documentElement.outerHTML)
-      .catch(() => '');
+    // The extraction must survive pages without an evaluate surface (the
+    // PR-C fake and other minimal doubles): page.evaluate can throw
+    // SYNCHRONOUSLY ('not a function') before .catch attaches — guard the
+    // surface, and treat an unreadable render as no widget (the click
+    // proceeds; the evidence verdict judges, as before this gate existed).
+    const submitHtml =
+      typeof (page as { evaluate?: unknown }).evaluate === 'function'
+        ? await page
+            .evaluate(() => document.documentElement.outerHTML)
+            .catch(() => '')
+        : '';
     const submitWidget = extractCaptchaWidget(String(submitHtml));
     if (
       submitWidget &&
