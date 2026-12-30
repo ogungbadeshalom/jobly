@@ -189,3 +189,37 @@ export function buildApplyAnalytics(
     failureReasons,
   };
 }
+
+/** The minimum a caller needs to feed `assembleFromStore` (an ApplyStore row). */
+export interface LedgerSourceRow {
+  title: string;
+  company: string;
+  ats: string | null;
+  state: string;
+  error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Map a ledger store row to the view the aggregator consumes (pure). */
+export function toLedgerViews(rows: LedgerSourceRow[]): LedgerRowView[] {
+  return rows
+    .filter((r) => r && typeof r === 'object')
+    .map((r) => ({
+      title: r.title,
+      company: r.company,
+      ats: r.ats ?? null,
+      state: r.state,
+      error: r.error,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+    }));
+}
+
+/** Assembly over BOTH stores: journal entries + ledger rows → analytics. Pure. */
+export function assembleFromStore(
+  entries: JournalEntry[],
+  ledgerRows: LedgerSourceRow[]
+): ApplyAnalytics {
+  return buildApplyAnalytics(entries, toLedgerViews(ledgerRows));
+}
