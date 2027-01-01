@@ -47,7 +47,7 @@ function renderTab(queue: ApplicationRowView[], props: Record<string, unknown> =
 }
 
 describe('ApplyPanel tab variant — grouped compact layout', () => {
-  it('renders section headers Active / Recently completed / Failed & skipped', () => {
+  it('renders section headers Active / Recently completed / Failed / Skipped & won\'t apply', () => {
     renderTab([
       row('j1', 'queued'),
       row('j2', 'submitted'),
@@ -55,19 +55,22 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
     ]);
     expect(screen.getByText('Active')).toBeTruthy();
     expect(screen.getByText('Recently completed')).toBeTruthy();
-    expect(screen.getByText('Failed & skipped')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
   });
 
-  it('failed section is collapsed by default with a count in the header; rows are hidden', () => {
+  it('issue #551: the Failed section counts EXACTLY state=failed rows (analytics reconciliation)', () => {
     renderTab([row('j1', 'failed'), row('j2', 'failed'), row('j3', 'cancelled'), row('j4', 'queued')]);
     const header = screen.getByTestId('section-failed');
     expect(header.getAttribute('aria-expanded')).toBe('false');
-    expect(header.textContent).toContain('3');
+    expect(header.textContent).toContain('2');
+    // cancelled is not a failure — it sits in Skipped & won't apply
+    const stopped = screen.getByTestId('section-stopped');
+    expect(stopped.textContent).toContain('1');
     expect(screen.queryByText('Job j1')).toBeNull();
     // expanding reveals the failed rows
     fireEvent.click(header);
     expect(screen.getByText('Job j1')).toBeTruthy();
-    expect(screen.getByText('Job j3')).toBeTruthy();
+    expect(screen.getByText('Job j2')).toBeTruthy();
   });
 
   it('active and completed sections are expanded by default', () => {
@@ -81,7 +84,7 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
   it('empty sections are not rendered', () => {
     renderTab([row('j1', 'queued')]);
     expect(screen.queryByText('Recently completed')).toBeNull();
-    expect(screen.queryByText('Failed & skipped')).toBeNull();
+    expect(screen.queryByText('Failed')).toBeNull();
   });
 
   it('one-line rows carry title, company and a status chip', () => {
@@ -108,10 +111,10 @@ describe('ApplyPanel tab variant — grouped compact layout', () => {
     expect(onCancel).toHaveBeenCalledWith('j2');
   });
 
-  it('excluded rows live in the failed section and keep their re-include control', () => {
+  it('issue #551: excluded rows live in Skipped & won\'t apply and keep their re-include control', () => {
     const onToggleExcluded = vi.fn();
     renderTab([row('j1', 'queued', { excluded: 1 })], { onToggleExcluded });
-    fireEvent.click(screen.getByTestId('section-failed'));
+    fireEvent.click(screen.getByTestId('section-stopped'));
     const btn = screen.getByRole('button', { name: /re-include/i });
     fireEvent.click(btn);
     expect(onToggleExcluded).toHaveBeenCalledWith('j1', false);
