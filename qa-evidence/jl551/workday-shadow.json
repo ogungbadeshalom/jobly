@@ -1,0 +1,79 @@
+{
+  "stages": [
+    {
+      "stage": "after-apply",
+      "hosts": 0,
+      "buttons": [
+        {
+          "tag": "A",
+          "text": "Apply",
+          "dataAuto": "adventureButton"
+        },
+        {
+          "tag": "A",
+          "text": "Autofill with Resume",
+          "dataAuto": "autofillWithResume"
+        },
+        {
+          "tag": "A",
+          "text": "Apply Manually",
+          "dataAuto": "applyManually"
+        },
+        {
+          "tag": "A",
+          "text": "Use My Last Application",
+          "dataAuto": "useMyLastApplication"
+        }
+      ]
+    },
+    {
+      "stage": "after-apply-manually",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125/apply/applyManually",
+      "deepFields": 0,
+      "fields": [],
+      "hosts": 0
+    },
+    {
+      "stage": "wait-9000",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125/apply/applyManually",
+      "deepFields": 4,
+      "fields": [
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "dataAuto": "email",
+          "id": "input-4",
+          "aria": "",
+          "label": "Email Address*"
+        },
+        {
+          "tag": "INPUT",
+          "type": "password",
+          "dataAuto": "password",
+          "id": "input-5",
+          "aria": "",
+          "label": "Password*"
+        },
+        {
+          "tag": "INPUT",
+          "type": "password",
+          "dataAuto": "verifyPassword",
+          "id": "input-6",
+          "aria": "",
+          "label": "Verify New Password*"
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "dataAuto": "beecatcher",
+          "id": "dd0e1522-6fc2-42ef-9d36-e5dc1738b419",
+          "aria": "",
+          "label": "Enter website. This input is for robots only, do n"
+        }
+      ],
+      "frames": [
+        "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/SMB-Accoun"
+      ]
+    }
+  ]
+}

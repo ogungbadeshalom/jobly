@@ -426,5 +426,25 @@ export function collectFields(doc: Document): CollectResult {
   }
   // Formless fallback (Workday): document-wide collection, unchanged.
   const fields = collectFromScope(doc);
+  // Issue #551 (smartrecruiters anatomy, qa-evidence/jl551): a FORMLESS page
+  // never went through the <form> widget classifier — a marketing home's
+  // location/search/subscribe controls passed readiness and the run died
+  // later with "could not fill any fields" (r47's Red Bull verdict). Same
+  // scrutiny here: when EVERY collected control looks like widget UI the
+  // page is not an application. A single real field keeps the page (mixed
+  // control sets are real forms — Ashby's formless application carries a
+  // location widget among name/email/phone).
+  if (fields.length > 0) {
+    const WIDGET_HINT =
+      /\bq\b|query|search|keyword|location|subscribe|newsletter|language|country|region|filter/i;
+    const allWidget = fields.every((f) =>
+      WIDGET_HINT.test(
+        `${f.id} ${f.nameAttr} ${f.label} ${f.placeholder ?? ''} ${f.ariaLabel ?? ''}`.toLowerCase()
+      )
+    );
+    if (allWidget) {
+      return { ok: false, fields: [], submitText: '', error: NON_APPLICATION_FORM_ERROR };
+    }
+  }
   return { ok: fields.length > 0, fields, submitText: submitTextOf(doc) };
 }

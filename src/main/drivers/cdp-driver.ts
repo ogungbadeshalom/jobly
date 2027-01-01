@@ -168,6 +168,13 @@ export class CdpDriver implements Driver {
     return asDriverPage(await this.context.newPage());
   }
 
+  /** Issue #551: all open pages, oldest first (popup adoption). */
+  async pages(): Promise<DriverPage[]> {
+    if (!this.context) return [];
+    const raw = (this.context as unknown as { pages?: () => unknown[] }).pages?.() ?? [];
+    return (await Promise.resolve(raw)).map((p) => asDriverPage(p as never));
+  }
+
   async close(): Promise<void> {
     if (this.context) await this.context.close().catch(() => {});
     this.context = null;

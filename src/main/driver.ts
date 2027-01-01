@@ -75,6 +75,12 @@ export interface Driver {
    * one (undefined for a reattached session — not ours to tree-kill). The
    * shell's stop path feeds it to the taskkill /T fallback. */
   spawnedPid?(): number | undefined;
+  /** Issue #551: all open pages in the attached browser, oldest first.
+   * Optional — the apply agent uses it to ADOPT the destination popup an
+   * Apply click opened (arbeitnow: the Apply link opens the ATS in a new
+   * tab and the listing page never advances). Drivers without it simply
+   * never adopt popups; test doubles stay valid. */
+  pages?(): Promise<DriverPage[]>;
 }
 
 // ─── Driver registry (Phase 2) ──────────────────────────────────────────────
