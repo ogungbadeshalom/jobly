@@ -93,8 +93,8 @@ describe('ApplyPanel ledger contract (flow step 7)', () => {
     );
     // pagination
     expect(screen.getByRole('button', { name: 'Page 2' })).toBeTruthy();
-    // re-include
-    fireEvent.click(screen.getByTestId('section-failed'));
+    // re-include (issue #551: excluded rows live in the stopped section now)
+    fireEvent.click(screen.getByTestId('section-stopped'));
     fireEvent.click(screen.getByRole('button', { name: /re-include/i }));
     expect(onToggleExcluded).toHaveBeenCalledWith('x1', false);
     // log dialog opens

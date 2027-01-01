@@ -248,9 +248,9 @@ Unknown-submit items in the tally link straight to the resolution buttons above.
 
 The **Applications** tab (sidebar) is history, not a control room: **no start buttons, no profile picker, no run configuration** — runs start from chat (§5). What it gives you:
 
-- Every job's outcome, grouped into collapsible sections: **Active** (queued, filling, and awaiting-your-review jobs), **Recently completed** (submitted + interview invitations), and **Failed & skipped** (collapsed by default — expand it to see what went wrong).
+- Every job's outcome, grouped into collapsible sections: **Active** (queued, filling, and awaiting-your-review jobs), **Recently completed** (submitted + interview invitations), **Failed** (exactly the failed rows — its count matches the Analytics page), and **Skipped & won't apply** (skipped, cancelled, and jobs you excluded — collapsed by default).
 - **Numbered pagination** (‹ Page 1 … Page n ›) on long sections, with **Rows per page** (20, 25, 50 or 100; 20 by default, remembered between launches). With many pages the controls show the first and last page, the pages around yours, and "…" between them. Your current page survives switching tabs and collapsing sections.
-- **Filters** over the ledger, and a **"Last run:"** summary line in the header — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"* — read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened.
+- **Filters** over the ledger, and a **"Last run:"** summary line in the header — e.g. *"Last run: 3 submitted, 1 failed, 2 skipped"* — read from a durable on-disk ledger, so even a crash mid-run doesn't erase what happened. The line refreshes live on every run update (#551) — it never shows a previous session's counts.
 
 Each row shows a fit-% chip, its status ("Queued", "Filling…", "Needs you ⏸", "Submitted ✓", "Interview 🎯", "Failed", "Skipped", "Won't apply", "Unknown SUBMIT ?"), and buttons:
 

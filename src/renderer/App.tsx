@@ -855,6 +855,15 @@ export default function App(): React.ReactElement {
         .getRunLive?.()
         .then((r) => setRunLive(!!(r as { live?: boolean } | null)?.live))
         .catch(() => setRunLive(true));
+      // Issue #551 (the stale "Last run" header): the counts were fetched
+      // ONCE on mount and never refreshed — the header kept showing the
+      // previous session's ledger after new runs (r47 Axis 4). Every queue
+      // broadcast accompanies the same terminal transitions the ledger
+      // records, so re-read the ledger counts here.
+      window.jobly
+        .getRunOutcomes?.()
+        .then((c) => setLastRunOutcomes((c as RunOutcomeCountsView) ?? null))
+        .catch(() => {});
       applyFillingRef.current = fillingIds;
     });
     const unsubRunChat = window.jobly.onRunChat?.((run) => {
