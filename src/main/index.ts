@@ -2120,8 +2120,10 @@ function registerIpc(): void {
     // same fit-ranked order); queued rows outside the plan stay queued.
     // Issue #312: a STALE scope matching no queued row must never make the
     // explicit run a silent no-op (row stuck at OPENING forever) — fall back
-    // to the whole queue and reopen the scope.
-    const selected = selectRunQueue(allQueued, plannedJobIds);
+    // to the whole queue and reopen the scope. Issue #551: the fallback is
+    // reserved for a DEAD scope (rows gone from the store) — a plan whose
+    // rows are merely ACTIVE (review pause / filling) never widens the run.
+    const selected = selectRunQueue(allQueued, plannedJobIds, applyStore!.list());
     if (selected.scopeReopened) plannedJobIds = null;
     const queue = selected.queue;
     const next = queue[0];

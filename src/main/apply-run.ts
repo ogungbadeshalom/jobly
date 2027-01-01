@@ -194,12 +194,28 @@ export function deriveRunView(
  */
 export function selectRunQueue(
   allQueued: ApplicationRow[],
-  scope: Set<string> | null
+  scope: Set<string> | null,
+  /**
+   * Issue #551 (the r45/r47 queue sweep): ALL store rows. A scope whose rows
+   * exist but are NOT queued — filling / awaiting-review (the review pause) /
+   * terminal — is a LIVE plan, not a stale one: reopening the whole queue
+   * over it is exactly how a 1-job plan swept every other queued row when a
+   * second Proceed / apply-intent fired mid-run. The #312 whole-queue
+   * fallback now fires ONLY when the scope's rows are gone from the store
+   * entirely (a genuinely dead plan).
+   */
+  allRows?: ApplicationRow[]
 ): { queue: ApplicationRow[]; scopeReopened: boolean } {
   const pool = allQueued.filter((r) => !r.excluded);
   if (scope && scope.size > 0) {
     if (allQueued.some((r) => scope.has(r.job_id))) {
       return { queue: pool.filter((r) => scope.has(r.job_id)), scopeReopened: false };
+    }
+    const known = allRows ?? allQueued;
+    if (known.some((r) => scope.has(r.job_id))) {
+      // The planned rows exist but none is queued: the run is already working
+      // them (or they finished). Never widen — start nothing, keep the scope.
+      return { queue: [], scopeReopened: false };
     }
   }
   return { queue: pool, scopeReopened: scope !== null };
