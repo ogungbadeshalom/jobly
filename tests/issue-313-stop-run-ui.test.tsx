@@ -82,8 +82,10 @@ describe('issue #313 — stop entire run leaves queued jobs skipped/re-includabl
     expect(screen.queryByTestId('apply-start-hint')?.textContent ?? '').toMatch(
       /re-include/i
     );
-    // Expand Failed & skipped (collapsed by default) and check the 4 skips.
-    fireEvent.click(screen.getByTestId('section-failed'));
+    // Issue #551: excluded/cancelled rows live in "Skipped & won't apply"
+    // (collapsed by default) — the failed section is EXACTLY state=failed,
+    // and this stop-run scenario has none, so it renders nothing.
+    fireEvent.click(screen.getByTestId('section-stopped'));
     expect(screen.getAllByRole('button', { name: /re-include/i })).toHaveLength(4);
     store.close();
   });
