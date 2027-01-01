@@ -1,0 +1,1454 @@
+{
+  "platform": "workday",
+  "label": "workday-salesforce-JR347125",
+  "stages": [
+    {
+      "stage": "hop0-landing",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+      "title": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or Informatica Specialist AE (San Francisco)",
+      "frames": [
+        {
+          "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 0
+      },
+      "census": {
+        "lightInputs": 0,
+        "deepFillables": 0,
+        "samples": []
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Skip to main content",
+          "dataAuto": "accessibilitySkipToMainContent",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Privacy HighlightsImportant informationSalesforce.com Inc's Candidate ",
+          "dataAuto": "legalNotice",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read Full Privacy Message",
+          "dataAuto": "legalNoticeToggleButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Decline",
+          "dataAuto": "legalNoticeDeclineButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Accept Cookies",
+          "dataAuto": "legalNoticeAcceptButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "header",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "logoLink",
+          "href": "/en-US/External_Career_Site"
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "headerTitle",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "navigationContainer",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign In",
+          "dataAuto": "utilityButtonBar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "English",
+          "dataAuto": "utilityButtonBarLanguageMenu",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "English",
+          "dataAuto": "utilityMenuButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "utility-button-bar-divider",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign In",
+          "dataAuto": "utilityButtonSignIn",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Search for Jobs",
+          "dataAuto": "navigationItem-Search for Jobs",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "hammyMenuIcon",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "banner",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingPage",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingHeader",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Apply",
+          "dataAuto": "adventureButton",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Ac"
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "job-posting-details",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "jobDetailsMetadata",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - Flexible",
+          "dataAuto": "remoteType",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "locationsCalifornia - San Francisco",
+          "dataAuto": "locations",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "time typeFull time",
+          "dataAuto": "time",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "posted onPosted 11 Days Ago",
+          "dataAuto": "postedOn",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "job requisition idJR347125",
+          "dataAuto": "requisitionId",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "To get the best candidate experience, please consider applying for a m",
+          "dataAuto": "jobPostingDescription",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Accommodations Request Form",
+          "dataAuto": "",
+          "href": "https://careers.mail.salesforce.com/accommodations-request-form?_ga=2.139086459.912759425.1690463420"
+        },
+        {
+          "tag": "A",
+          "text": "Candidate Privacy Statement",
+          "dataAuto": "",
+          "href": "https://www.salesforce.com/en-us/wp-content/uploads/sites/4/documents/legal/Privacy/salesforce-candi"
+        },
+        {
+          "tag": "A",
+          "text": "Know your rights: workplace discrimination is illegal.",
+          "dataAuto": "",
+          "href": "https://www.eeoc.gov/know-your-rights-workplace-discrimination-illegal"
+        },
+        {
+          "tag": "DIV",
+          "text": "Loading",
+          "dataAuto": "jobSidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Loading",
+          "dataAuto": "sidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Loading",
+          "dataAuto": "sidebar-skeleton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Follow Us© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "footerContainer",
+          "href": ""
+        },
+        {
+          "tag": "H4",
+          "text": "Follow Us",
+          "dataAuto": "followUs",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.glassdoor.com/Overview/Working-at-Salesforce-EI_IE11159.11,21.htm"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.facebook.com/salesforce"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://twitter.com/salesforcejobs"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.linkedin.com/company/salesforce"
+        },
+        {
+          "tag": "DIV",
+          "text": "© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "logo",
+          "href": ""
+        }
+      ],
+      "shot": "workday-salesforce-JR347125-hop0-landing.png"
+    },
+    {
+      "stage": "hop0-after-click",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+      "title": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or Informatica Specialist AE (San Francisco)",
+      "frames": [
+        {
+          "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 0
+      },
+      "census": {
+        "lightInputs": 0,
+        "deepFillables": 0,
+        "samples": []
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Skip to main content",
+          "dataAuto": "accessibilitySkipToMainContent",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Privacy HighlightsImportant informationSalesforce.com Inc's Candidate ",
+          "dataAuto": "legalNotice",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read Full Privacy Message",
+          "dataAuto": "legalNoticeToggleButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Decline",
+          "dataAuto": "legalNoticeDeclineButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Accept Cookies",
+          "dataAuto": "legalNoticeAcceptButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "header",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "logoLink",
+          "href": "/en-US/External_Career_Site"
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "headerTitle",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "navigationContainer",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign In",
+          "dataAuto": "utilityButtonBar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "English",
+          "dataAuto": "utilityButtonBarLanguageMenu",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "English",
+          "dataAuto": "utilityMenuButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "utility-button-bar-divider",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign In",
+          "dataAuto": "utilityButtonSignIn",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Search for Jobs",
+          "dataAuto": "navigationItem-Search for Jobs",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "hammyMenuIcon",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "banner",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingPage",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingHeader",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Apply",
+          "dataAuto": "adventureButton",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Ac"
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "job-posting-details",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "jobDetailsMetadata",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - Flexible",
+          "dataAuto": "remoteType",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "locationsCalifornia - San Francisco",
+          "dataAuto": "locations",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "time typeFull time",
+          "dataAuto": "time",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "posted onPosted 11 Days Ago",
+          "dataAuto": "postedOn",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "job requisition idJR347125",
+          "dataAuto": "requisitionId",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "To get the best candidate experience, please consider applying for a m",
+          "dataAuto": "jobPostingDescription",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Accommodations Request Form",
+          "dataAuto": "",
+          "href": "https://careers.mail.salesforce.com/accommodations-request-form?_ga=2.139086459.912759425.1690463420"
+        },
+        {
+          "tag": "A",
+          "text": "Candidate Privacy Statement",
+          "dataAuto": "",
+          "href": "https://www.salesforce.com/en-us/wp-content/uploads/sites/4/documents/legal/Privacy/salesforce-candi"
+        },
+        {
+          "tag": "A",
+          "text": "Know your rights: workplace discrimination is illegal.",
+          "dataAuto": "",
+          "href": "https://www.eeoc.gov/know-your-rights-workplace-discrimination-illegal"
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "jobSidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "sidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "imageSection",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "image",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "We're Salesforce, the Customer Company, inspiring the future of busine",
+          "dataAuto": "richText",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read More",
+          "dataAuto": "readMore",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Follow Us© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "footerContainer",
+          "href": ""
+        },
+        {
+          "tag": "H4",
+          "text": "Follow Us",
+          "dataAuto": "followUs",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.glassdoor.com/Overview/Working-at-Salesforce-EI_IE11159.11,21.htm"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.facebook.com/salesforce"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://twitter.com/salesforcejobs"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.linkedin.com/company/salesforce"
+        },
+        {
+          "tag": "DIV",
+          "text": "© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Start Your ApplicationSMB Account Executive – Data Foundation (MuleSof",
+          "dataAuto": "wd-popup-glass",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Start Your ApplicationSMB Account Executive – Data Foundation (MuleSof",
+          "dataAuto": "wd-popup-frame",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "closeButton",
+          "href": ""
+        },
+        {
+          "tag": "svg",
+          "text": "",
+          "dataAuto": "popupCloseIcon",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Start Your ApplicationSMB Account Executive – Data Foundation (MuleSof",
+          "dataAuto": "wd-popup-content",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Start Your Application",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Autofill with Resume",
+          "dataAuto": "autofillWithResume",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/"
+        },
+        {
+          "tag": "A",
+          "text": "Apply Manually",
+          "dataAuto": "applyManually",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/"
+        },
+        {
+          "tag": "A",
+          "text": "Use My Last Application",
+          "dataAuto": "useMyLastApplication",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/"
+        }
+      ],
+      "shot": "workday-salesforce-JR347125-hop0-after.png"
+    },
+    {
+      "stage": "hop1-landing",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+      "title": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or Informatica Specialist AE (San Francisco)",
+      "frames": [
+        {
+          "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 0
+      },
+      "census": {
+        "lightInputs": 0,
+        "deepFillables": 0,
+        "samples": []
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Skip to main content",
+          "dataAuto": "accessibilitySkipToMainContent",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Privacy HighlightsImportant informationSalesforce.com Inc's Candidate ",
+          "dataAuto": "legalNotice",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read Full Privacy Message",
+          "dataAuto": "legalNoticeToggleButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Decline",
+          "dataAuto": "legalNoticeDeclineButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Accept Cookies",
+          "dataAuto": "legalNoticeAcceptButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "header",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "logoLink",
+          "href": "/en-US/External_Career_Site"
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "headerTitle",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "navigationContainer",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign In",
+          "dataAuto": "utilityButtonBar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "English",
+          "dataAuto": "utilityButtonBarLanguageMenu",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "English",
+          "dataAuto": "utilityMenuButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "utility-button-bar-divider",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign In",
+          "dataAuto": "utilityButtonSignIn",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Search for Jobs",
+          "dataAuto": "navigationItem-Search for Jobs",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "hammyMenuIcon",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "banner",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingPage",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingHeader",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Apply",
+          "dataAuto": "adventureButton",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Ac"
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "job-posting-details",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "jobDetailsMetadata",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - Flexible",
+          "dataAuto": "remoteType",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "locationsCalifornia - San Francisco",
+          "dataAuto": "locations",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "time typeFull time",
+          "dataAuto": "time",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "posted onPosted 11 Days Ago",
+          "dataAuto": "postedOn",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "job requisition idJR347125",
+          "dataAuto": "requisitionId",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "To get the best candidate experience, please consider applying for a m",
+          "dataAuto": "jobPostingDescription",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Accommodations Request Form",
+          "dataAuto": "",
+          "href": "https://careers.mail.salesforce.com/accommodations-request-form?_ga=2.139086459.912759425.1690463420"
+        },
+        {
+          "tag": "A",
+          "text": "Candidate Privacy Statement",
+          "dataAuto": "",
+          "href": "https://www.salesforce.com/en-us/wp-content/uploads/sites/4/documents/legal/Privacy/salesforce-candi"
+        },
+        {
+          "tag": "A",
+          "text": "Know your rights: workplace discrimination is illegal.",
+          "dataAuto": "",
+          "href": "https://www.eeoc.gov/know-your-rights-workplace-discrimination-illegal"
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "jobSidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "sidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "imageSection",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "image",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "We're Salesforce, the Customer Company, inspiring the future of busine",
+          "dataAuto": "richText",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read More",
+          "dataAuto": "readMore",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Follow Us© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "footerContainer",
+          "href": ""
+        },
+        {
+          "tag": "H4",
+          "text": "Follow Us",
+          "dataAuto": "followUs",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.glassdoor.com/Overview/Working-at-Salesforce-EI_IE11159.11,21.htm"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.facebook.com/salesforce"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://twitter.com/salesforcejobs"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.linkedin.com/company/salesforce"
+        },
+        {
+          "tag": "DIV",
+          "text": "© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "logo",
+          "href": ""
+        }
+      ],
+      "shot": "workday-salesforce-JR347125-hop1-landing.png"
+    },
+    {
+      "stage": "hop1-after-click",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+      "title": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or Informatica Specialist AE (San Francisco)",
+      "frames": [
+        {
+          "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 0
+      },
+      "census": {
+        "lightInputs": 0,
+        "deepFillables": 0,
+        "samples": []
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Skip to main content",
+          "dataAuto": "accessibilitySkipToMainContent",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Privacy HighlightsImportant informationSalesforce.com Inc's Candidate ",
+          "dataAuto": "legalNotice",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read Full Privacy Message",
+          "dataAuto": "legalNoticeToggleButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Decline",
+          "dataAuto": "legalNoticeDeclineButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Accept Cookies",
+          "dataAuto": "legalNoticeAcceptButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "header",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "logoLink",
+          "href": "/en-US/External_Career_Site"
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "headerTitle",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "navigationContainer",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign In",
+          "dataAuto": "utilityButtonBar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "English",
+          "dataAuto": "utilityButtonBarLanguageMenu",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "English",
+          "dataAuto": "utilityMenuButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "utility-button-bar-divider",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign In",
+          "dataAuto": "utilityButtonSignIn",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Search for Jobs",
+          "dataAuto": "navigationItem-Search for Jobs",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "hammyMenuIcon",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "banner",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingPage",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "SMB Account Executive – Data Foundation (MuleSoft + Informatica) AE or",
+          "dataAuto": "jobPostingHeader",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Apply",
+          "dataAuto": "adventureButton",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Ac"
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "job-posting-details",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - FlexiblelocationsCalifornia - San Franciscotime ty",
+          "dataAuto": "jobDetailsMetadata",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "remote typeOffice - Flexible",
+          "dataAuto": "remoteType",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "locationsCalifornia - San Francisco",
+          "dataAuto": "locations",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "time typeFull time",
+          "dataAuto": "time",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "posted onPosted 11 Days Ago",
+          "dataAuto": "postedOn",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "job requisition idJR347125",
+          "dataAuto": "requisitionId",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "To get the best candidate experience, please consider applying for a m",
+          "dataAuto": "jobPostingDescription",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Accommodations Request Form",
+          "dataAuto": "",
+          "href": "https://careers.mail.salesforce.com/accommodations-request-form?_ga=2.139086459.912759425.1690463420"
+        },
+        {
+          "tag": "A",
+          "text": "Candidate Privacy Statement",
+          "dataAuto": "",
+          "href": "https://www.salesforce.com/en-us/wp-content/uploads/sites/4/documents/legal/Privacy/salesforce-candi"
+        },
+        {
+          "tag": "A",
+          "text": "Know your rights: workplace discrimination is illegal.",
+          "dataAuto": "",
+          "href": "https://www.eeoc.gov/know-your-rights-workplace-discrimination-illegal"
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "jobSidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "sidebar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "About UsWe're Salesforce, the Customer Company, inspiring the future o",
+          "dataAuto": "imageSection",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "image",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "We're Salesforce, the Customer Company, inspiring the future of busine",
+          "dataAuto": "richText",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read More",
+          "dataAuto": "readMore",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Follow Us© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "footerContainer",
+          "href": ""
+        },
+        {
+          "tag": "H4",
+          "text": "Follow Us",
+          "dataAuto": "followUs",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.glassdoor.com/Overview/Working-at-Salesforce-EI_IE11159.11,21.htm"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.facebook.com/salesforce"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://twitter.com/salesforcejobs"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.linkedin.com/company/salesforce"
+        },
+        {
+          "tag": "DIV",
+          "text": "© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Start Your ApplicationSMB Account Executive – Data Foundation (MuleSof",
+          "dataAuto": "wd-popup-glass",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Start Your ApplicationSMB Account Executive – Data Foundation (MuleSof",
+          "dataAuto": "wd-popup-frame",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "closeButton",
+          "href": ""
+        },
+        {
+          "tag": "svg",
+          "text": "",
+          "dataAuto": "popupCloseIcon",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Start Your ApplicationSMB Account Executive – Data Foundation (MuleSof",
+          "dataAuto": "wd-popup-content",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Start Your Application",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Autofill with Resume",
+          "dataAuto": "autofillWithResume",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/"
+        },
+        {
+          "tag": "A",
+          "text": "Apply Manually",
+          "dataAuto": "applyManually",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/"
+        },
+        {
+          "tag": "A",
+          "text": "Use My Last Application",
+          "dataAuto": "useMyLastApplication",
+          "href": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/California---San-Francisco/"
+        }
+      ],
+      "shot": "workday-salesforce-JR347125-hop1-after.png"
+    },
+    {
+      "stage": "hop2-landing",
+      "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+      "title": "Careers",
+      "frames": [
+        {
+          "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site/job/California---San-Francisco/SMB-Account-Executive-Data-Foundations--Informatica---MuleSoft-_JR347125",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 0
+      },
+      "census": {
+        "lightInputs": 0,
+        "deepFillables": 0,
+        "samples": []
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Skip to main content",
+          "dataAuto": "accessibilitySkipToMainContent",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Privacy HighlightsImportant informationSalesforce.com Inc's Candidate ",
+          "dataAuto": "legalNotice",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read Full Privacy Message",
+          "dataAuto": "legalNoticeToggleButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Decline",
+          "dataAuto": "legalNoticeDeclineButton",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Accept Cookies",
+          "dataAuto": "legalNoticeAcceptButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "header",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "logoLink",
+          "href": "/en-US/External_Career_Site"
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "logo",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "headerTitle",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign InSearch for Jobs",
+          "dataAuto": "navigationContainer",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "EnglishSign In",
+          "dataAuto": "utilityButtonBar",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "English",
+          "dataAuto": "utilityButtonBarLanguageMenu",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "English",
+          "dataAuto": "utilityMenuButton",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "",
+          "dataAuto": "utility-button-bar-divider",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Sign In",
+          "dataAuto": "utilityButtonSignIn",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Search for Jobs",
+          "dataAuto": "navigationItem-Search for Jobs",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "",
+          "dataAuto": "hammyMenuIcon",
+          "href": ""
+        },
+        {
+          "tag": "IMG",
+          "text": "",
+          "dataAuto": "banner",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Loading",
+          "dataAuto": "jobPostingPage",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Loading",
+          "dataAuto": "skeletonJobDetails",
+          "href": ""
+        },
+        {
+          "tag": "DIV",
+          "text": "Follow Us© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "footerContainer",
+          "href": ""
+        },
+        {
+          "tag": "H4",
+          "text": "Follow Us",
+          "dataAuto": "followUs",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.glassdoor.com/Overview/Working-at-Salesforce-EI_IE11159.11,21.htm"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.facebook.com/salesforce"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://twitter.com/salesforcejobs"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "socialIcon",
+          "href": "https://www.linkedin.com/company/salesforce"
+        },
+        {
+          "tag": "DIV",
+          "text": "© 2027 Workday, Inc. All rights reserved.",
+          "dataAuto": "logo",
+          "href": ""
+        }
+      ],
+      "shot": "workday-salesforce-JR347125-hop2-landing.png"
+    }
+  ],
+  "popups": []
+}

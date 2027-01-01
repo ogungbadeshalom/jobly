@@ -204,11 +204,21 @@ export async function waitForFormReady(
 }
 
 /** Clear, user-facing failure copy for a form that never appears. */
-export function userFacingFormFailure(error: string): string {
+export function userFacingFormFailure(
+  error: string,
+  /** Issue #551: whether the hop loop ever SAW an Apply candidate. When it
+   * never did (and no form rendered), the posting itself is the likely
+   * problem — closed/removed — and the copy must say so instead of the
+   * generic "didn't load a form" (r47's Ashby verdict hid the real story). */
+  opts?: { sawApplyCandidate?: boolean }
+): string {
   // Issue #431: the page HAD a form — just not an application form. The copy
   // must say what was found so the operator understands the skip.
   if (/non-application form/i.test(error ?? '')) {
     return 'This page has no application form — only a newsletter/search widget was found, and nothing was filled. Skip this job or open the listing to apply manually.';
+  }
+  if (opts?.sawApplyCandidate === false) {
+    return 'No Apply control was found on the listing and no application form rendered — the posting may be closed or removed. Skip this job or open the listing to apply manually.';
   }
   return "This application page didn't load a form — try again or skip.";
 }

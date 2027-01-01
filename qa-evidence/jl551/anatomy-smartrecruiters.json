@@ -1,0 +1,691 @@
+{
+  "platform": "smartrecruiters",
+  "label": "smartrecruiters-standard-posting",
+  "stages": [
+    {
+      "stage": "hop0-landing",
+      "url": "https://www.smartrecruiterscareers.com/job/lead-engineering-operations-manager-in-poland-jid-2038",
+      "title": "Lead Engineering Operations Manager job in Poland | SmartRecruiters",
+      "frames": [
+        {
+          "url": "https://www.smartrecruiterscareers.com/job/lead-engineering-operations-manager-in-poland-jid-2038",
+          "name": ""
+        },
+        {
+          "url": "about:blank",
+          "name": "web-messenger-container"
+        },
+        {
+          "url": "about:blank",
+          "name": "_hjSafeContext_60978088"
+        },
+        {
+          "url": "",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 6
+      },
+      "census": {
+        "lightInputs": 9,
+        "deepFillables": 6,
+        "samples": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "84a90c28-23c5-4035-83aa-3bc21fc7cbde",
+            "name": "Content.Keyword",
+            "dataAuto": "",
+            "ariaLabel": "Job search input",
+            "placeholder": "Start your job search here",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "7eb05b00-89d8-4fcb-8a05-4aed209e81f2",
+            "name": "Content.Keyword",
+            "dataAuto": "",
+            "ariaLabel": "Job search input",
+            "placeholder": "Search by job title or keyword",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "78bbd919-d47d-422d-a3ce-58b2262b3a0b",
+            "name": "Content.Keyword",
+            "dataAuto": "",
+            "ariaLabel": "Job search input",
+            "placeholder": "Search by job title or keyword",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "3694b594-d9fb-46a5-be4d-13b941266950",
+            "name": "Content.Keyword",
+            "dataAuto": "",
+            "ariaLabel": "Job search input",
+            "placeholder": "Search by job title or keyword",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "",
+            "id": "",
+            "name": "",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          },
+          {
+            "tag": "TEXTAREA",
+            "type": "",
+            "id": "g-recaptcha-response-100000",
+            "name": "g-recaptcha-response",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          }
+        ]
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Visit\n            SmartRecruiters.com",
+          "dataAuto": "",
+          "href": "https://www.smartrecruiters.com/"
+        },
+        {
+          "tag": "A",
+          "text": "JUMP TO CONTENT",
+          "dataAuto": "",
+          "href": "#main-site-main-content"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/"
+        },
+        {
+          "tag": "A",
+          "text": "Our Culture",
+          "dataAuto": "",
+          "href": "/#WinningTogether"
+        },
+        {
+          "tag": "A",
+          "text": "Our Jobs",
+          "dataAuto": "",
+          "href": "/jobs"
+        },
+        {
+          "tag": "A",
+          "text": "Our Stories",
+          "dataAuto": "",
+          "href": "/posts"
+        },
+        {
+          "tag": "A",
+          "text": "Our Sustainability",
+          "dataAuto": "",
+          "href": "/our-sustainability-journey"
+        },
+        {
+          "tag": "H1",
+          "text": "Lead Engineering Operations Manager",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Job\n            description",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "I'm interested",
+          "dataAuto": "",
+          "href": "/Workflow?workflowId=0966a47a-4aea-4555-9410-29d779d804ec&vacancyId=2038"
+        },
+        {
+          "tag": "A",
+          "text": "Favorite",
+          "dataAuto": "",
+          "href": "javascript:void(0)"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "#"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "#"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "#"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/EmailToFriend?id=2038&pagetype=job"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/#RaveWorthy"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "<Start search",
+          "dataAuto": "",
+          "href": "/jobs"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Start search",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-10/growing-through-support"
+        },
+        {
+          "tag": "A",
+          "text": "Growing through support: Kudratbek Nishonov on people, problem-solving",
+          "dataAuto": "",
+          "href": "/blog/2026-10/growing-through-support"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-10/growing-through-support"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-8/owning-the-learning-curve-a-solutions-consultants-story"
+        },
+        {
+          "tag": "A",
+          "text": "Owning the Learning Curve: A Solutions Consultant's Story",
+          "dataAuto": "",
+          "href": "/blog/2026-8/owning-the-learning-curve-a-solutions-consultants-story"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-8/owning-the-learning-curve-a-solutions-consultants-story"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-7/the-power-of-pivoting"
+        },
+        {
+          "tag": "A",
+          "text": "The Power of Pivoting",
+          "dataAuto": "",
+          "href": "/blog/2026-7/the-power-of-pivoting"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-7/the-power-of-pivoting"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-6/women-in-tech-stay-curious-keep-moving-forward"
+        },
+        {
+          "tag": "A",
+          "text": "Women in Tech: Stay Curious, Keep Moving Forward",
+          "dataAuto": "",
+          "href": "/blog/2026-6/women-in-tech-stay-curious-keep-moving-forward"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-6/women-in-tech-stay-curious-keep-moving-forward"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-5/inside-the-team-hiring-senior-ai-engineers"
+        },
+        {
+          "tag": "A",
+          "text": "Inside the Team Hiring Senior AI Engineers",
+          "dataAuto": "",
+          "href": "/blog/2026-5/inside-the-team-hiring-senior-ai-engineers"
+        },
+        {
+          "tag": "A",
+          "text": "Career Growth",
+          "dataAuto": "",
+          "href": "/posts/career-growth"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-5/inside-the-team-hiring-senior-ai-engineers"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-4/the-power-of-partnership-driving-value-in-apac"
+        },
+        {
+          "tag": "A",
+          "text": "The Power of Partnership: Driving Value in APAC",
+          "dataAuto": "",
+          "href": "/blog/2026-4/the-power-of-partnership-driving-value-in-apac"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-4/the-power-of-partnership-driving-value-in-apac"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-4/the-strategy-of-connection"
+        },
+        {
+          "tag": "A",
+          "text": "The Strategy of Connection",
+          "dataAuto": "",
+          "href": "/blog/2026-4/the-strategy-of-connection"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-4/the-strategy-of-connection"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-3/senior-software-engineer-turning-ai-into-hiring-impact"
+        },
+        {
+          "tag": "A",
+          "text": "Senior Software Engineer Turning AI into Hiring Impact",
+          "dataAuto": "",
+          "href": "/blog/2026-3/senior-software-engineer-turning-ai-into-hiring-impact"
+        },
+        {
+          "tag": "A",
+          "text": "Day in the Life",
+          "dataAuto": "",
+          "href": "/posts/day-in-the-life"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-3/senior-software-engineer-turning-ai-into-hiring-impact"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-3/a-recap-of-international-women-s-day-at-smartrecruiters"
+        },
+        {
+          "tag": "A",
+          "text": "A Recap of International Women’s Day at SmartRecruiters",
+          "dataAuto": "",
+          "href": "/blog/2026-3/a-recap-of-international-women-s-day-at-smartrecruiters"
+        },
+        {
+          "tag": "A",
+          "text": "Our People",
+          "dataAuto": "",
+          "href": "/posts/our-people"
+        },
+        {
+          "tag": "A",
+          "text": "Read more",
+          "dataAuto": "",
+          "href": "/blog/2026-3/a-recap-of-international-women-s-day-at-smartrecruiters"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/blog/2026-2/women-in-tech-seeing-the-big-picture-beyond-the-spreadsheet"
+        },
+        {
+          "tag": "A",
+          "text": "Women in Tech: Seeing the Big Picture Beyond the Spreadsheet",
+          "dataAuto": "",
+          "href": "/blog/2026-2/women-in-tech-seeing-the-big-picture-beyond-the-spreadsheet"
+        },
+        {
+          "tag": "A",
+          "text": "Our People",
+          "dataAuto": "",
+          "href": "/posts/our-people"
+        }
+      ],
+      "shot": "smartrecruiters-standard-posting-hop0-landing.png"
+    },
+    {
+      "stage": "hop0-after-click",
+      "url": "https://www.smartrecruiterscareers.com/Workflow?workflowId=0966a47a-4aea-4555-9410-29d779d804ec&workflowInstanceId=0c95db1a-1e17-4cde-711b-08df6111dab4&vacancyId=2038&goal=step1",
+      "title": "Apply | SmartRecruiters",
+      "frames": [
+        {
+          "url": "https://www.smartrecruiterscareers.com/Workflow?workflowId=0966a47a-4aea-4555-9410-29d779d804ec&workflowInstanceId=0c95db1a-1e17-4cde-711b-08df6111dab4&vacancyId=2038&goal=step1",
+          "name": ""
+        },
+        {
+          "url": "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6LftnOAfAAAAAPwILmADtoDu5pwB6abxu4UuiK93&co=aHR0cHM6Ly93d3cuc21hcnRyZWNydWl0ZXJzY2FyZWVycy5jb206NDQz&hl=en&v=HzvUlBBhftrPtgXS-eyBM8Au&size=invisible&badge=bottomright&anchor-ms=20000&execute-ms=30000&ovv=CADq00gF&cb=5khz2rmpe04h",
+          "name": "a-lflpvxnxy7s0"
+        },
+        {
+          "url": "about:blank",
+          "name": ""
+        },
+        {
+          "url": "about:blank",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": true,
+        "fields": 4
+      },
+      "census": {
+        "lightInputs": 12,
+        "deepFillables": 6,
+        "samples": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "CandFirstName",
+            "name": "CandFirstName",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "First Name",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "CandLastName",
+            "name": "CandLastName",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Last Name",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "emailinput",
+            "name": "emailinput",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Email address",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "confirmemailinput",
+            "name": "confirmemailinput",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Confirm Email address",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "",
+            "id": "",
+            "name": "",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          },
+          {
+            "tag": "TEXTAREA",
+            "type": "",
+            "id": "g-recaptcha-response-100000",
+            "name": "g-recaptcha-response",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          }
+        ]
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Lead Engineering Operations Manager",
+          "dataAuto": "",
+          "href": "/job/lead-engineering-operations-manager-in-poland-jid-2038"
+        },
+        {
+          "tag": "H1",
+          "text": "You're just steps from completing your application",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Privacy Policy",
+          "dataAuto": "",
+          "href": "https://www.smartrecruiters.com/legal/our-candidate-privacy-policy/"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Next step",
+          "dataAuto": "",
+          "href": ""
+        }
+      ],
+      "shot": "smartrecruiters-standard-posting-hop0-after.png"
+    },
+    {
+      "stage": "hop1-landing",
+      "url": "https://www.smartrecruiterscareers.com/Workflow?workflowId=0966a47a-4aea-4555-9410-29d779d804ec&workflowInstanceId=0c95db1a-1e17-4cde-711b-08df6111dab4&vacancyId=2038&goal=step1",
+      "title": "Apply | SmartRecruiters",
+      "frames": [
+        {
+          "url": "https://www.smartrecruiterscareers.com/Workflow?workflowId=0966a47a-4aea-4555-9410-29d779d804ec&workflowInstanceId=0c95db1a-1e17-4cde-711b-08df6111dab4&vacancyId=2038&goal=step1",
+          "name": ""
+        },
+        {
+          "url": "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6LftnOAfAAAAAPwILmADtoDu5pwB6abxu4UuiK93&co=aHR0cHM6Ly93d3cuc21hcnRyZWNydWl0ZXJzY2FyZWVycy5jb206NDQz&hl=en&v=HzvUlBBhftrPtgXS-eyBM8Au&size=invisible&badge=bottomright&anchor-ms=20000&execute-ms=30000&ovv=CADq00gF&cb=u28ejpvoya99",
+          "name": "a-cobg9e916jo9"
+        },
+        {
+          "url": "about:blank",
+          "name": ""
+        },
+        {
+          "url": "about:blank",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": true,
+        "fields": 4
+      },
+      "census": {
+        "lightInputs": 12,
+        "deepFillables": 6,
+        "samples": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "CandFirstName",
+            "name": "CandFirstName",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "First Name",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "CandLastName",
+            "name": "CandLastName",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Last Name",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "emailinput",
+            "name": "emailinput",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Email address",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "confirmemailinput",
+            "name": "confirmemailinput",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Confirm Email address",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "",
+            "id": "",
+            "name": "",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          },
+          {
+            "tag": "TEXTAREA",
+            "type": "",
+            "id": "g-recaptcha-response-100000",
+            "name": "g-recaptcha-response",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          }
+        ]
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "Lead Engineering Operations Manager",
+          "dataAuto": "",
+          "href": "/job/lead-engineering-operations-manager-in-poland-jid-2038"
+        },
+        {
+          "tag": "H1",
+          "text": "You're just steps from completing your application",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Privacy Policy",
+          "dataAuto": "",
+          "href": "https://www.smartrecruiters.com/legal/our-candidate-privacy-policy/"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Next step",
+          "dataAuto": "",
+          "href": ""
+        }
+      ],
+      "shot": "smartrecruiters-standard-posting-hop1-landing.png"
+    }
+  ],
+  "popups": []
+}

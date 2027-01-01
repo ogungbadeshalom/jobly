@@ -1,0 +1,482 @@
+{
+  "platform": "ashby",
+  "label": "ashby-tebi-posting",
+  "stages": [
+    {
+      "stage": "hop0-landing",
+      "url": "https://jobs.ashbyhq.com/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb",
+      "title": "Senior Backend Engineer @ Tebi",
+      "frames": [
+        {
+          "url": "https://jobs.ashbyhq.com/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 0
+      },
+      "census": {
+        "lightInputs": 0,
+        "deepFillables": 0,
+        "samples": []
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "https://www.tebi.com"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/tebi"
+        },
+        {
+          "tag": "H1",
+          "text": "Senior Backend Engineer",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Location",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Employment Type",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Location Type",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Department",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Overview",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb"
+        },
+        {
+          "tag": "A",
+          "text": "Application",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application"
+        },
+        {
+          "tag": "H2",
+          "text": "About Us",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "About the role:",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Responsibilities:",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "What you’ll need:",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Apply for this Job",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Apply for this Job",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Powered by Ashby",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com"
+        },
+        {
+          "tag": "A",
+          "text": "Privacy Policy",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/privacy"
+        },
+        {
+          "tag": "A",
+          "text": "Security",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/security"
+        },
+        {
+          "tag": "A",
+          "text": "Vulnerability Disclosure",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/disclosure"
+        }
+      ],
+      "shot": "ashby-tebi-posting-hop0-landing.png"
+    },
+    {
+      "stage": "hop0-after-click",
+      "url": "https://jobs.ashbyhq.com/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application",
+      "title": "Senior Backend Engineer @ Tebi",
+      "frames": [
+        {
+          "url": "https://jobs.ashbyhq.com/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application",
+          "name": ""
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 5
+      },
+      "census": {
+        "lightInputs": 13,
+        "deepFillables": 3,
+        "samples": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "_systemfield_name",
+            "name": "_systemfield_name",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Type here...",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "email",
+            "id": "_systemfield_email",
+            "name": "_systemfield_email",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "hello@example.com...",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "",
+            "id": "",
+            "name": "",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Start typing...",
+            "inShadow": false
+          }
+        ]
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "https://www.tebi.com"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/tebi"
+        },
+        {
+          "tag": "H1",
+          "text": "Senior Backend Engineer",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Location",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Employment Type",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Location Type",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Department",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Overview",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb"
+        },
+        {
+          "tag": "A",
+          "text": "Application",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Upload file",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Engineering form",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Upload File",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Submit Application",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Powered by Ashby",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com"
+        },
+        {
+          "tag": "A",
+          "text": "Privacy Policy",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/privacy"
+        },
+        {
+          "tag": "A",
+          "text": "Security",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/security"
+        },
+        {
+          "tag": "A",
+          "text": "Vulnerability Disclosure",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/disclosure"
+        }
+      ],
+      "shot": "ashby-tebi-posting-hop0-after.png"
+    },
+    {
+      "stage": "hop1-landing",
+      "url": "https://jobs.ashbyhq.com/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application",
+      "title": "Senior Backend Engineer @ Tebi",
+      "frames": [
+        {
+          "url": "https://jobs.ashbyhq.com/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application",
+          "name": ""
+        },
+        {
+          "url": "https://www.recaptcha.net/recaptcha/enterprise/anchor?ar=1&k=6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ&co=aHR0cHM6Ly9qb2JzLmFzaGJ5aHEuY29tOjQ0Mw..&hl=en&v=HzvUlBBhftrPtgXS-eyBM8Au&size=invisible&anchor-ms=40000&execute-ms=30000&ovv=CADq00gF&cb=iz1lr55css6r",
+          "name": "a-gxmyzoq6msi"
+        },
+        {
+          "url": "about:blank",
+          "name": ""
+        },
+        {
+          "url": "about:blank",
+          "name": ""
+        },
+        {
+          "url": "https://www.recaptcha.net/recaptcha/enterprise/bframe?hl=en&v=HzvUlBBhftrPtgXS-eyBM8Au&k=6LezdY0tAAAAAEnollNLCAI0z1VDGwM7AzGrU4XZ&bft=0dAIVhkDGi1xlLnmMetJuUQZrXb-fJPcG2NAlYLq9RP84NFrFROmHOAWFuIz4eYYcgF84gjjiMMIcrHx1FiVdUKczEgRFiMytjoA",
+          "name": "c-gxmyzoq6msi"
+        }
+      ],
+      "mainProbe": {
+        "form": false,
+        "fields": 6
+      },
+      "census": {
+        "lightInputs": 14,
+        "deepFillables": 4,
+        "samples": [
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "id": "_systemfield_name",
+            "name": "_systemfield_name",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Type here...",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "email",
+            "id": "_systemfield_email",
+            "name": "_systemfield_email",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "hello@example.com...",
+            "inShadow": false
+          },
+          {
+            "tag": "INPUT",
+            "type": "",
+            "id": "",
+            "name": "",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "Start typing...",
+            "inShadow": false
+          },
+          {
+            "tag": "TEXTAREA",
+            "type": "",
+            "id": "g-recaptcha-response-100000",
+            "name": "g-recaptcha-response",
+            "dataAuto": "",
+            "ariaLabel": "",
+            "placeholder": "",
+            "inShadow": false
+          }
+        ]
+      },
+      "controls": [
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "https://www.tebi.com"
+        },
+        {
+          "tag": "A",
+          "text": "",
+          "dataAuto": "",
+          "href": "/tebi"
+        },
+        {
+          "tag": "H1",
+          "text": "Senior Backend Engineer",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Location",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Employment Type",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Location Type",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Department",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Overview",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb"
+        },
+        {
+          "tag": "A",
+          "text": "Application",
+          "dataAuto": "",
+          "href": "/tebi/44666d09-157c-473c-b713-1d1b8ae7b0cb/application"
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Upload file",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "H2",
+          "text": "Engineering form",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Upload File",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "BUTTON",
+          "text": "Submit Application",
+          "dataAuto": "",
+          "href": ""
+        },
+        {
+          "tag": "A",
+          "text": "Powered by Ashby",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com"
+        },
+        {
+          "tag": "A",
+          "text": "Privacy Policy",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/privacy"
+        },
+        {
+          "tag": "A",
+          "text": "Security",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/security"
+        },
+        {
+          "tag": "A",
+          "text": "Vulnerability Disclosure",
+          "dataAuto": "",
+          "href": "https://www.ashbyhq.com/disclosure"
+        }
+      ],
+      "shot": "ashby-tebi-posting-hop1-landing.png"
+    }
+  ],
+  "popups": []
+}

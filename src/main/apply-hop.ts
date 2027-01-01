@@ -17,6 +17,21 @@
 export const MAX_APPLY_HOPS = 2;
 
 /**
+ * Issue #551 (workday anatomy, qa-evidence/jl551): the wd12 guest wizard
+ * mounts on its OWN clock — the /apply/applyManually route spins ~12-15s
+ * before the form renders. The OPENING budget may already be spent by the
+ * hop sequence + the late Start-Your-Application modal, so waitForFormReady
+ * would fail instantly with "didn't load a form" (r47's Workday verdict).
+ * After a SUCCESSFUL guest/continue click the deadline extends to at least
+ * now + this budget. Never shortens a still-future deadline.
+ */
+export const CONTINUE_MOUNT_BUDGET_MS = 45_000;
+
+export function extendDeadlineAfterContinue(deadlineAt: number, now: number): number {
+  return Math.max(deadlineAt, now + CONTINUE_MOUNT_BUDGET_MS);
+}
+
+/**
  * Issue #512A — a cookie/consent banner that masks the Apply control and the
  * form. Pure matcher: picks the first element that is a consent-wall dismiss
  * control. Scope-limited so a Save/Log in button is never treated as a wall.

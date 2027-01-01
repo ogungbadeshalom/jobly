@@ -472,7 +472,13 @@ import {
 } from './drivers/cdp-driver';
 import type { CdpDriver } from './drivers/cdp-driver';
 import { createDriver } from './driver';
-import { findApplyCandidate, MAX_APPLY_HOPS, nextApplyHopAction, detectIframeSwitch } from './apply-hop';
+import {
+  findApplyCandidate,
+  MAX_APPLY_HOPS,
+  nextApplyHopAction,
+  detectIframeSwitch,
+  extendDeadlineAfterContinue
+} from './apply-hop';
 import {
   detectCaptchaField,
   detectCaptchaInHtml,
@@ -541,6 +547,12 @@ export interface AgentDeps {
    * to the real temperature-0 chat-completions client.
    */
   llmCall?: import('./llm-mapper').LlmCallFn;
+  /**
+   * Issue #551 test seam: the input-realism source (rng + delay). Defaults to
+   * the real jittered clock — the workday page dwell alone is 20-60s of REAL
+   * sleep, which no unit test should wait on. Tests inject a no-op delay.
+   */
+  realismDeps?: import('./input-realism').RealismDeps;
   /**
    * Locate-model split (PR #204): settings read for `locateModel`, passed to
    * resolveLocateModel for model-backed calls. Unset → single-model behavior.
@@ -1084,6 +1096,43 @@ export class ApplyAgent {
     return await this.driver.newPage();
   }
 
+  /**
+   * Issue #551 (arbeitnow anatomy): an Apply click can open the destination
+   * ATS in a POPUP TAB while the listing page never advances. Poll the
+   * driver's open pages for a newcomer (a URL that was not open before the
+   * click), wait for it to settle, and hand it back as the new working page.
+   * Bounded (~8s); null when the driver cannot enumerate pages or no popup
+   * appeared (the common single-tab case).
+   */
+  private async adoptPopupPage(preClickUrls: Set<string>): Promise<DriverPage | null> {
+    const pagesOf = this.driver?.pages;
+    if (!pagesOf) return null;
+    const list = async (): Promise<DriverPage[]> => {
+      try {
+        return (await pagesOf.call(this.driver)) ?? [];
+      } catch {
+        return [];
+      }
+    };
+    for (let i = 0; i < 12; i++) {
+      const pages = await list();
+      const newcomer = pages.find(
+        (p) =>
+          !p.isClosed() &&
+          !preClickUrls.has(p.url()) &&
+          /^https?:\/\//i.test(p.url())
+      );
+      if (newcomer) {
+        await newcomer
+          .waitForLoadState('domcontentloaded', { timeout: 15_000 })
+          .catch(() => {});
+        return newcomer;
+      }
+      await this.page?.waitForTimeout?.(700).catch?.(() => {});
+    }
+    return null;
+  }
+
   async close(): Promise<void> {
     if (this.page && !this.page.isClosed()) await this.page.close().catch(() => {});
     if (this.driver) await this.driver.close().catch(() => {});
@@ -1243,7 +1292,7 @@ export class ApplyAgent {
         return page;
       };
       let page: DriverPage;
-      const openingDeadlineAt = Date.now() + openingDeadlineMs;
+      let openingDeadlineAt = Date.now() + openingDeadlineMs;
       try {
         const leg = openLeg();
         // A leg that lost the race may still reject later (hung launch) — its
@@ -1359,6 +1408,16 @@ export class ApplyAgent {
           operation: 'clickApply',
           detail: `hop ${hop + 1}: clicking "${candidate!.text.slice(0, 40)}"`
         });
+        // Issue #551 (arbeitnow anatomy): the Apply click can open the
+        // destination ATS in a POPUP TAB (target=_blank) while the listing
+        // page never advances — r47 hopped twice on the same listing and
+        // never followed it. Snapshot the open pages BEFORE the click so the
+        // newcomer can be recognized and adopted as the working page.
+        const preClickUrls = new Set(
+          await (this.driver?.pages?.bind(this.driver)?.() ?? Promise.resolve([] as DriverPage[]))
+            .then((ps) => ps.map((p) => p.url()))
+            .catch(() => [])
+        );
         const framesBefore = workdayFlow ? frameSnapshot() : null;
         try {
           await clickApplyCandidate(page, candidate!);
@@ -1378,6 +1437,20 @@ export class ApplyAgent {
         // SPA hops (Workday's wizard opens as an in-page modal): give the app
         // real time to mount the next screen.
         await pause(3_000);
+        const adopted = await this.adoptPopupPage(preClickUrls).catch(() => null);
+        if (adopted) {
+          this.deps.onActivity?.({
+            executionId: jobId,
+            type: 'tool_completed',
+            operation: 'applyPopupAdopted',
+            detail: `following the Apply popup to ${adopted.url()}`
+          });
+          page = adopted;
+          // The cached handle must follow: recovery paths (pageForJob) and
+          // the run teardown drive THIS page, not the listing's.
+          this.page = adopted;
+          locateCache.clear();
+        }
         if (workdayFlow && framesBefore && detectIframeSwitch(framesBefore, frameSnapshot())) {
           this.deps.onActivity?.({
             executionId: jobId,
@@ -1397,7 +1470,17 @@ export class ApplyAgent {
       if (workdayFlow) {
         const preContinueProbe = await scrapeFields(page).catch(() => ({ ok: false as const, error: '' }));
         if (!preContinueProbe.ok || preContinueProbe.fields.length === 0) {
-          const continueCandidate = await findContinueCandidateOnPage(page).catch(() => null);
+          // Issue #551 (workday anatomy): the Start-Your-Application modal
+          // mounts SECONDS after the Apply click — a single probe misses it
+          // (r47's silent continue-step no-op). Poll for the guest/continue
+          // control, bounded by probe count like the Apply-candidate poll.
+          let continueCandidate: Awaited<ReturnType<typeof findContinueCandidateOnPage>> = null;
+          const maxContinueProbes = 15;
+          for (let probe = 0; probe < maxContinueProbes; probe++) {
+            continueCandidate = await findContinueCandidateOnPage(page).catch(() => null);
+            if (continueCandidate) break;
+            await pause(700);
+          }
           if (continueCandidate) {
             this.deps.onActivity?.({
               executionId: jobId,
@@ -1409,14 +1492,28 @@ export class ApplyAgent {
             const ok = await clickContinueCandidate(page, continueCandidate).catch(() => false);
             await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {});
             await pause(3_000);
-            this.deps.onActivity?.({
-              executionId: jobId,
-              type: ok ? 'tool_success' : 'tool_failed',
-              operation: 'clickContinue',
-              detail: ok
-                ? 'guest/continue accepted — re-scraping'
-                : 'guest/continue control could not be clicked'
-            });
+            if (ok) {
+              // Issue #551: the guest wizard mounts on its own ~12-15s after
+              // this click (live spinner measured in qa-evidence/jl551) — the
+              // OPENING budget, already spent by the hops, must not starve it.
+              const extended = extendDeadlineAfterContinue(openingDeadlineAt, Date.now());
+              this.deps.onActivity?.({
+                executionId: jobId,
+                type: 'tool_success',
+                operation: 'clickContinue',
+                detail: `guest/continue accepted — re-scraping (${Math.round(
+                  Math.max(0, extended - openingDeadlineAt) / 1000
+                )}s added for the wizard mount)`
+              });
+              openingDeadlineAt = extended;
+            } else {
+              this.deps.onActivity?.({
+                executionId: jobId,
+                type: 'tool_failed',
+                operation: 'clickContinue',
+                detail: 'guest/continue control could not be clicked'
+              });
+            }
           }
         }
       }
@@ -1457,7 +1554,12 @@ export class ApplyAgent {
         }
       }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
       if (!ready.ok) {
-        const reason = userFacingFormFailure(ready.error);
+        // Issue #551: when NO Apply candidate was ever seen the posting
+        // itself is the likely problem — the copy names that instead of the
+        // generic "didn't load a form" (r47's Ashby row hid the real story).
+        const reason = userFacingFormFailure(ready.error, {
+          sawApplyCandidate: seenCandidateKeys.size > 0
+        });
         this.deps.onActivity?.({
           executionId: jobId,
           type: 'tool_failed',
@@ -1508,7 +1610,7 @@ export class ApplyAgent {
       // from page-ready (form readiness above) to the first action. Workday
       // gets the full dwell; other ATS get a jittered mouse approach only
       // (cheap realism, no runtime cost blowout). NO per-field micro-pauses.
-      const realism = defaultRealismDeps();
+      const realism = this.deps.realismDeps ?? defaultRealismDeps();
       const atsIsWorkday = fingerprintAts(row.url) === 'workday';
       if (atsIsWorkday) {
         this.deps.onActivity?.({
