@@ -34,6 +34,7 @@ function payload(over: Partial<LicensePayload> = {}): LicensePayload {
     expires: null,
     features: ['apply-automation'],
     licenseId: 'JL-0001',
+    applications: null, // v1 default: no allowance field = unlimited (#560)
     ...over
   };
 }
@@ -107,7 +108,10 @@ describe('verifyLicense', () => {
   });
 
   it('rejects a schema mismatch', () => {
-    const res = verifyLicense(PUBLIC_PEM, tokenize(payload({ schema: 'jobly-license-v2' })), {
+    // Issue #560 promoted jobly-license-v2 to a real (quota) schema — the
+    // unknown-schema guard now rejects v3+. A v2 payload without the
+    // allowance field is covered as 'malformed' in license-quota-core.test.ts.
+    const res = verifyLicense(PUBLIC_PEM, tokenize(payload({ schema: 'jobly-license-v3' })), {
       machineIdHash: MACHINE_HASH,
       now: NOW
     });
