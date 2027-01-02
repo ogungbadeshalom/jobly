@@ -438,7 +438,7 @@ import {
   stripFence,
   type ClosedVocabAction
 } from './llm-mapper';
-import { resolveLocateModel } from './config';
+import { resolveLocateModel, resolveFitGateThreshold } from './config';
 import { LocateCache } from './locate-cache';
 import { FieldMappingCache, fieldCacheKey } from './mapping-cache';
 // Playbook-coverage slice 2: the Greenhouse schema-first pre-pass.
@@ -559,6 +559,14 @@ export interface AgentDeps {
    * A function so a Settings change takes effect on the next call.
    */
   locateModelPrefs?: () => { locateModel?: string | null };
+  /**
+   * Issue #558 §2 APPLY GATE: the fit threshold (0-1) below which a row's
+   * SERVER cross-encoder fit auto-skips the row before any claim or browser
+   * launch. Read fresh per row (a function) so config changes take effect on
+   * the next row. Unset → resolveFitGateThreshold() (JOBLY_FIT_GATE_THRESHOLD
+   * env override, default 0.35). Tests inject their own threshold.
+   */
+  fitGate?: () => number;
   applyStore: ApplyStore;
   getProfile: () => ProfileData | null;
   /**
@@ -1196,6 +1204,27 @@ export class ApplyAgent {
     if (row.excluded) {
       console.warn(`[apply-agent] job ${jobId}: excluded — skipped without opening the site`);
       this.deps.onExcludedSkipped?.(row);
+      return;
+    }
+    // Issue #558 §2 APPLY GATE: a row whose SERVER cross-encoder fit is below
+    // the configured threshold is auto-skipped before any claim or browser
+    // launch — never applied, the skip logged on the row (the journal carries
+    // it via onStateChange). Rows with NO server score are never gated (the
+    // local-fallback rows); the threshold is CONFIG (JOBLY_FIT_GATE_THRESHOLD
+    // env override, default 0.35).
+    const gate = typeof this.deps.fitGate === 'function' ? this.deps.fitGate() : resolveFitGateThreshold();
+    const serverFit = typeof row.ceFitScore === 'number' && Number.isFinite(row.ceFitScore) ? row.ceFitScore : null;
+    if (serverFit !== null && serverFit < gate) {
+      const reason = `fit_below_threshold — server fit ${serverFit.toFixed(2)} < ${gate} (the feed's ranker scored this job below your apply threshold)`;
+      console.warn(`[apply-agent] job ${jobId}: ${reason}`);
+      applyStore.setState(jobId, 'skipped', reason);
+      this.deps.onActivity?.({
+        executionId: jobId,
+        type: 'tool_failed',
+        operation: 'fitGateSkipped',
+        detail: reason
+      });
+      this.deps.onStateChange(jobId, 'skipped', applyStore.getByJobId(jobId));
       return;
     }
     /** v12 D3: bail out at a safe point, marking the row cancelled. */

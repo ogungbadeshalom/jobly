@@ -33,6 +33,11 @@ export interface PlatformMetrics {
   unknownSubmit: number;
   failed: number;
   needsYou: number;
+  /**
+   * Issue #558 §2: rows auto-SKIPPED before any attempt (the fit gate's
+   * `fit_below_threshold`, captcha skips) — never counted as attempts.
+   */
+  skipped: number;
   /** submitted / attempts, 0–1. */
   successRate: number;
   /** time-per-application (queue → last verdict) from the ledger. */
@@ -57,6 +62,8 @@ type Bucket = {
   unknownSubmit: Set<string>;
   failed: Set<string>;
   needsYou: Set<string>;
+  /** Issue #558 §2: auto-skipped rows (fit gate, captcha) — never attempts. */
+  skipped: Set<string>;
 };
 
 const NEEDS_YOU = new Set(['awaiting-review', 'paused']);
@@ -82,7 +89,7 @@ function bucketOutcomes(entries: JournalEntry[]): {
     const ats = last.ats ?? 'unknown';
     let b = byAts.get(ats);
     if (!b) {
-      b = { submitted: new Set(), unknownSubmit: new Set(), failed: new Set(), needsYou: new Set() };
+      b = { submitted: new Set(), unknownSubmit: new Set(), failed: new Set(), needsYou: new Set(), skipped: new Set() };
       byAts.set(ats, b);
     }
     const r = last.result ?? '';
@@ -90,6 +97,11 @@ function bucketOutcomes(entries: JournalEntry[]): {
     else if (r === 'unknown-submit') b.unknownSubmit.add(last.jobId);
     else if (r === 'failed') {
       b.failed.add(last.jobId);
+      allFailedTaxonomies.push(last.taxonomy ?? null);
+    } else if (r === 'skipped') {
+      // Issue #558 §2: skipped rows feed the reason breakdown (e.g.
+      // FIT_BELOW_THRESHOLD) but stay OUT of the attempt counts.
+      b.skipped.add(last.jobId);
       allFailedTaxonomies.push(last.taxonomy ?? null);
     } else if (NEEDS_YOU.has(r)) b.needsYou.add(last.jobId);
   }
@@ -143,6 +155,7 @@ export function buildApplyAnalytics(
       unknownSubmit: 0,
       failed: 0,
       needsYou: 0,
+      skipped: 0,
       successRate: 0,
       time: { avgMs: perAts.get(ats)!.avgMs, minMs: perAts.get(ats)!.minMs, maxMs: perAts.get(ats)!.maxMs },
     };
@@ -158,6 +171,7 @@ export function buildApplyAnalytics(
         unknownSubmit: b.unknownSubmit.size,
         failed: b.failed.size,
         needsYou: b.needsYou.size,
+        skipped: b.skipped.size,
         successRate: attempts === 0 ? 0 : b.submitted.size / attempts,
         time: perAts.get(ats)
           ? { avgMs: perAts.get(ats)!.avgMs, minMs: perAts.get(ats)!.minMs, maxMs: perAts.get(ats)!.maxMs }
@@ -169,6 +183,7 @@ export function buildApplyAnalytics(
       existing.unknownSubmit += b.unknownSubmit.size;
       existing.failed += b.failed.size;
       existing.needsYou += b.needsYou.size;
+      existing.skipped += b.skipped.size;
       existing.successRate =
         existing.attempts === 0 ? 0 : existing.submitted / existing.attempts;
     }

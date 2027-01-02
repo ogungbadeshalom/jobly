@@ -34,13 +34,16 @@ export function failedSearchSnapshot(error: string, keywords: string[]): FailedS
 export function clearSearchError(
   jobs: unknown[],
   /** Issue #558: the feed's stale snapshot flag + cache age ride the snapshot
-   * so a panel REOPEN keeps badging stale results (never presented as live). */
-  staleExtras?: { stale?: boolean; cachedAgeS?: number | null }
-): { jobs: unknown[]; stale?: boolean; cachedAgeS?: number | null } {
+   * so a panel REOPEN keeps badging stale results (never presented as live).
+   * Issue #558 §2: so does `serverScored` — a feed that returned NO server
+   * scores keeps its locally-ranked/unranked notice across reopen. */
+  staleExtras?: { stale?: boolean; cachedAgeS?: number | null; serverScored?: boolean }
+): { jobs: unknown[]; stale?: boolean; cachedAgeS?: number | null; serverScored?: boolean } {
   return {
     jobs,
     ...(staleExtras?.stale === true ? { stale: true } : {}),
-    ...(typeof staleExtras?.cachedAgeS === 'number' ? { cachedAgeS: staleExtras.cachedAgeS } : {})
+    ...(typeof staleExtras?.cachedAgeS === 'number' ? { cachedAgeS: staleExtras.cachedAgeS } : {}),
+    ...(typeof staleExtras?.serverScored === 'boolean' ? { serverScored: staleExtras.serverScored } : {})
   };
 }
 

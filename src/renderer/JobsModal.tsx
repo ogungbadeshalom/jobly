@@ -46,6 +46,30 @@ export function staleAgeLabel(cachedAgeS: number | null | undefined): string | n
   return mins > 0 ? `${hours} h ${mins} min` : `${hours} h`;
 }
 
+/**
+ * Issue #558 §2: the no-score ranking notice. When the feed came back with NO
+ * server cross-encoder scores (serverScored === false), the modal must say so
+ * — never silently present unranked results as ranked:
+ *  - rows locally scored (a resume is on file) → "ranked locally … your
+ *    resume fit";
+ *  - no local fit either → "Unranked … feed order".
+ * A scored feed (true) or a legacy payload without the flag (undefined) shows
+ * nothing.
+ */
+export function rankingNotice(
+  serverScored: boolean | undefined,
+  jobs: Array<{ fit?: { score?: unknown } | null }>
+): string | null {
+  if (serverScored !== false) return null;
+  const locallyRanked = Array.isArray(jobs) && jobs.some((j) => {
+    const f = j?.fit;
+    return !!f && typeof f === 'object' && typeof f.score === 'number';
+  });
+  return locallyRanked
+    ? 'Ranking: local — the feed sent no fit scores; jobs are ranked locally by your resume fit.'
+    : 'Unranked — the feed sent no fit scores and no resume is on file, so jobs are in feed order.';
+}
+
 interface Props {
   open: boolean;
   jobs: Job[];
@@ -72,6 +96,12 @@ interface Props {
    */
   stale?: boolean;
   cachedAgeS?: number | null;
+  /**
+   * Issue #558 §2: false when the feed came back with NO server cross-encoder
+   * scores — the modal says the rows are ranked locally (or unranked), never
+   * silently presenting unranked results as ranked. Absent/true → no notice.
+   */
+  serverScored?: boolean;
   onClose: () => void;
   /** Toggle the "don't apply" exclusion flag (same model as ApplyPanel). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
@@ -85,7 +115,7 @@ interface Props {
  * default; each row shows Queued / Excluded with the same Don't-apply /
  * Re-include toggle used in ApplyPanel.
  */
-export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, chatInitiated, seenSkipped, stale, cachedAgeS, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
+export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, chatInitiated, seenSkipped, stale, cachedAgeS, serverScored, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
   const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
@@ -136,6 +166,14 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
                 ? ` — showing a cached snapshot (${staleAgeLabel(cachedAgeS) ?? 'cached'} old) because the live feed is unreachable`
                 : ' — showing a cached snapshot because the live feed is unreachable'}
             </span>
+          </div>
+        )}
+        {/* Issue #558 §2: the feed returned NO server fit scores — say how
+            these rows were ranked (locally, or not at all). Orthogonal to the
+            stale badge; both can show. */}
+        {rankingNotice(serverScored, jobs) && !busy && (
+          <div className="jobs-ranking-badge" role="status" data-testid="jobs-ranking-notice">
+            {rankingNotice(serverScored, jobs)}
           </div>
         )}
         <div className="jobs-list">

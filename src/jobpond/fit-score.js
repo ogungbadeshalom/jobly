@@ -3,6 +3,12 @@
 // Ranks JobPond jobs against a locally parsed resume. Runs entirely on the
 // user's machine — no network, no data leaves the device.
 
+// Issue #558 §2: the ORDER is the ranker blend — the server cross-encoder
+// fit is a primary ranking signal, not decoration: final = 0.6*local +
+// 0.4*fit_score when both exist; server score wins ties. The local SCORE
+// itself (scoreJob) is unchanged — only the ordering below blends.
+import { compareByBlend } from './rank-blend.js';
+
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'you', 'your', 'our', 'are', 'will', 'that',
   'this', 'from', 'have', 'has', 'was', 'not', 'but', 'all', 'who', 'any',
@@ -231,6 +237,12 @@ export function scoreJob(parsedResume, job) {
 /**
  * Rank jobs against a parsed resume, best fit first.
  *
+ * Issue #558 §2: the order is the ranker BLEND (compareByBlend), not the raw
+ * local score — the server cross-encoder fit (fit_score / ce_fit_score on the
+ * row, carried through the spread) is a primary ranking signal:
+ * final = 0.6*local + 0.4*fit_score when both exist; server score wins ties.
+ * Stable sort: rows with neither score keep arrival order.
+ *
  * @returns {Array<job & {fit: {score: number, matchedKeywords: string[], reasons: string[]}}>}
  */
 export function rankJobs(parsedResume, jobs) {
@@ -239,7 +251,7 @@ export function rankJobs(parsedResume, jobs) {
   }
   return jobs
     .map((job) => ({ ...job, fit: scoreJob(parsedResume, job) }))
-    .sort((a, b) => b.fit.score - a.fit.score);
+    .sort(compareByBlend);
 }
 
 /**
@@ -287,11 +299,12 @@ export function rankJobsByQuery(queryTerms, jobs) {
   if (!Array.isArray(jobs)) {
     throw new Error('rankJobsByQuery: jobs must be an array');
   }
-  const fitOf = (j) => (j && j.fit && typeof j.fit.score === 'number' ? j.fit.score : -1);
+  // Issue #558 §2: the fit tiebreak is the ranker BLEND (server score wins
+  // ties), not the raw local score.
   return jobs
     .map((job) => ({ ...job, queryRelevance: queryRelevanceScore(queryTerms, job) }))
     .sort(
       (a, b) =>
-        (b.queryRelevance ?? -1) - (a.queryRelevance ?? -1) || fitOf(b) - fitOf(a)
+        (b.queryRelevance ?? -1) - (a.queryRelevance ?? -1) || compareByBlend(a, b)
     );
 }

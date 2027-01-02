@@ -187,6 +187,9 @@ export default function App(): React.ReactElement {
   // modal badges it ("stale feed"); stale results are never presented as live.
   const [jobsStale, setJobsStale] = useState(false);
   const [jobsStaleAgeS, setJobsStaleAgeS] = useState<number | null>(null);
+  // Issue #558 §2: false = the feed sent NO server fit scores — the modal
+  // says the rows are ranked locally (or unranked); never silently ranked.
+  const [jobsServerScored, setJobsServerScored] = useState<boolean | undefined>(undefined);
   const [jobsError, setJobsError] = useState<string | null>(null);
   /** Issue #234: keywords kept from the failed search — shown on the panel's
    * error state so "I kept your keywords" points at real, visible state. */
@@ -517,7 +520,7 @@ export default function App(): React.ReactElement {
   const openJobsPanel = async () => {
     try {
       const latest = (await window.jobly.getLatestJobs()) as
-        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number; stale?: boolean; cachedAgeS?: number | null }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number; stale?: boolean; cachedAgeS?: number | null; serverScored?: boolean }
         | null;
       setJobsError(latest?.error ?? null);
       setJobsErrorKeywords(latest?.keywords ?? []);
@@ -532,6 +535,8 @@ export default function App(): React.ReactElement {
       // Issue #558: the reopen badge — a stale snapshot stays badged on reopen.
       setJobsStale(latest?.stale === true);
       setJobsStaleAgeS(typeof latest?.cachedAgeS === 'number' ? latest.cachedAgeS : null);
+      // Issue #558 §2: the no-score ranking notice survives reopen too.
+      setJobsServerScored(typeof latest?.serverScored === 'boolean' ? latest.serverScored : undefined);
     } catch {
       setJobs([]);
       setJobsErrorKeywords([]);
@@ -801,7 +806,7 @@ export default function App(): React.ReactElement {
       .catch(() => setOnboarding('done'));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as
-        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number; stale?: boolean; cachedAgeS?: number | null }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number; stale?: boolean; cachedAgeS?: number | null; serverScored?: boolean }
         | null;
       // Modal opens only AFTER the status lines have narrated the work.
       setStatusLines([]);
@@ -818,6 +823,8 @@ export default function App(): React.ReactElement {
       // Issue #558: carry the feed's stale flag + cache age to the modal badge.
       setJobsStale(r?.stale === true);
       setJobsStaleAgeS(typeof r?.cachedAgeS === 'number' ? r.cachedAgeS : null);
+      // Issue #558 §2: carry the no-score ranking flag to the modal notice.
+      setJobsServerScored(typeof r?.serverScored === 'boolean' ? r.serverScored : undefined);
       if (r?.error) {
         setJobsError(r.error);
         // Issue #234: the failure payload carries the kept keywords.
@@ -1708,6 +1715,7 @@ export default function App(): React.ReactElement {
         seenSkipped={seenSkipped}
         stale={jobsStale}
         cachedAgeS={jobsStaleAgeS}
+        serverScored={jobsServerScored}
         onClose={() => setJobsOpen(false)}
         onToggleExcluded={toggleExcluded}
         onRetry={async () => {
@@ -1718,6 +1726,7 @@ export default function App(): React.ReactElement {
           setSeenSkipped(0);
           setJobsStale(false);
           setJobsStaleAgeS(null);
+          setJobsServerScored(undefined);
           await window.jobly.retryJobSearch();
         }}
       />

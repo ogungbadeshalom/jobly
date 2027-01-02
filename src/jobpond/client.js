@@ -412,6 +412,32 @@ function staleMetaOf(payload) {
 }
 
 /**
+ * Issue #558 §2: is this company field an HTML blob? Tags (`<p>…</p>`) and
+ * entity-encoded markup (`&lt;p&gt;…&lt;/p&gt;`) both count. A plain name
+ * with an ampersand ("AT&T") is NOT a blob — entities require the semicolon.
+ */
+function isHtmlBlob(s) {
+  return /<[a-zA-Z!/]|&(#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/.test(s);
+}
+
+/** Strip tags + decode entities + collapse whitespace ("…<b>Acme</b>…" → "Acme"). */
+function stripHtml(s) {
+  return s
+    // Decode the markup-carrying entities FIRST — '&lt;p&gt;' IS '<p>' —
+    // then the benign ones, so an entity-encoded blob strips like a real one.
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&[a-zA-Z]+;|&#\d+;|&#x[0-9a-fA-F]+;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Map a raw VPS pool entry to the jobly job shape (pre-validation).
  * @param {object} job raw /pool/fresh or /pool/search entry
  */
@@ -430,13 +456,19 @@ function normalizeJob(job) {
   const rawTitle = typeof job.title === 'string' ? job.title : '';
   const title = rawTitle;
   // VPS titles look like "Company: Role" and the company field holds an HTML
-  // blob, so derive a clean company name from the title prefix.
+  // blob (tags or entity-encoded markup), so derive a clean company name.
+  // Issue #558 §2: the title prefix is the mechanism; when the title has no
+  // "Company: " prefix, fall back to the blob's own stripped text so a good
+  // row is not rejected by validation over markup.
+  const rawCompany = typeof job.company === 'string' ? job.company : '';
   const colonIdx = rawTitle.indexOf(':');
   const derivedCompany = colonIdx > 0 ? rawTitle.slice(0, colonIdx).trim() : '';
-  const company =
-    typeof job.company === 'string' && job.company.trim().length > 0 && !/[<]/.test(job.company)
-      ? job.company.trim()
-      : derivedCompany;
+  const company = (() => {
+    const trimmed = rawCompany.trim();
+    if (trimmed.length > 0 && !isHtmlBlob(trimmed)) return trimmed;
+    if (derivedCompany.length > 0) return derivedCompany;
+    return stripHtml(trimmed);
+  })();
   // No id on the wire: derive a stable one from the job URL.
   const id =
     typeof job.url === 'string' && job.url.length > 0

@@ -15,13 +15,17 @@ export const TAXONOMY = [
   'DUPLICATE',
   'RECIPE_BROKEN',
   'INFRA',
-  'UNKNOWN_SUBMIT'
+  'UNKNOWN_SUBMIT',
+  // Issue #558 §2: the fit gate's auto-skip (server cross-encoder fit below
+  // the configured threshold — the job was never attempted).
+  'FIT_BELOW_THRESHOLD'
 ] as const;
 
 export type FailureTaxonomy = (typeof TAXONOMY)[number];
 
 /** Ordered rules — first match wins. Covers run-report's internal vocabulary. */
 const RULES: { test: RegExp; taxonomy: FailureTaxonomy }[] = [
+  { test: /fit_below_threshold|fit below threshold/i, taxonomy: 'FIT_BELOW_THRESHOLD' },
   { test: /antibot|anti-bot|blocked by|access denied|403|cloudflare/i, taxonomy: 'BLOCKED_ANTIBOT' },
   { test: /captcha/i, taxonomy: 'CAPTCHA_FAILED' },
   { test: /required field|validation|invalid |mandatory field|couldn't answer/i, taxonomy: 'FORM_VALIDATION' },

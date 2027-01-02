@@ -16,6 +16,7 @@
 
 import { fetchFreshJobs } from '../jobpond/client.js';
 import { rankJobs } from '../jobpond/fit-score.js';
+import { byServerFallback, anyServerScore } from '../jobpond/rank-blend.js';
 import { splitNewAndSeen } from './fresh-matches';
 
 export interface ParsedResumeLite {
@@ -41,23 +42,16 @@ export interface FreshSweepResult {
   stale?: boolean;
   /** Response `cached_age_s` (seconds old) when stale; null otherwise. */
   cachedAgeS?: number | null;
+  /**
+   * Issue #558 §2: did the feed carry ANY server cross-encoder score? false →
+   * these rows are ranked locally (or not at all) — the UI must surface that,
+   * never silently present unranked results as ranked.
+   */
+  serverScored?: boolean;
 }
 
 /** Sweep window: jobs added in the last N days (JobPond's own default). */
 export const FRESH_SWEEP_DAYS = 7;
-
-/**
- * Issue #423: the server's ce_fit_score (0-1) is the ordering FALLBACK for
- * rows whose local fit is null (the no-resume case). Stable sort: rows with
- * a ce score order by ce desc; rows without one keep arrival order after
- * them. When a local fit exists the local score wins — this helper only
- * pre-orders the array, and rankJobs' stable sort makes ce the tiebreak
- * between equal local scores; ce never overrides a local score.
- */
-const ceOrderKey = (job: { ce_fit_score?: unknown }): number =>
-  typeof job.ce_fit_score === 'number' ? job.ce_fit_score : -1;
-const byCeFallback = (a: { ce_fit_score?: unknown }, b: { ce_fit_score?: unknown }): number =>
-  ceOrderKey(b) - ceOrderKey(a);
 
 export interface FreshSweepDeps {
   baseUrl: string;
@@ -85,27 +79,31 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
   const cachedAgeS = typeof (fetched as { cachedAgeS?: unknown }).cachedAgeS === 'number'
     ? ((fetched as { cachedAgeS: number }).cachedAgeS)
     : null;
+  // Issue #558 §2: did the feed carry ANY server score? false → the UI must
+  // surface that these rows are ranked locally (or not at all).
+  const serverScored = anyServerScore(jobs);
 
   const { fresh, seen } = splitNewAndSeen(jobs, seenIds);
   const allIds = jobs.map((j) => String((j as { id?: unknown }).id ?? '')).filter(Boolean);
 
   if (!resume) {
     // No resume: present unscored (fit: null) — same contract as search-route.
-    // Issue #423: with no local fit the server's ce_fit_score orders the
-    // sweep results (instead of arrival order).
+    // Issue #558 §2 (supersedes #423): with no local fit the SERVER score
+    // orders the sweep results — fit_score primary, ce_fit_score fallback.
     return {
-      jobs: fresh.map((j) => ({ ...j, fit: null })).sort(byCeFallback),
+      jobs: fresh.map((j) => ({ ...j, fit: null })).sort(byServerFallback),
       seenSkipped: seen.length,
       allIds,
       noResume: true,
       stale,
-      cachedAgeS
+      cachedAgeS,
+      serverScored
     };
   }
 
-  // Issue #423: pre-order by ce so the STABLE local ranking breaks ties
-  // between equal local scores with the server's cross-encoder fit — local
-  // always wins; ce never overrides a local score.
-  const ranked = rankJobs(resume, fresh.map((j) => ({ ...j, fit: undefined })).sort(byCeFallback) as never);
-  return { jobs: ranked, seenSkipped: seen.length, allIds, stale, cachedAgeS };
+  // Issue #558 §2: rankJobs orders by the ranker BLEND (server score wins
+  // ties); the server-score pre-order below only keeps the #423-era tie
+  // behavior for rows the blend itself ties.
+  const ranked = rankJobs(resume, fresh.map((j) => ({ ...j, fit: undefined })).sort(byServerFallback) as never);
+  return { jobs: ranked, seenSkipped: seen.length, allIds, stale, cachedAgeS, serverScored };
 }

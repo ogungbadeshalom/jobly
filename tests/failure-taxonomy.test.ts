@@ -13,7 +13,7 @@ import { classifyFailure } from '../src/main/run-report';
  */
 
 describe('failure taxonomy enum', () => {
-  it('exposes exactly the ten design values', () => {
+  it('exposes exactly the ten design values + the #558 fit-gate skip', () => {
     expect([...TAXONOMY]).toEqual([
       'BLOCKED_ANTIBOT',
       'CAPTCHA_FAILED',
@@ -24,7 +24,10 @@ describe('failure taxonomy enum', () => {
       'DUPLICATE',
       'RECIPE_BROKEN',
       'INFRA',
-      'UNKNOWN_SUBMIT'
+      'UNKNOWN_SUBMIT',
+      // Issue #558 §2: the apply gate's auto-skip (server fit below the
+      // configured threshold — never attempted, logged, never "applied").
+      'FIT_BELOW_THRESHOLD'
     ]);
   });
 

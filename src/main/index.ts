@@ -441,12 +441,19 @@ async function runFreshSweepForChat(opts?: { silent?: boolean }): Promise<{
       seenSkipped: result.seenSkipped,
       // Issue #558: the stale-feed badge rides the sweep payload too.
       ...(result.stale ? { stale: true, cachedAgeS: result.cachedAgeS ?? null } : {}),
+      // Issue #558 §2: so does the no-score ranking flag (false → the modal
+      // says the rows are ranked locally / unranked).
+      ...(typeof result.serverScored === 'boolean' ? { serverScored: result.serverScored } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(result.noResume ? { noResume: true } : {})
     };
     // Snapshot the sweep result so panel reopen (jobs:latest) shows it too.
     if (freshCount > 0 && !result.error) {
-      lastJobs = clearSearchError(result.jobs, { stale: result.stale, cachedAgeS: result.cachedAgeS });
+      lastJobs = clearSearchError(result.jobs, {
+        stale: result.stale,
+        cachedAgeS: result.cachedAgeS,
+        serverScored: result.serverScored
+      });
     }
     for (const win of BrowserWindow.getAllWindows()) {
       safeSend(BrowserWindow.getAllWindows(), 'jobs:results', payload);
@@ -882,7 +889,9 @@ async function initStore(): Promise<void> {
           company: row.company,
           step: state.toUpperCase(),
           result: state,
-          taxonomy: state === 'failed' ? classifyTaxonomy(row.error) : null,
+          // Issue #558 §2: skips carry their taxonomy too — the fit gate's
+          // `fit_below_threshold` lands in the analytics reason breakdown.
+          taxonomy: state === 'failed' || state === 'skipped' ? classifyTaxonomy(row.error) : null,
           detail: row.error || undefined,
           // Item 1 (ATS evidence baseline) + r21 (#463 canary-1): the per-ATS
           // report groups on this — attribute the DESTINATION (the post-
@@ -1440,9 +1449,11 @@ function registerIpc(): void {
       (r as { chatInitiated?: boolean }).chatInitiated = true;
       lastJobs = {
         // Issue #558: stale flag + cache age ride the reopen snapshot.
+        // Issue #558 §2: so does the no-score ranking flag.
         ...clearSearchError((r as { jobs: unknown[] }).jobs ?? [], {
           stale: (r as { stale?: boolean }).stale,
-          cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS
+          cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS,
+          serverScored: (r as { serverScored?: boolean }).serverScored
         }),
         chatInitiated: true
       } as { jobs: unknown[] };
@@ -1949,7 +1960,8 @@ function registerIpc(): void {
         lastJobs = 'jobs' in (r as { jobs?: unknown[] })
           ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [], {
               stale: (r as { stale?: boolean }).stale,
-              cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS
+              cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS,
+              serverScored: (r as { serverScored?: boolean }).serverScored
             })
           : lastJobs; // non-jobs payloads shouldn't wipe an error snapshot
         if ('jobs' in (lastJobs as { jobs?: unknown[] })) {
@@ -1966,7 +1978,8 @@ function registerIpc(): void {
         lastJobs = 'jobs' in (r as { jobs?: unknown[] })
           ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [], {
               stale: (r as { stale?: boolean }).stale,
-              cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS
+              cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS,
+              serverScored: (r as { serverScored?: boolean }).serverScored
             })
           : failedSearchSnapshot(
               String((r as { error?: string }).error ?? 'search failed'),

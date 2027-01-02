@@ -80,7 +80,10 @@ const TRANSITIONS: Record<QueueState, QueueState[]> = {
   // PR-C: queued -> unknown-submit — the dedupe test marks a fresh row
   // unknown-submit to seed the dedupe key (the click-outcome path may also
   // report from any pre-click bookkeeping state).
-  queued: ['filling', 'failed', 'paused', 'cancelled', 'unknown-submit'],
+  // Issue #558 §2: queued -> skipped — the fit gate auto-skips a row BEFORE
+  // any claim or browser launch (server fit below the configured threshold);
+  // the skip is logged and terminal (a re-apply is a fresh enqueue, r42).
+  queued: ['filling', 'failed', 'paused', 'cancelled', 'unknown-submit', 'skipped'],
   // v12 D3: `cancelled` from filling — a hung fill (auth wall, dead page) must
   // be cancellable by the user. The agent's apply loop checks for the cancel
   // at its safe points and never reaches the form submit afterwards.
@@ -159,8 +162,9 @@ export interface ApplicationRow {
   fitScore: number | null;
   /**
    * Issue #423: the server's cross-encoder fit (0-1, null when unscored).
-   * FALLBACK ordering hint only — used in queued() when the local fit is
-   * null (the no-resume case); a local score always outranks it.
+   * Issue #558 §2: a PRIMARY ranking signal — queued() blends it with the
+   * local fit (0.6*local + 0.4*server, server wins ties), and the apply gate
+   * auto-skips rows scoring below the configured fit threshold.
    */
   ceFitScore: number | null;
   /**
@@ -795,23 +799,27 @@ export class ApplyStore {
    * Issue #155: BEST-FIT FIRST — scored rows order by fit DESC; unscored
    * rows keep arrival order after them. Same set of pending jobs, only the
    * processing ORDER changes (no cap/do-not-apply/ban-avoidance impact).
-   * Issue #423: the server's ce_fit_score (0-1) is the FALLBACK for rows
-   * whose local fit is null (the no-resume case): they form their own tier
-   * ordered by ce DESC, ahead of fully-unscored rows. A row WITH a local
-   * score always outranks a ce-only row (local wins — it is personalized to
-   * the user's resume); ce only breaks ties between equal local scores.
-   * Rows with neither keep arrival order.
+   * Issue #558 §2 (supersedes the #423 tiering): the order is the ranker
+   * BLEND — final = 0.6*(local/100) + 0.4*server when both exist; a one-sided
+   * row ranks by its own weighted contribution (local only → 0.6*(local/100);
+   * server only → 0.4*server) so a max server-only row never jumps a strong
+   * locally-scored row; rows with neither sort as 0 → last, arrival order.
+   * The server cross-encoder score (ce_fit_score, 0-1) breaks ties ("server
+   * score wins ties"), then arrival (id ASC). The blend weights mirror
+   * src/jobpond/rank-blend.js (BLEND_LOCAL_WEIGHT/BLEND_SERVER_WEIGHT) —
+   * tests/issue-558-ranker.test.ts pins this SQL order against the blend.
    */
   queued(): ApplicationRow[] {
     return this.all<RawRow>(
       `SELECT * FROM applications
        WHERE state = 'queued' AND excluded = 0
        ORDER BY CASE
-                  WHEN fit_score IS NOT NULL THEN 2
-                  WHEN ce_fit_score IS NOT NULL THEN 1
+                  WHEN fit_score IS NOT NULL AND ce_fit_score IS NOT NULL
+                    THEN 0.6 * (fit_score / 100.0) + 0.4 * ce_fit_score
+                  WHEN fit_score IS NOT NULL THEN 0.6 * (fit_score / 100.0)
+                  WHEN ce_fit_score IS NOT NULL THEN 0.4 * ce_fit_score
                   ELSE 0
                 END DESC,
-                fit_score DESC,
                 ce_fit_score DESC,
                 id ASC`
     ).map(mapRow);
