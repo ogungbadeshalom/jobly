@@ -20,7 +20,10 @@ describe('resolveJobPondUrl', () => {
   it('neither → production VPS default', () => {
     expect(resolveJobPondUrl({})).toBe(JOBPOND_VPS_DEFAULT);
     // Issue #309: HTTPS migration — Cloudflare tunnel, valid cert.
-    expect(resolveJobPondUrl({})).toBe('https://jobpond.pitchr.com.ng');
+    // Issue #558 slice 1: the feed moved to the jobly-dedicated pond host —
+    // HTTPS only, never a plaintext :3120 fallback.
+    expect(resolveJobPondUrl({})).toBe('https://jobpond-jobly.pitchr.com.ng');
+    expect(resolveJobPondUrl({}).startsWith('https://')).toBe(true);
   });
 });
 

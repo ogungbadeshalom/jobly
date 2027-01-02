@@ -16,7 +16,10 @@
  */
 
 // Issue #309: HTTPS migration — Cloudflare tunnel, valid cert, HTTP→HTTPS 301.
-export const JOBPOND_VPS_DEFAULT = 'https://jobpond.pitchr.com.ng';
+// Issue #558 slice 1: the pond moved to the jobly-dedicated host. HTTPS only —
+// the client never falls back to the old plaintext :3120 endpoint (no such
+// fallback path exists; the old host references are gone from the client too).
+export const JOBPOND_VPS_DEFAULT = 'https://jobpond-jobly.pitchr.com.ng';
 
 /** Legacy fixed mock port — only used before startMockJobPond binds. */
 export const JOBPOND_MOCK_FALLBACK = 'http://127.0.0.1:8787';

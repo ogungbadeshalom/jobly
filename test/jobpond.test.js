@@ -320,8 +320,8 @@ test('markPool allows http on loopback (mock) and https anywhere', async () => {
   } finally {
     await mock.close();
   }
-  // https + token works (issue #309 acceptance c)
-  await markPool('https://jobpond.pitchr.com.ng', { url: 'https://ats.example/j1' }, fetchImpl, 'tok');
+  // https + token works (issue #309 acceptance c; #558 host)
+  await markPool('https://jobpond-jobly.pitchr.com.ng', { url: 'https://ats.example/j1' }, fetchImpl, 'tok');
   assert.ok(httpsCalled);
 });
 

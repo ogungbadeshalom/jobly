@@ -31,8 +31,17 @@ export function failedSearchSnapshot(error: string, keywords: string[]): FailedS
 }
 
 /** A successful search replaces the snapshot — no stale error survives. */
-export function clearSearchError(jobs: unknown[]): { jobs: unknown[] } {
-  return { jobs };
+export function clearSearchError(
+  jobs: unknown[],
+  /** Issue #558: the feed's stale snapshot flag + cache age ride the snapshot
+   * so a panel REOPEN keeps badging stale results (never presented as live). */
+  staleExtras?: { stale?: boolean; cachedAgeS?: number | null }
+): { jobs: unknown[]; stale?: boolean; cachedAgeS?: number | null } {
+  return {
+    jobs,
+    ...(staleExtras?.stale === true ? { stale: true } : {}),
+    ...(typeof staleExtras?.cachedAgeS === 'number' ? { cachedAgeS: staleExtras.cachedAgeS } : {})
+  };
 }
 
 function searchErrorFilePath(userDataDir: string): string {

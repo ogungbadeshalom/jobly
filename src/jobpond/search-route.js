@@ -80,6 +80,10 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
   // object keeps the pre-PR `{ jobs }` shape callers consume.
   const quarantined = jobs.quarantined ?? [];
   const contract_version = jobs.contract_version ?? null;
+  // Issue #558: the feed's stale snapshot flag rides through so the UI can
+  // badge a cached feed ("stale feed") — never present stale results as live.
+  const stale = jobs.stale === true;
+  const cachedAgeS = typeof jobs.cachedAgeS === 'number' ? jobs.cachedAgeS : null;
   // Issue #420: a keyword search is about THE QUERY, not only the resume.
   // After the resume re-rank, the displayed order is re-sorted so the query's
   // own terms (title/role token overlap weighted highest) are the primary
@@ -93,11 +97,17 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
     // key for keyword searches and sorts stably, so the ce order survives
     // within equal query relevance.
     const unscored = jobs.map((job) => ({ ...job, fit: null })).sort(byCeFallback);
-    return { jobs: byQuery ? rankJobsByQuery(queryTerms, unscored) : unscored, quarantined, contract_version };
+    return {
+      jobs: byQuery ? rankJobsByQuery(queryTerms, unscored) : unscored,
+      quarantined, contract_version, stale, cachedAgeS
+    };
   }
   // Issue #423: pre-order by ce so the STABLE local ranking breaks ties
   // between equal local scores with the server's cross-encoder fit — local
   // always wins; ce never overrides a local score.
   const ranked = rankJobs(parsedResume, [...jobs].sort(byCeFallback));
-  return { jobs: byQuery ? rankJobsByQuery(queryTerms, ranked) : ranked, quarantined, contract_version };
+  return {
+    jobs: byQuery ? rankJobsByQuery(queryTerms, ranked) : ranked,
+    quarantined, contract_version, stale, cachedAgeS
+  };
 }

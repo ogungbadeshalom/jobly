@@ -46,6 +46,14 @@ export interface JobPage extends Array<Job> {
   quarantined: QuarantinedJob[];
   /** Recorded when the response carries one; never required (PR-E). */
   contract_version: string | null;
+  /**
+   * Issue #558: true when the feed served a CACHED snapshot during an outage
+   * (response `stale:true`). The UI badges it — stale results are never
+   * presented as live. False unless the server says so.
+   */
+  stale: boolean;
+  /** Response `cached_age_s` (seconds old) when stale; null otherwise. */
+  cachedAgeS: number | null;
 }
 export function searchJobs(baseUrl: string, params?: SearchParams, fetchImpl?: typeof fetch): Promise<JobPage>;
 export function fetchFreshJobs(baseUrl: string, params?: FreshParams, fetchImpl?: typeof fetch): Promise<JobPage>;
