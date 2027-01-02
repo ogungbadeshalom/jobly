@@ -96,6 +96,51 @@ export function runOutcomesFilePath(userDataDir: string): string {
   return path.join(userDataDir, 'apply-state', 'run_outcomes.jsonl');
 }
 
+/** Number of records currently in the ledger — the capture point a run
+ * reports from (issue #560: "then stop and report" reads only THIS run's
+ * records, not the whole file's history). */
+export function countRunOutcomeRecords(file: string): number {
+  if (!fs.existsSync(file)) return 0;
+  try {
+    return fs
+      .readFileSync(file, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim().length > 0).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** The records appended after the captured position (newest last). A missing
+ * or unreadable file reads as an empty slice — reporting never throws. */
+export function readRunOutcomesSince(file: string, startRecord: number): RunOutcomeRecord[] {
+  if (!fs.existsSync(file)) return [];
+  let lines: string[];
+  try {
+    lines = fs.readFileSync(file, 'utf8').split('\n');
+  } catch {
+    return [];
+  }
+  const records: RunOutcomeRecord[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (startRecord > 0) {
+      startRecord -= 1;
+      continue;
+    }
+    try {
+      const rec = JSON.parse(trimmed) as RunOutcomeRecord;
+      if (rec && typeof rec.jobId === 'string' && typeof rec.outcome === 'string') {
+        records.push(rec);
+      }
+    } catch {
+      // torn write — that line is lost, the rest replays
+    }
+  }
+  return records;
+}
+
 /** Append one record. Best-effort: a ledger failure never fails the run. */
 export function appendRunOutcome(file: string, rec: Omit<RunOutcomeRecord, 't'>): void {
   try {

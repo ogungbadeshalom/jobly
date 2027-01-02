@@ -197,6 +197,16 @@ const JOB_NOUN = String.raw`\b(?:best|top|jobs?|roles?|positions?|openings?|matc
  */
 export function parseJobCount(message: string): number | null {
   if (typeof message !== 'string') return null;
+  // Issue #560 angle 2: ordinal references — "apply to the first three" /
+  // "apply to the first 3" count the visible queue's head. Time-window
+  // phrases ("posted in the first 3 days") never count.
+  const ordinal = message.match(
+    /\bfirst\s+(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(?:day|week|month|year|hour))/i
+  );
+  if (ordinal) {
+    const n = Number(ordinal[1]) || NUMBER_WORDS[ordinal[1].toLowerCase()];
+    return n >= 1 ? n : null;
+  }
   const numeral =
     message.match(new RegExp(String.raw`\b(\d{1,3})\b[^.?!]{0,30}?` + JOB_NOUN, 'i')) ??
     message.match(/\btop\s+(\d{1,3})\b/i);
