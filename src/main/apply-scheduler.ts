@@ -6,7 +6,8 @@
  * Issue #557: the local-time "quiet hours" window (8:00–22:00) was REMOVED —
  * the owner never asked for it and it stalled user-started runs overnight
  * (r38 defect, the 47-minute #551 re-drive delay). A run fires any time of
- * day; the clock is not a gate.
+ * day; the clock is not a gate. The only waits left are bounded (gap, cap,
+ * domain-busy) — no decision holds a run open on an indefinite wait.
  * Clock and RNG are injected so tests are deterministic.
  */
 import { hostnameOf } from './apply-queue';
