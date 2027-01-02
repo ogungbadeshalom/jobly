@@ -948,7 +948,15 @@ export type SubmitEvidenceVerdict = {
 };
 
 /** Pure verdict over the post-click evidence. `preUrl` is the page URL the
- * click was issued on. */
+ * click was issued on.
+ *
+ * Issue #558 §3 (PR-1, confirmation-or-unknown): no submission is `submitted`
+ * without a CAPTURED confirmation — confirmation text on the page (`success`),
+ * or the authenticated submit outcome (the SAME submitting URL, form gone,
+ * no validation errors). A bare navigation to a *different* URL with no
+ * confirmation text is NOT acceptance evidence — it is `unknown` (never
+ * `applied`; never fabricated). A captured submit POST rides beside the DOM
+ * verdict but a POST alone never confirms (extends #505). */
 export function submitEvidenceVerdict(
   preUrl: string,
   ev: PostSubmitEvidence | null | undefined
@@ -961,8 +969,22 @@ export function submitEvidenceVerdict(
   }
   const sameUrl =
     ev.url.replace(/\/+$/, '') === preUrl.replace(/\/+$/, '');
-  if (!sameUrl || ev.success) return { kind: 'submitted' };
-  if (!ev.formPresent && ev.errors.length === 0) return { kind: 'submitted' };
+  // Captured confirmation TEXT is the primary signal (any navigation or not).
+  if (ev.success) return { kind: 'submitted', reason: 'confirmation text captured' };
+  // The SAME submitting URL, form gone, no validation errors = accepted.
+  if (sameUrl && !ev.formPresent && ev.errors.length === 0) return { kind: 'submitted' };
+  // Navigated OFF the form. Only a destination that SIGNALS confirmation
+  // (confirmation/thanks/success/applied in the path) is acceptance evidence;
+  // any other navigation is unconfirmed (issue #558 §3 — never fabricated).
+  if (!sameUrl) {
+    if (/confirmation|thank|thanks|applied|success|received/i.test(ev.url)) {
+      return { kind: 'submitted', reason: 'navigated to a confirmation URL' };
+    }
+    return {
+      kind: 'unknown',
+      reason: 'navigated away from the form but no confirmation text captured — acceptance unverified'
+    };
+  }
   if (ev.formPresent && ev.errors.length > 0) {
     return {
       kind: 'failed',
