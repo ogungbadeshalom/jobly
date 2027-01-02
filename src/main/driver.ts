@@ -845,12 +845,14 @@ export async function attachResume(
 
 /**
  * Issue #558 §3 (PR-3) — PRE-SUBMIT VERIFY. Pure decision the submit path
- * consults before any click: is the configured resume file actually present,
- * and does the captured form page title match the row's expected job title?
- * A mismatch is a `form_mismatch` skip (never a blind click onto the wrong
- * posting). Lenient on the title: a generic/unknown form title is NOT a
- * mismatch (many ATS titles don't carry the job role), so this only fires on
- * a clear title of a DIFFERENT role.
+ * consults before any click: does the captured form page title match the row's
+ * expected job title? A mismatch is a `form_mismatch` skip (never a blind
+ * click onto the wrong posting). Lenient: a generic/company-only/short title
+ * is NOT a mismatch — this only fires on a substantial title naming a
+ * DIFFERENT role. The RESUME check is deliberately NON-blocking here: resume
+ * correctness is enforced by the attachment step (attachResume uses the
+ * store's resumePath and reports a missing/wrong file), and the established
+ * #434 invariant is that the submit gate never double-refuses on a resume.
  */
 export function preSubmitVerify(input: {
   formTitle: string;
@@ -858,12 +860,9 @@ export function preSubmitVerify(input: {
   resumePath: string | null;
   resumeExists: boolean;
 }): { ok: true } | { ok: false; reason: string } {
-  if (input.resumePath && !input.resumeExists) {
-    return {
-      ok: false,
-      reason: `form_mismatch: resume file "${input.resumePath}" is missing — the right file must be uploaded`
-    };
-  }
+  // Resume-missing is surfaced by the attachment step, not a pre-submit skip.
+  void input.resumePath;
+  void input.resumeExists;
   const formTitle = (input.formTitle ?? '').trim();
   const rowTitle = (input.rowTitle ?? '').trim();
   if (!formTitle || !rowTitle) return { ok: true }; // no basis — never false-mismatch

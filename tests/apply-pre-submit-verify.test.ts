@@ -34,15 +34,14 @@ describe('PR-3 — pre-submit verify', () => {
     expect(r.reason).toContain('form_mismatch');
   });
 
-  it('resume mismatch when the configured resume file is missing', () => {
+  it('a missing resume file is NON-blocking (the attachment step surfaces it, not a form_mismatch skip)', () => {
     const r = preSubmitVerify({
       formTitle: 'Apply for Senior Software Engineer at Acme',
       rowTitle: 'Senior Software Engineer',
-      resumePath: '/data/resumes/sh..om.pdf',
+      resumePath: '/data/resumes/cv.pdf',
       resumeExists: false
     });
-    expect(r.ok).toBe(false);
-    expect(r.reason).toMatch(/resume/i);
+    expect(r.ok).toBe(true);
   });
 
   it('ok when the form title is generic/unknown — never a false form_mismatch', () => {

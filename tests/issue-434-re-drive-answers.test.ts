@@ -370,11 +370,14 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     await agent.processJob(job.id);
     expect(store.getByJobId(job.id)!.state).toBe('awaiting-review');
 
-    await agent.submit(job.id, { failfield: 'Amsterdam' });
+    // §3 (PR-1): the submission goes out but the fixture yields no captured
+    // confirmation → honest UNKNOWN, never 'applied'. doSubmit reports it by
+    // rejecting with "outcome unknown"; the row lands in unknown-submit.
+    await expect(agent.submit(job.id, { failfield: 'Amsterdam' })).rejects.toThrow(/outcome unknown|unknown/i);
 
     // The submission went out — an optional answer's infrastructure failure
     // must not block it, and the skip is narrated to the job log.
-    expect(store.getByJobId(job.id)!.state).toBe('submitted');
+    expect(store.getByJobId(job.id)!.state).toBe('unknown-submit');
     expect(
       activities.some(
         (a) => a.operation === 'reviewAnswerFill' && (a.detail ?? '').includes('failfield')
@@ -466,8 +469,10 @@ describe('gate semantics: only genuinely missing REQUIRED answers refuse', () =>
     expect(store.getByJobId(job.id)!.state).toBe('awaiting-review');
 
     // The gate must NOT refuse on _systemfield_resume — the attachment covers it.
-    await agent.submit(job.id, {});
-    expect(store.getByJobId(job.id)!.state).toBe('submitted');
+    // Issue #558 §3 (PR-1): the submit goes out unconfirmed on this fixture →
+    // honest UNKNOWN, never 'applied'. doSubmit rejects with "outcome unknown".
+    await expect(agent.submit(job.id, {})).rejects.toThrow(/outcome unknown|unknown/i);
+    expect(store.getByJobId(job.id)!.state).toBe('unknown-submit');
     store.close();
   });
 });
