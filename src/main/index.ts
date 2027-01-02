@@ -519,8 +519,7 @@ async function initStore(): Promise<void> {
       {
         now: Date.now,
         rng: Math.random,
-        dayKeyOf: (t: number) => new Date(t).toISOString().slice(0, 10),
-        hourOf: (t: number) => new Date(t).getHours()
+        dayKeyOf: (t: number) => new Date(t).toISOString().slice(0, 10)
       },
       20,
       (c) => {
@@ -1056,8 +1055,8 @@ async function initStore(): Promise<void> {
     onScopeDrained: () => {
       plannedJobIds = new Set();
     },
-    // PR-J §Scheduling: gate queue pickup on the scheduler (gaps, cap, window,
-    // per-domain serialization).
+    // PR-J §Scheduling: gate queue pickup on the scheduler (gaps, cap,
+    // per-domain serialization; #557 — no time-of-day window).
     scheduler: () => applyStore!.scheduler ?? undefined
   });
   // ── PR-B runtime wiring ──

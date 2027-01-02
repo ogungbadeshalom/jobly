@@ -3153,7 +3153,7 @@ export class ApplyAgent {
     const next = this.deps.applyStore.queued().find((r) => !scope || scope.has(r.job_id));
     if (next) {
       // PR-J §Scheduling: consult the scheduler when wired. Not-ok → row stays
-      // queued; retry after the required wait (gap) or an hour (window/cap).
+      // queued; retry after the required wait (gap) or an hour (cap).
       // v1.0 licensing: a 'license' refusal is NOT a wait — the row refuses
       // visibly with the license reason and the chain STOPS (the remaining
       // rows stay queued for retry after activation; never a browser launch).
