@@ -569,6 +569,12 @@ async function initStore(): Promise<void> {
   const recovered = applyStore.recoverInterrupted();
   if (recovered.length > 0) {
     console.log(`apply queue: recovered ${recovered.length} interrupted application(s)`);
+    // Issue #551: the sweep never emits activity — without this the panel
+    // shows "No activity recorded for this job yet." on the very rows the
+    // sweep created (the r47 silent failures).
+    for (const row of recovered) {
+      jobLogs.ensureFailureRecorded(row.job_id, row);
+    }
   }
   // Loopback URLs are session-scoped (the mock server's port dies with the
   // app, and NSIS upgrades preserve userData) — drop stale rows from a
@@ -842,6 +848,14 @@ async function initStore(): Promise<void> {
     },
     onStateChange: (jobId, state, row) => {
       safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
+      // Issue #551 (the two silent-failure rows): "No activity recorded for
+      // this job yet." must be impossible on a terminal row. Paths that fail
+      // a row without ever emitting activity (startup recovery sweeps, the
+      // infra-death requeue, a run's stop scope) still record WHAT was
+      // attempted and WHY it stopped — one choke point covers every path.
+      if (row && (state === 'failed' || state === 'skipped' || state === 'cancelled')) {
+        jobLogs.ensureFailureRecorded(jobId, row);
+      }
       // Actify replication §1.4-1: append every terminal job outcome to the
       // durable JSONL ledger — evidence that survives a reload/kill.
       if (row && runOutcomesFile) {
@@ -2106,8 +2120,10 @@ function registerIpc(): void {
     // same fit-ranked order); queued rows outside the plan stay queued.
     // Issue #312: a STALE scope matching no queued row must never make the
     // explicit run a silent no-op (row stuck at OPENING forever) — fall back
-    // to the whole queue and reopen the scope.
-    const selected = selectRunQueue(allQueued, plannedJobIds);
+    // to the whole queue and reopen the scope. Issue #551: the fallback is
+    // reserved for a DEAD scope (rows gone from the store) — a plan whose
+    // rows are merely ACTIVE (review pause / filling) never widens the run.
+    const selected = selectRunQueue(allQueued, plannedJobIds, applyStore!.list());
     if (selected.scopeReopened) plannedJobIds = null;
     const queue = selected.queue;
     const next = queue[0];

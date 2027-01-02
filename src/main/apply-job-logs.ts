@@ -23,8 +23,33 @@ export interface JobLogEntry {
   message: string;
 }
 
+/** The row surface the failure guarantee needs (ApplicationRow-shaped). */
+export interface JobLogRow {
+  job_id: string;
+  title?: string;
+  company?: string;
+  url?: string;
+  source?: string;
+  error?: string | null;
+}
+
 /** Cap per job — matches Actify's per-job log bound. */
 export const MAX_JOB_LOG_ENTRIES = 200;
+
+/**
+ * Issue #551 (the two silent-failure rows): the message appended when a row
+ * reaches a terminal state through a path that never emitted activity —
+ * startup recovery sweeps, the infra-death requeue, a run's stop scope. It
+ * names WHAT was attempted (the listing) and WHY it stopped (the recorded
+ * reason), honestly flagging when even the reason was never recorded.
+ */
+export function silentFailureMessage(row: JobLogRow): string {
+  const where = row.url || row.source || row.company || row.job_id;
+  const why = (row.error ?? '').trim();
+  return `failed before any browser activity was recorded — attempted ${where}${
+    why ? `; reason: ${why}` : '; the reason was not recorded by the failing path'
+  }`;
+}
 
 export class ApplyJobLogBuffer {
   private logs = new Map<string, JobLogEntry[]>();
@@ -100,6 +125,20 @@ export class ApplyJobLogBuffer {
   /** Snapshot for one job, oldest-first. */
   tail(jobId: string): JobLogEntry[] {
     return [...(this.logs.get(jobId) ?? [])];
+  }
+
+  /**
+   * Issue #551 (the two silent-failure rows): the "No activity recorded for
+   * this job yet." panel state must be impossible for a terminal row. A row
+   * that reaches failed/skipped/cancelled through a path that never emitted
+   * activity (recovery sweeps, the infra-death requeue, a run's stop scope)
+   * still gets one entry naming WHAT was attempted and WHY it stopped.
+   * Idempotent and additive — a job with real recorded activity is untouched.
+   */
+  ensureFailureRecorded(jobId: string, row: JobLogRow): void {
+    const existing = this.logs.get(jobId);
+    if (existing && existing.length > 0) return;
+    this.append(jobId, 'system', silentFailureMessage(row));
   }
 }
 
