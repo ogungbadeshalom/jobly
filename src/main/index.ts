@@ -19,10 +19,24 @@ import { ownerEditedDrafts } from './answer-draft';
 import { OutstandingBlockerRegistry } from './apply-blockers';
 import {
   appendRunOutcome,
+  countRunOutcomeRecords,
   outcomeForState,
+  readRunOutcomesSince,
   recoverLastRunCounts,
   runOutcomesFilePath
 } from './apply-run-outcomes';
+// Issue #560: the conversational intent layer + the plain-words run report.
+import { isBareApplyCommand, planSentence, resolveChatIntent, BARE_APPLY_BATCH, type ChatFilter } from './chat-intent';
+import { jobMatchesChatFilters, mergeChatFilters, describeChatFilter } from './chat-job-filters';
+import { saveChatPreference, chatPreferenceFilters } from './chat-preferences';
+import { runVerdictSummary, runStatusReply } from './run-plain-words';
+import { runControlNarration } from './run-control';
+import {
+  licenseQuotaProvider,
+  quotaExhaustedMessage,
+  unlimitedQuota,
+  type ApplicationQuotaProvider
+} from './apply-quota';
 import { ApplyJournal, correctionJournalEntry } from './apply-journal';
 import { ApplyScheduler } from './apply-scheduler';
 import { classifyTaxonomy } from './failure-taxonomy';
@@ -34,6 +48,8 @@ import { EmailCredentialStore, resolveEmailSavePassword } from './email-credenti
 import { CaptchaCredentialStore } from './captcha-credentials';
 // v1.0 licensing (docs/DESIGN-auth-and-licensing.md): offline Ed25519 keys.
 import { LicenseStore } from './license-store';
+// Issue #560 Feature 2: the applications-usage counter (#564's quota core).
+import { LicenseUsageStore } from './license-usage';
 import { getOrCreateMachineId, machineIdHash } from './machine-id';
 import {
   verifyLicense,
@@ -219,6 +235,19 @@ let lastRunProfile: string | null = null;
  * Cleared on stop (the epoch transaction) so later events stay global.
  */
 let currentRun: { runId: string; chatId: number | null } | null = null;
+// Issue #560: the chat-initiated scoped run reports in plain words when its
+// planned rows drain. The capture point = the ledger's record count at run
+// start; the report reads only the records appended after it.
+let runReportStartRecord = 0;
+let runReported = false;
+// Issue #560 Feature 2: the application-quota source. Default = unlimited
+// (this build has no quota data). INTEGRATION POINT: PR #564's
+// LicenseUsageStore implements ApplicationQuotaProvider and wires in here —
+// remaining()/allowance() read the license payload + usage sidecar,
+// record(n) bumps the counter on fired applications.
+let quotaProvider: ApplicationQuotaProvider = unlimitedQuota;
+// Issue #560: the usage counter beside the license token (#564's store).
+let licenseUsage: LicenseUsageStore | null = null;
 // Final batch (C-Hybrid step 5): the renderer reports run-card visibility;
 // needs-you notifications fire only while the user is NOT watching.
 let runAttached = true;
@@ -612,6 +641,19 @@ async function initStore(): Promise<void> {
   // v1.0 licensing: the encrypted license token store + the per-install
   // machine id (persisted in settings, hashed into license verification).
   licenseCreds = new LicenseStore(userData, (await import('electron')).safeStorage);
+  // Issue #560 Feature 2: the REAL quota source — #564's LicenseUsageStore
+  // (same dir as the license token) + the verified payload's applications
+  // allowance. No valid license reads as unlimited here; the license gate
+  // owns that refusal. record(n) forwards to the counter — its write point
+  // (fired applications) lands with the enforcement slice.
+  licenseUsage = new LicenseUsageStore(userData);
+  quotaProvider = licenseQuotaProvider({
+    getAllowance: () => currentLicense()?.applications ?? null,
+    used: () => licenseUsage!.used(),
+    record: (n) => {
+      licenseUsage!.record(n);
+    }
+  });
   machineIdHashHex = machineIdHash(
     getOrCreateMachineId({
       get: (k) => settings!.getPreference<string>(k),
@@ -675,6 +717,35 @@ async function initStore(): Promise<void> {
     const orphanReaper = setInterval(reapOrphans, 30_000);
     orphanReaper.unref?.();
   }
+
+  // Issue #560: the plain-words run report. When a chat-started scoped run
+  // drains its planned rows, the chat gets the honest verdict: how many went
+  // through, what didn't and why, and where the evidence lives. Reads ONLY
+  // this run's ledger records (the capture point taken at startApplyRun) and
+  // fires once per run. `stopped` reports the partial verdict (angle 4: the
+  // user said "stop" mid-run).
+  const reportChatRunSummary = (opts: { stopped?: boolean; chatId?: number | null } = {}): void => {
+    try {
+      const chatId = opts.chatId ?? currentRun?.chatId;
+      if (chatId == null || !store || runReported) return;
+      runReported = true;
+      const file = runOutcomesFilePath(app.getPath('userData'));
+      const records = readRunOutcomesSince(file, runReportStartRecord);
+      const summary = runVerdictSummary(records, opts.stopped ? { stopped: true } : {});
+      const message = store.appendMessage(chatId, 'assistant', summary);
+      for (const win of BrowserWindow.getAllWindows()) {
+        safeSend(win, 'chat:assistant-message', { conversationId: chatId, message });
+      }
+    } catch {
+      // the report is best-effort — a store hiccup never fails the run
+    }
+  };
+
+  /** An apply row in the intent layer's shape (null-safe). */
+  const mapChatRow = (
+    r: ApplicationRow | null | undefined
+  ): { jobId: string; title: string; company: string; fitScore: number | null } | null =>
+    r ? { jobId: r.job_id, title: r.title, company: r.company, fitScore: r.fitScore ?? null } : null;
 
   agent = new ApplyAgent({
     applyStore,
@@ -1063,6 +1134,9 @@ async function initStore(): Promise<void> {
     queueScope: () => plannedJobIds,
     onScopeDrained: () => {
       plannedJobIds = new Set();
+      // Issue #560: the bare command's promise — the planned rows drained,
+      // the chat that started the run gets the plain-words verdict.
+      reportChatRunSummary();
     },
     // PR-J §Scheduling: gate queue pickup on the scheduler (gaps, cap,
     // per-domain serialization; #557 — no time-of-day window).
@@ -1272,17 +1346,25 @@ function registerIpc(): void {
   const buildCurrentPlan = (
     mode: ReturnType<SettingsStore['getAutonomyMode']>,
     count?: number | null,
-    scope?: { companies: string[]; excluded: string[]; excludedTitles?: string[] } | null
+    scope?: { companies: string[]; excluded: string[]; excludedTitles?: string[] } | null,
+    chatFilters?: ChatFilter[]
   ): PlanCard => {
     enqueueApprovalsIntoQueue();
-    const rows = applyStore!.queued().map((r) => ({
+    let rows = applyStore!.queued().map((r) => ({
       job_id: r.job_id,
       title: r.title,
       company: r.company,
       fit_score: r.fitScore,
       state: r.state,
-      excluded: r.excluded
+      excluded: r.excluded,
+      job_description: r.jobDescription
     }));
+    // Issue #560 angle 3: chat-derived filters ("remote only", "not Amazon",
+    // "over 80k") + persisted "always" rules constrain the pool BEFORE the
+    // count slices it. Fail-closed: a row a filter can't verify is left out.
+    if (chatFilters && chatFilters.length > 0) {
+      rows = rows.filter((r) => jobMatchesChatFilters(r, chatFilters));
+    }
     return buildPlanCard(rows, mode, {
       count,
       companies: scope?.companies ?? null,
@@ -1477,13 +1559,45 @@ function registerIpc(): void {
       // top-N fit-ranked rows.
       applyIntent: async (text: string) => {
         const mode = settings!.getAutonomyMode();
-        const count = parseJobCount(text);
+        // Issue #560: the bare command ("apply to jobs for me") defaults the
+        // batch to 10 (never the whole queue) and goes without the Proceed
+        // gate — the one-sentence plan is shown and "stop" is the veto.
+        // Scoped, counted, excluded, and reference instructions keep the
+        // existing gated paths below.
+        const bareApply = await isBareApplyCommand(text);
+        let count = parseJobCount(text) ?? (bareApply ? BARE_APPLY_BATCH : null);
+        // Issue #560 Feature 2: the quota gate. An exhausted key fires
+        // nothing — the plain-words refill message is the whole reply. A
+        // known remaining allowance caps the batch (the default 10 never
+        // exceeds the key's allowance). No quota source on this build →
+        // unlimited; #564's LicenseUsageStore wires in as the provider.
+        {
+          const remaining = quotaProvider.remaining();
+          if (remaining !== null && remaining <= 0) {
+            return {
+              ok: true,
+              started: false,
+              queued: 0,
+              quotaExhausted: true,
+              quotaMessage: quotaExhaustedMessage(quotaProvider.allowance())
+            };
+          }
+          if (remaining !== null) {
+            count = count === null ? remaining : Math.min(count, remaining);
+          }
+        }
         // Issue #340 defect 2: company scope ("only: Acme Corp and Pixel
         // Works" / "do not include X") filters the plan BEFORE it is built.
         // The scope (not the raw count) decides plannedJobIds so the run
         // works exactly the scoped rows — a scoped empty plan must never
         // fall back to the whole queue.
         const scope = parseJobScope(text);
+        // Issue #560 angle 3: the message's vague constraints ("remote only",
+        // "not Amazon", "over 80k") meet the persisted "always" rules — both
+        // constrain the plan pool before the count slices it.
+        const resolvedIntent = await resolveChatIntent(text, {}, {});
+        const messageFilters = resolvedIntent.kind === 'applyAll' ? resolvedIntent.filters : [];
+        const chatFilters = mergeChatFilters(chatPreferenceFilters(settings!), messageFilters);
         // Issue #397 (fail-CLOSED per #369): an exclusion clause that is
         // detected but cannot be resolved to a concrete row in the queue must
         // NEVER plan — the plan would silently include whatever the user
@@ -1496,7 +1610,7 @@ function registerIpc(): void {
         ) {
           return { ok: true, started: false, queued: 0, clarifyExclusion: true };
         }
-        let plan = buildCurrentPlan(mode, count, scope);
+        let plan = buildCurrentPlan(mode, count, scope, chatFilters);
         // Issue #385: does the message reference a SPECIFIC displayed job
         // (a named company/title, or a demonstrative "that one")? Such a
         // reference must scope the plan to that job even when the queue
@@ -1743,7 +1857,7 @@ function registerIpc(): void {
             ...(bridgedFromSearch ? { bridgedFromSearch } : {})
           };
         }
-        if (waitsForProceed(mode)) {
+        if (waitsForProceed(mode) && !bareApply) {
           return {
             ok: true,
             started: false,
@@ -1756,7 +1870,105 @@ function registerIpc(): void {
         const outcome = await startApplyRun({ profileId: lastRunProfile ?? DEFAULT_PROFILE_ID, chatId: conversationId });
         if (outcome.ok && outcome.started) plan.status = 'started';
         plans.set(plan.id, plan);
-        return { ...outcome, plan, ...(bridgedFromSearch ? { bridgedFromSearch } : {}) };
+        return {
+          ...outcome,
+          plan,
+          ...(bareApply
+            ? {
+                planSentenceText: planSentence(
+                  { kind: 'applyAll', batch: count ?? null, filters: chatFilters },
+                  { defaultBatch: BARE_APPLY_BATCH }
+                )
+              }
+            : {}),
+          ...(bridgedFromSearch ? { bridgedFromSearch } : {})
+        };
+      },
+      // Issue #560 angle 3: "always remote only" persists as a source-labeled
+      // standing rule (chat-sourced, the message as evidence) and applies to
+      // every future plan via chatPreferenceFilters.
+      savePreference: (filter: ChatFilter, message: string) => {
+        saveChatPreference(settings!, filter, message);
+        return {
+          message: `Got it — saved as a standing rule from this chat: ${describeChatFilter(filter)}. It applies to every future plan until you remove it in Settings.`
+        };
+      },
+      // Issue #560: the intent layer's view of the visible queue — fit-ranked
+      // queued rows; references resolve against it in display order. `current`
+      // is the row the run is mid-way through (angle 4's "skip this one").
+      intentContext: () => ({
+        queue: applyStore!.queued().map((r) => ({
+          jobId: r.job_id,
+          title: r.title,
+          company: r.company,
+          fitScore: r.fitScore
+        })),
+        current: mapChatRow(
+          applyStore!.list().find((r) => r.state === 'filling' || r.state === 'awaiting-review') ?? null
+        ),
+        defaultBatch: BARE_APPLY_BATCH
+      }),
+      // Issue #560 angle 4: "skip this one" — the row the run is working
+      // drops to skipped with its reason; the chain advances past it.
+      skipCurrentJob: () => {
+        const row = applyStore!.list().find((r) => r.state === 'filling' || r.state === 'awaiting-review');
+        if (!row) {
+          return { message: runControlNarration({ action: 'skipped', row: null }) };
+        }
+        try {
+          applyStore!.setState(row.job_id, 'skipped', 'skipped from chat — the run continues with the next job');
+        } catch {
+          // the row reached a terminal state mid-skip — nothing to skip
+        }
+        for (const win of BrowserWindow.getAllWindows()) {
+          safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
+        }
+        return {
+          message: runControlNarration({
+            action: 'skipped',
+            row: { jobId: row.job_id, title: row.title, company: row.company }
+          })
+        };
+      },
+      // Issue #560 angle 4: "not that company" — the company's queued rows
+      // cancel; submitted rows stay on record.
+      skipCompanyJobs: (company: string) => {
+        let cancelled = 0;
+        if (company) {
+          const needle = company.toLowerCase();
+          for (const r of applyStore!.list()) {
+            if (
+              r.state === 'queued' &&
+              r.company.toLowerCase().includes(needle)
+            ) {
+              try {
+                applyStore!.setState(r.job_id, 'cancelled', `company skipped from chat (${company})`);
+                cancelled += 1;
+              } catch {
+                // the row vanished mid-skip — not counted
+              }
+            }
+          }
+          for (const win of BrowserWindow.getAllWindows()) {
+            safeSend(BrowserWindow.getAllWindows(), 'apply:queue', applyStore!.list());
+          }
+        }
+        return { message: runControlNarration({ action: 'company-skipped', company, cancelled }) };
+      },
+      // Issue #560 angle 5: "did it work?" — the run's honest verdict from
+      // the ledger slice this run appended, plus where the evidence lives.
+      runStatus: () => {
+        const running = applyStore!.controlAutopilotOn();
+        const records = runOutcomesFile
+          ? readRunOutcomesSince(runOutcomesFile, runReportStartRecord)
+          : [];
+        return {
+          message: runStatusReply({
+            records,
+            running,
+            planned: plannedJobIds && plannedJobIds.size > 0 ? plannedJobIds.size : undefined
+          })
+        };
       },
       // Issue #265: queue-management intents act on queue state through the
       // panel's own actions. Destructive wipes arm first (issue #189's two-step
@@ -2074,6 +2286,20 @@ function registerIpc(): void {
     if (!applyAutomationAllowed() && applyStore!.queued().length > 0) {
       return { ok: false, blocked: ['license'], error: LICENSE_REQUIRED_MESSAGE };
     }
+    // Issue #560 Feature 2: the atomic quota refusal — an exhausted key never
+    // launches anything, from ANY entry point (panel, Proceed, chat). Same
+    // shape as the license refusal above; #564's provider wires in at
+    // quotaProvider.
+    {
+      const quotaRemaining = quotaProvider.remaining();
+      if (quotaRemaining !== null && quotaRemaining <= 0 && applyStore!.queued().length > 0) {
+        return {
+          ok: false,
+          blocked: ['quota'],
+          error: quotaExhaustedMessage(quotaProvider.allowance())
+        };
+      }
+    }
     // Issue #153: the run's named Chrome profile (default = legacy behavior).
     // 'default' never reaches launchForProfile; invalid ids fall back too.
     const requested = opts?.profileId;
@@ -2123,6 +2349,12 @@ function registerIpc(): void {
       // Batch 2: bind this run to the chat that started it (C-Hybrid step 9).
       // Cards + apply activity route into that conversation's timeline.
       currentRun = { runId, chatId: opts?.chatId ?? null };
+      // Issue #560: a fresh chat-bound run gets a fresh report capture point.
+      runReported = false;
+      runReportStartRecord =
+        currentRun.chatId != null
+          ? countRunOutcomeRecords(runOutcomesFilePath(app.getPath('userData')))
+          : 0;
       for (const win of BrowserWindow.getAllWindows()) {
         safeSend(BrowserWindow.getAllWindows(), 'apply:run-chat', currentRun);
       }
@@ -2428,6 +2660,7 @@ function registerIpc(): void {
       const stopped = applyStore!.stop();
       // Batch 2: the epoch transaction ends the run — release the chat
       // binding so later apply events go global (cards leave the timeline).
+      const reportChatId = currentRun?.chatId ?? null;
       currentRun = null;
       for (const win of BrowserWindow.getAllWindows()) {
         safeSend(BrowserWindow.getAllWindows(), 'apply:run-chat', null);
@@ -2462,6 +2695,13 @@ function registerIpc(): void {
       // "Searching job feeds ▸" line) on this broadcast, and late events from
       // the stopped executions never resurrect them.
       safeSend(BrowserWindow.getAllWindows(), 'apply:run-stopped', undefined);
+      // Issue #560 angle 4: the chat that started the run gets the honest
+      // partial verdict when it's stopped mid-way ("stop" = report, not
+      // silence). The stop's own ledger lines (cancelled/skipped) were
+      // appended above, before this read.
+      if (reportChatId != null) {
+        reportChatRunSummary({ stopped: true, chatId: reportChatId });
+      }
       // Issue #340 (defect B): rows excluded by an EARLIER stop are not
       // "cancelled" — report them separately so {cancelled: 0} can't read as
       // "nothing happened" while the panel shows a wall of skipped rows.

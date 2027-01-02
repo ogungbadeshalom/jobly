@@ -977,6 +977,17 @@ export default function App(): React.ReactElement {
       });
       setStatusLines([]);
     });
+    // Issue #560: a main-process-initiated assistant message (the plain-words
+    // run report) appends to the conversation it belongs to when that
+    // conversation is open. Other conversations see it on open — it's
+    // persisted by the main process before the push.
+    const unsubAssistantMessage = window.jobly.onAssistantMessage?.((payload) => {
+      if (payload.conversationId !== activeId) return;
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant' as const, content: payload.message.content }
+      ]);
+    });
     // Round 3: subscribe to the agent activity stream. The subscribe reply is
     // the current snapshot (reconnect support); then events stream in.
     // Bug fix (activity persists into new chats): events are scoped by
@@ -1034,6 +1045,7 @@ export default function App(): React.ReactElement {
       unsubLearned?.();
       unsubStatus();
       unsubRunStopped?.();
+      unsubAssistantMessage?.();
       unsubActivity?.();
       unsubReattach?.();
     };

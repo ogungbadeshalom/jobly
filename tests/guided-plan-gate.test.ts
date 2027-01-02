@@ -46,21 +46,48 @@ describe('waitsForProceed (plan-card gating)', () => {
 });
 
 describe('guided apply intent renders the plan card and waits for Proceed', () => {
+  // Issue #560: the gate now covers SPECIFIC apply instructions (a count, a
+  // scope, a named reference). The conversational bare command ("apply to the
+  // best-fit jobs in my queue") goes without Proceed — the plan sentence is
+  // shown and "stop" is the veto — so these mirrors use a counted message.
   it('guided: plan card renders, run does NOT start until Proceed', async () => {
     const store = await tmpStore();
     const conv = store.createConversation();
     const plan = buildPlanCard(rows, 'guided');
     const startRun = vi.fn(async () => ({ ok: true, started: true, queued: 2 }));
-    const { assistant } = await handleChatSend(store, conv.id, 'apply to the best-fit jobs in my queue', {
+    const { assistant } = await handleChatSend(store, conv.id, 'apply to the 2 best-fit jobs in my queue', {
       onDelta: () => {},
       detectIntent,
       jobSearch: searchPipeline,
-      // Mirrors index.ts applyIntent: waitsForProceed(mode) → no startApplyRun.
+      // Mirrors index.ts applyIntent: a counted (non-bare) apply waits for Proceed.
       applyIntent: async () => ({ ok: true, started: false, queued: 2, pendingConfirmation: true, plan })
     } as never);
     expect(assistant.content).toMatch(/Proceed/i);
     expect(assistant.content).not.toMatch(/Started applying/i);
     expect(startRun).not.toHaveBeenCalled();
+    store.close();
+  });
+
+  it('guided bare command: the plan is shown and the run goes (issue #560)', async () => {
+    const store = await tmpStore();
+    const conv = store.createConversation();
+    const plan = buildPlanCard(rows, 'guided');
+    const { assistant } = await handleChatSend(store, conv.id, 'apply to jobs for me', {
+      onDelta: () => {},
+      detectIntent,
+      jobSearch: searchPipeline,
+      // Mirrors index.ts applyIntent: bareApply → auto-start + plan sentence.
+      applyIntent: async () => ({
+        ok: true,
+        started: true,
+        queued: 2,
+        plan,
+        planSentenceText: "I'll apply to 10 jobs that fit your profile, then stop and report how it went."
+      })
+    } as never);
+    expect(assistant.content).toMatch(/I'll apply to 10 jobs/);
+    expect(assistant.content).toMatch(/Starting now/);
+    expect(assistant.content).not.toMatch(/Click "Proceed"/);
     store.close();
   });
 

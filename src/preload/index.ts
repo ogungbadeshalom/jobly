@@ -108,6 +108,18 @@ const api = {
     ipcRenderer.on('apply:run-stopped', listener);
     return () => ipcRenderer.removeListener('apply:run-stopped', listener);
   },
+  // Issue #560: a main-process-initiated assistant message (the plain-words
+  // run report) lands in the conversation it belongs to.
+  onAssistantMessage: (
+    cb: (payload: { conversationId: number; message: { role: string; content: string } }) => void
+  ) => {
+    const listener = (
+      _e: unknown,
+      payload: { conversationId: number; message: { role: string; content: string } }
+    ) => cb(payload);
+    ipcRenderer.on('chat:assistant-message', listener);
+    return () => ipcRenderer.removeListener('chat:assistant-message', listener);
+  },
   onApplyReview: (cb: (payload: unknown) => void) => {
     const listener = (_e: unknown, payload: unknown) => cb(payload);
     ipcRenderer.on('apply:review', listener);
