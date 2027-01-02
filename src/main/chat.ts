@@ -2,6 +2,7 @@ import { ChatStore, MessageRow } from './db';
 import { streamChat, ChatMessage } from './llm';
 import { buildLlmMessages, PromptContext } from './system-prompt';
 import { detectJobIntent, classifyIntent, JobIntent, DESTRUCTIVE_MANAGE_VERBS } from './intent-router';
+import { isBareApplyCommand, resolveChatIntent, type ChatFilter, type ChatIntent, type ChatIntentContext } from './chat-intent';
 import { pickControlTool, rejectJobTool, type ControlToolName, type ControlToolResult } from './control-tools';
 import { scrubPrivacyViolations, IncrementalPrivacyScrubber, isIdentityLeak } from './privacy-guard';
 import type { PlanCard } from './apply-plan';
@@ -26,6 +27,13 @@ export interface ApplyStartOutcome {
   error?: string;
   /** Ask-first: plan rendered, run waits for Proceed. */
   pendingConfirmation?: boolean;
+  /** Issue #560: the bare command's one-sentence plan — spoken before the
+   * started status so the user hears the plan first. */
+  planSentenceText?: string;
+  /** Issue #560 Feature 2: the key's application allowance is used up —
+   * nothing fired; the reply is the plain-words refill message. */
+  quotaExhausted?: boolean;
+  quotaMessage?: string;
   /** Issue #379: how many jobs were bridged from displayed chat-search results. */
   bridgedFromSearch?: number;
   /**
@@ -71,6 +79,36 @@ export interface ChatStreamHandlers {
    * clarifying reply — never silence after an announcement.
    */
   applyIntent?: (text: string) => Promise<ApplyStartOutcome> | ApplyStartOutcome;
+  /**
+   * Issue #560: the intent layer's view of the visible queue (the shell's
+   * apply store + displayed results). Reference resolution ("the first
+   * three", "the Google one") reads it; unset → the queue is empty and
+   * reference phrasings stay unrouted.
+   */
+  intentContext?: () => ChatIntentContext;
+  /**
+   * Issue #560: when set, "always remote only"-style messages persist the
+   * standing rule here (source-labeled) and the reply confirms it. Unset →
+   * the message falls through to ordinary chat (the intent layer never
+   * silently drops a preference).
+   */
+  savePreference?: (
+    filter: ChatFilter,
+    message: string
+  ) => Promise<{ message: string }> | { message: string };
+  /**
+   * Issue #560 angle 4: mid-run control. When set, "skip this one" skips the
+   * row the run is working (the intent context's `current`), and "not that
+   * company" skips the whole company. Only routed while a run is mid-row —
+   * with nothing running the phrases stay ordinary chat.
+   */
+  skipCurrentJob?: () => Promise<{ message: string }> | { message: string };
+  skipCompanyJobs?: (company: string) => Promise<{ message: string }> | { message: string };
+  /**
+   * Issue #560 angle 5: plain-words follow-ups. When set, "did it work?"
+   * answers with the run's honest verdict + evidence (never the LLM).
+   */
+  runStatus?: () => Promise<{ message: string }> | { message: string };
   /**
    * Issue #265: when set, queue-management messages ("wipe the queues",
    * "stop the run", "remove the failed jobs") run THIS handler instead of the
@@ -187,12 +225,22 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
       if (outcome.blocked.includes('profile-in-use')) {
         return 'Chrome profile in use — close other Jobly-launched Chrome windows and try again. Shall I hold the plan?';
       }
+      // Issue #560 Feature 2: the exhausted allowance refuses exactly like
+      // the license gate — the refill message, before any profile/email note.
+      if (outcome.blocked.includes('quota')) {
+        return outcome.error ?? 'Your license key has no applications left — ask the owner for a refill to keep applying.';
+      }
       const missing = outcome.blocked.includes('profile')
         ? 'your profile (name + email)'
         : 'email access';
       return `I can't start applying yet — ${missing} is missing. Open Settings and fill it in, then ask me again.`;
     }
     return `I couldn't start the apply run${outcome.error ? `: ${outcome.error}` : ''}. Try again — say "apply to the jobs in my queue" here in chat, or use the plan card's Proceed.`;
+  }
+  // Issue #560 Feature 2: the allowance is used up — the refill message is
+  // the whole reply. Nothing fired; no plan, no how-to.
+  if (outcome.quotaExhausted) {
+    return outcome.quotaMessage ?? 'Your license key has no applications left — ask the owner for a refill to keep applying.';
   }
   // Issue #385: a specific reference ("that one", a named company) that
   // matched NO displayed job must be answered plainly — never narrated as a
@@ -243,6 +291,12 @@ export function applyStartNarration(outcome: ApplyStartOutcome): string {
   const review = outcome.plan?.autonomyMode === 'full-auto'
     ? ' Submissions are automatic; captcha stops and daily safety limits still apply.'
     : " I'll pause at each one for your review before anything is submitted; the run progress shows every step.";
+  if (outcome.planSentenceText) {
+    // Issue #560: the bare command leads with its one-sentence plan; the
+    // review note stays because the per-job submit gate still applies.
+    const reviewNote = outcome.plan?.autonomyMode === 'full-auto' ? '' : " I'll pause for your review before anything is submitted.";
+    return `${outcome.planSentenceText} Starting now — working through ${n} job${n === 1 ? '' : 's'} best-fit first.${reviewNote}`;
+  }
   return `Started applying — working through ${n} job${n === 1 ? '' : 's'} best-fit first.${review}`;
 }
 
@@ -548,6 +602,54 @@ export async function handleChatSend(
     );
     const assistant = store.appendMessage(conversationId, 'assistant', narration);
     return { assistant, user, jobSearch: { outcome, statuses }, plan: null };
+  }
+
+  // Issue #560: the intent layer routes what the legacy patterns miss —
+  // the bare command ("start applying" has no job noun), implied references
+  // ("apply to the first three"), and "always X" preference saves.
+  // Deterministic resolution only here — the LLM assist must never add a
+  // second gateway call to ordinary chat turns.
+  if (!isJobIntent) {
+    const intentCtx = handlers.intentContext?.() ?? {};
+    let chatIntent: ChatIntent | null = null;
+    try {
+      chatIntent = await resolveChatIntent(userText, intentCtx, {});
+    } catch {
+      chatIntent = null;
+    }
+    if (
+      chatIntent &&
+      (chatIntent.kind === 'applyAll' || chatIntent.kind === 'applyTargets') &&
+      handlers.applyIntent
+    ) {
+      const outcome = await handlers.applyIntent(userText);
+      const plan = outcome.plan ?? null;
+      const narration = ensureActOrAsk(applyStartNarration(outcome));
+      const assistant = store.appendMessage(conversationId, 'assistant', narration);
+      return { assistant, user, jobSearch: null, plan };
+    }
+    if (chatIntent?.kind === 'savePreference' && handlers.savePreference) {
+      const outcome = await handlers.savePreference(chatIntent.filter, userText);
+      const assistant = store.appendMessage(conversationId, 'assistant', ensureActOrAsk(outcome.message));
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+    // Angle 4: mid-run control — only while a row is actually being worked.
+    if (chatIntent?.kind === 'skipCurrent' && handlers.skipCurrentJob && intentCtx.current) {
+      const outcome = await handlers.skipCurrentJob();
+      const assistant = store.appendMessage(conversationId, 'assistant', ensureActOrAsk(outcome.message));
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+    if (chatIntent?.kind === 'skipCompany' && handlers.skipCompanyJobs && intentCtx.current) {
+      const outcome = await handlers.skipCompanyJobs(chatIntent.company || intentCtx.current.company);
+      const assistant = store.appendMessage(conversationId, 'assistant', ensureActOrAsk(outcome.message));
+      return { assistant, user, jobSearch: null, plan: null };
+    }
+    // Angle 5: the plain-words follow-up — the verdict + evidence.
+    if (chatIntent?.kind === 'runStatus' && handlers.runStatus) {
+      const outcome = await handlers.runStatus();
+      const assistant = store.appendMessage(conversationId, 'assistant', ensureActOrAsk(outcome.message));
+      return { assistant, user, jobSearch: null, plan: null };
+    }
   }
 
   const history = store.loadMessages(conversationId);
