@@ -492,7 +492,8 @@ import {
   hasInjectedCaptchaToken,
   injectCaptchaToken,
   isSitekeylessHCaptchaEnclave,
-  solveCaptcha
+  solveCaptcha,
+  formatCaptchaSkipReason
 } from './captcha-solver';
 import { redactCaptchaSecrets } from './captcha-secrets';
 import {
@@ -2514,7 +2515,11 @@ export class ApplyAgent {
       if (!apiKey) {
         return {
           solved: false,
-          skipReason: 'captcha detected — unsolvable: no solver key configured and no widget class extractable'
+          skipReason: formatCaptchaSkipReason({
+            host: page.url(),
+            widget: null,
+            cause: 'unsolvable: no solver key configured and no widget class extractable'
+          })
         };
       }
       return { solved: false, skipReason: null };
@@ -2607,7 +2612,14 @@ export class ApplyAgent {
       this.deps.onCaptchaSolved?.(chain.solver as 'local' | '2captcha', jobId);
       return { solved: true, skipReason: null };
     }
-    return { solved: false, skipReason: chain.skipReason };
+    return {
+      solved: false,
+      skipReason: formatCaptchaSkipReason({
+        host: page.url(),
+        widget: pinned,
+        cause: chain.skipReason ?? 'captcha unsolvable'
+      })
+    };
   }
 
   /** User clicked Continue in the blocker modal — release the paused run. */

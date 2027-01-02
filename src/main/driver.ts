@@ -867,8 +867,7 @@ export function preSubmitVerify(input: {
   const formTitle = (input.formTitle ?? '').trim();
   const rowTitle = (input.rowTitle ?? '').trim();
   if (!formTitle || !rowTitle) return { ok: true }; // no basis — never false-mismatch
-  // Extract the significant tokens (len >= 3) from both the expected row
-  // title and the live form title.
+  // Extract the significant tokens (len >= 3) from both titles.
   const tokens = (s: string): string[] =>
     s
       .toLowerCase()
@@ -876,17 +875,24 @@ export function preSubmitVerify(input: {
       .filter((w) => w.length >= 3);
   const rowTokens = tokens(rowTitle);
   const formTokens = tokens(formTitle);
-  // The form title is only a signal when it is SUBSTANTIAL (a real descriptive
-  // job page, e.g. "Apply for Senior Software Engineer at Acme"). A generic
-  // "Apply" tab title (1 significant token) is never grounds for a mismatch.
-  if (formTokens.length < 2) return { ok: true };
-  const titleHits = rowTokens.filter((t) => formTokens.includes(t));
-  // A clear mismatch: both titles are substantial and share no significant
-  // token — the form is for a DIFFERENT role, not a blank/generic page.
-  if (titleHits.length === 0 && rowTokens.length >= 2) {
+  // Lenient: a generic/short form title ('Apply', or one naming only a
+  // company like 'Apply — Joko') is never grounds for a mismatch — the page
+  // title is not a reliable role signal. A hard mismatch requires the form
+  // title to name a RECOGNIZABLE ROLE that the row title does not.
+  const ROLE_TOKENS = new Set([
+    'engineer','developer','dev','manager','senior','junior','lead','analyst','designer',
+    'accountant','barista','receptionist','associate','specialist','consultant','architect',
+    'scientist','researcher','coordinator','administrator','recruiter','sales','support','test'
+  ]);
+  const formRoles = formTokens.filter((t) => ROLE_TOKENS.has(t));
+  if (formRoles.length === 0) return { ok: true }; // no recognizable role named → no mismatch
+  // A role token present in the form title but absent from the row title = a
+  // DIFFERENT job (skip as form_mismatch).
+  const conflictingRole = formRoles.find((r) => !rowTokens.includes(r));
+  if (conflictingRole) {
     return {
       ok: false,
-      reason: `form_mismatch: the form is for a different job (form title "${formTitle.slice(0, 80)}" vs row "${rowTitle}")`
+      reason: `form_mismatch: the form is for a different job (form title "${formTitle.slice(0, 80)}" names ${conflictingRole}, not "${rowTitle}")`
     };
   }
   return { ok: true };
