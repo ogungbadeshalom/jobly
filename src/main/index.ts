@@ -32,6 +32,7 @@ import { saveChatPreference, chatPreferenceFilters } from './chat-preferences';
 import { runVerdictSummary, runStatusReply } from './run-plain-words';
 import { runControlNarration } from './run-control';
 import {
+  licenseQuotaProvider,
   quotaExhaustedMessage,
   unlimitedQuota,
   type ApplicationQuotaProvider
@@ -47,6 +48,8 @@ import { EmailCredentialStore, resolveEmailSavePassword } from './email-credenti
 import { CaptchaCredentialStore } from './captcha-credentials';
 // v1.0 licensing (docs/DESIGN-auth-and-licensing.md): offline Ed25519 keys.
 import { LicenseStore } from './license-store';
+// Issue #560 Feature 2: the applications-usage counter (#564's quota core).
+import { LicenseUsageStore } from './license-usage';
 import { getOrCreateMachineId, machineIdHash } from './machine-id';
 import {
   verifyLicense,
@@ -243,6 +246,8 @@ let runReported = false;
 // remaining()/allowance() read the license payload + usage sidecar,
 // record(n) bumps the counter on fired applications.
 let quotaProvider: ApplicationQuotaProvider = unlimitedQuota;
+// Issue #560: the usage counter beside the license token (#564's store).
+let licenseUsage: LicenseUsageStore | null = null;
 // Final batch (C-Hybrid step 5): the renderer reports run-card visibility;
 // needs-you notifications fire only while the user is NOT watching.
 let runAttached = true;
@@ -636,6 +641,19 @@ async function initStore(): Promise<void> {
   // v1.0 licensing: the encrypted license token store + the per-install
   // machine id (persisted in settings, hashed into license verification).
   licenseCreds = new LicenseStore(userData, (await import('electron')).safeStorage);
+  // Issue #560 Feature 2: the REAL quota source — #564's LicenseUsageStore
+  // (same dir as the license token) + the verified payload's applications
+  // allowance. No valid license reads as unlimited here; the license gate
+  // owns that refusal. record(n) forwards to the counter — its write point
+  // (fired applications) lands with the enforcement slice.
+  licenseUsage = new LicenseUsageStore(userData);
+  quotaProvider = licenseQuotaProvider({
+    getAllowance: () => currentLicense()?.applications ?? null,
+    used: () => licenseUsage!.used(),
+    record: (n) => {
+      licenseUsage!.record(n);
+    }
+  });
   machineIdHashHex = machineIdHash(
     getOrCreateMachineId({
       get: (k) => settings!.getPreference<string>(k),

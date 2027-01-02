@@ -3,6 +3,7 @@ import {
   quotaGateVerdict,
   clampBatchToAllowance,
   quotaExhaustedMessage,
+  licenseQuotaProvider,
   unlimitedQuota,
   type ApplicationQuotaProvider
 } from '../src/main/apply-quota';
@@ -91,5 +92,35 @@ describe('the provider seam', () => {
     expect(verdict.ok).toBe(false);
     if (verdict.ok) provider.record(verdict.allowed);
     expect(used).toEqual([]);
+  });
+});
+
+// PR #564's LicenseUsageStore + the v2 payload's applications field are the
+// real quota source; this adapter is the shell wiring between them and the
+// pipeline's provider seam.
+describe('licenseQuotaProvider — the #564 integration adapter', () => {
+  it('remaining = the payload allowance minus the used counter', () => {
+    const provider = licenseQuotaProvider({ getAllowance: () => 100, used: () => 90, record: () => {} });
+    expect(provider.remaining()).toBe(10);
+    expect(provider.allowance()).toBe(100);
+  });
+
+  it('no valid license (null allowance) = unlimited — the license gate owns that refusal', () => {
+    const provider = licenseQuotaProvider({ getAllowance: () => null, used: () => 7, record: () => {} });
+    expect(provider.remaining()).toBeNull();
+    expect(provider.allowance()).toBeNull();
+  });
+
+  it('record forwards to the usage store', () => {
+    const recorded: number[] = [];
+    const provider = licenseQuotaProvider({ getAllowance: () => 10, used: () => 0, record: (n) => recorded.push(n) });
+    provider.record(3);
+    expect(recorded).toEqual([3]);
+  });
+
+  it('use beyond the allowance clamps to zero — exhausted', () => {
+    const provider = licenseQuotaProvider({ getAllowance: () => 10, used: () => 14, record: () => {} });
+    expect(provider.remaining()).toBe(0);
+    expect(quotaGateVerdict(provider.remaining(), 10).ok).toBe(false);
   });
 });

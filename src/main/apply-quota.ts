@@ -52,3 +52,27 @@ export function quotaExhaustedMessage(allowance: number | null): string {
     ? `Your license key covers ${allowance} applications and they've all been used — nothing more will fire until it's refilled. Ask the owner for a refill to keep applying.`
     : 'Your license key has no applications left — nothing more will fire until it\'s refilled. Ask the owner for a refill to keep applying.';
 }
+
+// --- The #564 integration adapter -----------------------------------------
+
+export interface LicenseQuotaDeps {
+  /** The verified license payload's applications allowance; null = no valid
+   * license (unlimited here — the license gate owns that refusal). */
+  getAllowance: () => number | null;
+  /** The usage counter (LicenseUsageStore.used()). */
+  used: () => number;
+  record: (n: number) => void;
+}
+
+/** The real quota provider: remaining = allowance − used, clamped at 0. */
+export function licenseQuotaProvider(deps: LicenseQuotaDeps): ApplicationQuotaProvider {
+  return {
+    remaining: () => {
+      const allowance = deps.getAllowance();
+      if (allowance === null) return null;
+      return Math.max(0, allowance - deps.used());
+    },
+    allowance: deps.getAllowance,
+    record: deps.record
+  };
+}
