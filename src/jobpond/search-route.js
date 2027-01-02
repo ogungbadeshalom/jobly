@@ -14,6 +14,12 @@
 // Privacy contract unchanged: only whitelisted search parameters (keywords,
 // limit) reach the network; resume content never leaves the device.
 
+// Issue #558 §2: the no-resume fallback orders by the SERVER score whatever
+// field it rides on (fit_score primary, ce_fit_score fallback); the feed's
+// serverScored flag rides the result so the UI can surface a locally-ranked
+// (or unranked) feed — never silently present unranked results as ranked.
+import { byServerFallback, anyServerScore } from './rank-blend.js';
+
 /** The ATS sources the ranked fresh flow walks, in order. */
 export const SEARCH_SOURCES = [
   'stapply:workday',
@@ -21,18 +27,6 @@ export const SEARCH_SOURCES = [
   'stapply:icims',
   'stapply:adp'
 ];
-
-/**
- * Issue #423: the server's ce_fit_score (0-1) is the ordering FALLBACK for
- * rows whose local fit is null (the no-resume case). Stable sort: rows with
- * a ce score order by ce desc; rows without one keep arrival order after
- * them. When a local fit exists the local score wins — this helper only
- * pre-orders the array, and every downstream sort (rankJobs /
- * rankJobsByQuery) is stable, so ce merely breaks ties between equal local
- * scores and never overrides a local score.
- */
-const ceOrderKey = (job) => (typeof job.ce_fit_score === 'number' ? job.ce_fit_score : -1);
-const byCeFallback = (a, b) => ceOrderKey(b) - ceOrderKey(a);
 
 /**
  * Route a job search to the right JobPond endpoint and rank the result.
@@ -84,6 +78,10 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
   // badge a cached feed ("stale feed") — never present stale results as live.
   const stale = jobs.stale === true;
   const cachedAgeS = typeof jobs.cachedAgeS === 'number' ? jobs.cachedAgeS : null;
+  // Issue #558 §2: did the feed carry ANY server score? false → the UI must
+  // surface that these rows are ranked locally (or not at all) — never
+  // silently present unranked results as ranked.
+  const serverScored = anyServerScore(jobs);
   // Issue #420: a keyword search is about THE QUERY, not only the resume.
   // After the resume re-rank, the displayed order is re-sorted so the query's
   // own terms (title/role token overlap weighted highest) are the primary
@@ -92,22 +90,23 @@ export async function runJobPondSearch(baseUrl, params = {}, deps) {
   const byQuery = queryTerms.length > 0;
   if (!parsedResume) {
     // No resume parsed yet: return jobs unscored rather than failing.
-    // Issue #423: with no local fit the server's ce_fit_score orders the
-    // results (instead of arrival order). rankJobsByQuery stays the primary
-    // key for keyword searches and sorts stably, so the ce order survives
-    // within equal query relevance.
-    const unscored = jobs.map((job) => ({ ...job, fit: null })).sort(byCeFallback);
+    // Issue #558 §2 (supersedes #423): with no local fit the SERVER score
+    // orders the results — fit_score primary, ce_fit_score fallback. The
+    // rankJobsByQuery primary key for keyword searches sorts stably, so the
+    // server order survives within equal query relevance.
+    const unscored = jobs.map((job) => ({ ...job, fit: null })).sort(byServerFallback);
     return {
       jobs: byQuery ? rankJobsByQuery(queryTerms, unscored) : unscored,
-      quarantined, contract_version, stale, cachedAgeS
+      quarantined, contract_version, stale, cachedAgeS, serverScored
     };
   }
-  // Issue #423: pre-order by ce so the STABLE local ranking breaks ties
-  // between equal local scores with the server's cross-encoder fit — local
-  // always wins; ce never overrides a local score.
-  const ranked = rankJobs(parsedResume, [...jobs].sort(byCeFallback));
+  // Issue #558 §2: rankJobs orders by the ranker BLEND (server score wins
+  // ties) — the ce pre-order below is kept only so the #423-era tie behavior
+  // survives for rows the blend itself ties; it can no longer override the
+  // blend.
+  const ranked = rankJobs(parsedResume, [...jobs].sort(byServerFallback));
   return {
     jobs: byQuery ? rankJobsByQuery(queryTerms, ranked) : ranked,
-    quarantined, contract_version, stale, cachedAgeS
+    quarantined, contract_version, stale, cachedAgeS, serverScored
   };
 }

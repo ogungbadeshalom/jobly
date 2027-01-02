@@ -145,6 +145,26 @@ export function visibleApplyBrowser(env: NodeJS.ProcessEnv = process.env): boole
 }
 
 /**
+ * Issue #558 §2 APPLY GATE: rows whose server cross-encoder fit (0-1) is
+ * below the threshold are auto-skipped — logged (`fit_below_threshold`),
+ * never applied. CONFIG, not a constant: JOBLY_FIT_GATE_THRESHOLD overrides
+ * (dev/QA tuning); the value must be a finite number in [0, 1], else the
+ * engraved default stands. The gate itself lives in the apply agent's
+ * doProcessJob (read fresh per row, so an env change takes effect without a
+ * restart).
+ */
+export const FIT_GATE_THRESHOLD_DEFAULT = 0.35;
+
+export function resolveFitGateThreshold(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.JOBLY_FIT_GATE_THRESHOLD;
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0 && n <= 1) return n;
+  }
+  return FIT_GATE_THRESHOLD_DEFAULT;
+}
+
+/**
  * Locate-model split (Midscene MIDSCENE_LOCATE_MODEL_* pattern, PR #204): the
  * model used for locate/grounding calls is configurable — settings
  * preference `locateModel` first, then the JOBLY_LOCATE_MODEL env var — and

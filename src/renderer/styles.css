@@ -716,6 +716,17 @@ body {
   font-size: var(--fs-sm);
 }
 .jobs-stale-badge strong { color: #e0a83c; font-weight: 600; }
+/* Issue #558 §2: the no-score ranking notice — informational, never a
+   warning: the rows are ranked locally (or unranked), and the modal says so. */
+.jobs-ranking-badge {
+  margin: 0 24px 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
 .jobs-empty { color: var(--muted); padding: 24px 0; text-align: center; }
 .jobs-error {
   color: var(--danger);

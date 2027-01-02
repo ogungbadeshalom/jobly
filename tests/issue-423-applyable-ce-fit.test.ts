@@ -132,18 +132,20 @@ describe('#423 apply queue: ce_fit_score fallback ordering', () => {
     store.close();
   });
 
-  it('local wins over ce; ce breaks local-fit ties; both null → arrival', async () => {
+  it('Issue #558 §2 blend supersedes the tiering: order = 0.6*local + 0.4*ce, server wins ties', async () => {
     const store = await tmpStore();
-    // a/b tie on local fit 40 → ce breaks the tie (b first)
+    // a: 0.6*0.4 + 0.4*0.1 = 0.28; b: 0.6*0.4 + 0.4*0.99 = 0.636 — same local,
+    // the server score decides (b first)
     store.enqueue({ id: 'a', title: 'A', company: 'C', url: 'https://x.example/a', source: 's', fitScore: 40, ceFitScore: 0.1 });
     store.enqueue({ id: 'b', title: 'B', company: 'C', url: 'https://x.example/b', source: 's', fitScore: 40, ceFitScore: 0.99 });
-    // c: ce-only (1.0) — still BELOW every locally-scored row
+    // c: ce-only 1.0 → its own weighted contribution 0.4*1.0 = 0.4 (above a,
+    // below b — the old "ce-only is always below every local row" tier is gone)
     store.enqueue({ id: 'c', title: 'E', company: 'C', url: 'https://x.example/c', source: 's', ceFitScore: 1.0 });
-    // d: local 10 — above the ce-only row, below the 40s
+    // d: local 10 → 0.6*0.1 = 0.06
     store.enqueue({ id: 'd', title: 'F', company: 'C', url: 'https://x.example/d', source: 's', fitScore: 10 });
-    // e: no scores at all → arrival, after the ce-only row
+    // e: no scores at all → arrival, last
     store.enqueue({ id: 'e', title: 'G', company: 'C', url: 'https://x.example/e', source: 's' });
-    expect(store.queued().map((r) => r.job_id)).toEqual(['b', 'a', 'd', 'c', 'e']);
+    expect(store.queued().map((r) => r.job_id)).toEqual(['b', 'c', 'a', 'd', 'e']);
     store.close();
   });
 
@@ -187,13 +189,14 @@ describe('#423 apply bridge: ce fallback ranking', () => {
     expect(ref.matched[0].id).toBe('d2');
   });
 
-  it('local fit wins even when another row has a higher ce', () => {
+  it('Issue #558 §2 blend: a strong server-only row outranks a weak local+ce row', () => {
+    // d1: 0.6*0.05 + 0.4*0.1 = 0.07; d2: ce-only 0.9 → 0.4*0.9 = 0.36 → d2
     const rows = [
       { id: 'd1', title: 'Dev at Alpha', company: 'Alpha', url: 'https://x.example/d1', source: 's', fitScore: 5, ceFitScore: 0.1 },
       { id: 'd2', title: 'Dev at Beta', company: 'Beta', url: 'https://x.example/d2', source: 's', fitScore: null, ceFitScore: 0.9 }
     ];
     const ref = matchDisplayedReference(rows, 'apply to that one');
-    expect(ref.matched[0].id).toBe('d1');
+    expect(ref.matched[0].id).toBe('d2');
   });
 
   it('queue-side demonstrative ("that one") uses the ce fallback too', () => {
