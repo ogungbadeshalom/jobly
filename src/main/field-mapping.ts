@@ -66,15 +66,15 @@ export function deriveFirstLastName(
 }
 
 const PROFILE_MATCHERS: [keyof ProfileData, RegExp][] = [
-  ['firstName', /first[\s_-]*name|^given[\s_-]*name$/i],
-  ['lastName', /last[\s_-]*name|^surname$|^family[\s_-]*name$/i],
-  ['name', /(^full[\s_-]*name$)|(^name$)|(^your[\s_-]*name$)/i],
-  ['email', /\bemail\b|e-?mail/i],
-  ['phone', /\bphone\b|mobile|tel/i],
+  ['firstName', /first[\s_-]*name|^given[\s_-]*name$|^\bvoornaam\b$|^\bprénom$|^\bvorname\b/i],
+  ['lastName', /last[\s_-]*name|^surname$|^family[\s_-]*name$|^\bachternaam\b$|^\bnachname\b$|^\bnom$|^\bfamilienaam\b/i],
+  ['name', /(^full[\s_-]*name$)|(^name$)|(^your[\s_-]*name$)|^\bvolledige[\s_-]*naam$|^\bnom[\s_-]*complet$|^\bvor[- ]und[- ]nachname\b/i],
+  ['email', /\bemail\b|e-?mail|\bemailadres\b|\bemailadresse\b|\bcourriel\b/i],
+  ['phone', /\bphone\b|mobile|tel|\btelefoonnummer\b|\btelefonnummer\b|\btéléphone\b|\btelefon\b|\bnuméro de téléphone\b/i],
   ['linkedin', /linkedin/i],
   ['github', /github/i],
   ['website', /website|portfolio|blog|personal[\s_-]*(url|site)/i],
-  ['location', /location|city|country|address/i]
+  ['location', /location|city|country|address|\bplz\b|^\bpostleitzahl\b$|^\bcode[\s_-]*postal\b$|^\bpostcode\b$|^\bwohnort\b$|^\badresse\b$/i]
 ];
 
 function matchesName(field: FormField, re: RegExp): boolean {
@@ -86,6 +86,20 @@ function matchesTarget(field: Pick<FormField, 'nameAttr' | 'label' | 'id'>): str
   return `${field.nameAttr}\n${field.label}\n${field.id}`;
 }
 
+/**
+ * Issue #558 §3 (PR-6) — NEVER-autofill guard: a password or legal-consent
+ * field must never be populated from profile/learned/C.Q. Detected by the
+ * input type + label/name tokens (EN + DE/FR: Passwort, mot de passe).
+ */
+export function isNeverAutofill(field: Pick<FormField, 'label' | 'nameAttr' | 'id' | 'type'>): boolean {
+  const target = `${field.nameAttr}\n${field.label}\n${field.id}`;
+  if (/\bpassword\b|\bpasswort\b|mot de passe|\bmdp\b/i.test(target)) return true;
+  if (field.type === 'checkbox' && /consent|privacy|terms (of|and)? ?service|datenschutz|einwilligung|conditions g.n.rales/i.test(target)) {
+    return true;
+  }
+  return false;
+}
+
 /** Map a single field to a profile value, or fall through to learned answers. */
 export function mapField(
   field: FormField,
@@ -93,16 +107,19 @@ export function mapField(
   learnedLookup: (question: string) => string | null,
   cqLookup?: (question: string) => string | null
 ): MappedField {
+  if (isNeverAutofill(field)) {
+    return { field, value: null, source: null };
+  }
   if (field.type === 'file') {
     return { field, value: profile.resumePath ?? null, source: profile.resumePath ? 'profile' : null };
   }
   // first_name/last_name get their own matcher: derived by splitting `name`
   // when the profile lacks explicit firstName/lastName.
-  if (/first[\s_-]*name|^given[\s_-]*name$/i.test(matchesTarget(field))) {
+  if (/first[\s_-]*name|^given[\s_-]*name$|^\bvoornaam\b$|^\bprénom$|^\bvorname\b/i.test(matchesTarget(field))) {
     const { firstName } = deriveFirstLastName(profile);
     if (firstName) return { field, value: firstName, source: 'profile' };
   }
-  if (/last[\s_-]*name|^surname$|^family[\s_-]*name$/i.test(matchesTarget(field))) {
+  if (/last[\s_-]*name|^surname$|^family[\s_-]*name$|^\bachternaam\b$|^\bnachname\b$|^\bnom$|^\bfamilienaam\b/i.test(matchesTarget(field))) {
     const { lastName } = deriveFirstLastName(profile);
     if (lastName) return { field, value: lastName, source: 'profile' };
   }
