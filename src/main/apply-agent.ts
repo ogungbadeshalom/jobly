@@ -478,7 +478,9 @@ import {
   MAX_APPLY_HOPS,
   nextApplyHopAction,
   detectIframeSwitch,
-  extendDeadlineAfterContinue
+  extendDeadlineAfterContinue,
+  boardApplyRebuild,
+  isBoardBounce
 } from './apply-hop';
 import {
   detectCaptchaField,
@@ -1525,7 +1527,7 @@ export class ApplyAgent {
       // fails with "no form found on page". Wait for selector-based form
       // readiness (poll with backoff) before scraping. Progress goes to the
       // modal run feed via onActivity (issue #102), never to chat via onStatus.
-      const ready = await waitForFormReady(page, {
+      let ready = await waitForFormReady(page, {
         url: row.url,
         // Issue #248: the wait AND its Workday rechecks must fit INSIDE the
         // 60s OPENING deadline — expiry still fails the row with the guide
@@ -1555,6 +1557,71 @@ export class ApplyAgent {
           return { form: true, fields: s.fields.length };
         }
       }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
+      // Issue #558 §3 (PR-5) — REDIRECT REPAIR: a board job whose apply URL
+      // bounced off the board host with no form gets ONE rebuild via the
+      // public board API conventions (Ashby -> forms.ashbyhq.com direct;
+      // Greenhouse/Lever/SmartRecruiters -> the same board host), re-navigated
+      // and re-readiness-checked. Only if that still renders no form does the
+      // row fail as `redirect_bounce`.
+      if (!ready.ok && row) {
+        try {
+          const rebuilt = boardApplyRebuild({ source: row.source, url: row.url });
+          const bounced = isBoardBounce(row.url, page.url());
+          if (
+            rebuilt &&
+            bounced &&
+            rebuilt !== this.destinationUrl(jobId) &&
+            rebuilt !== page.url() &&
+            /^https?:\/\//i.test(rebuilt)
+          ) {
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_call',
+              operation: 'redirectRepair',
+              detail: `rebuilding the board apply URL -> ${rebuilt}`
+            });
+            let rebuiltOk: { ok: boolean; fields: number } | null = null;
+            try {
+              await page.goto(rebuilt, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+              await page.waitForTimeout(2_000);
+              rebuiltOk = await waitForFormReady(page, {
+                url: rebuilt,
+                deadlineAtMs: openingDeadlineAt,
+                onWaiting: () => {},
+                probe: async () => {
+                  const s = await scrapeFields(page);
+                  if (!s.ok) return { form: false, fields: 0 };
+                  return { form: true, fields: s.fields.length };
+                }
+              }).catch(() => ({ ok: false as const, error: 'no form found on rebuilt page' }));
+            } catch {
+              rebuiltOk = null;
+            }
+            if (rebuiltOk?.ok) {
+              this.destinationUrls.set(jobId, page.url());
+              ready = rebuiltOk;
+            } else {
+              // One rebuild failed → fail as redirect_bounce (never a blind
+              // retry loop; never fabricated as any other cause).
+              this.deps.onActivity?.({
+                executionId: jobId,
+                type: 'tool_failed',
+                operation: 'redirectRepair',
+                detail: `redirect_bounce: rebuilt to ${rebuilt} but still no form`
+              });
+              applyStore.setState(
+                jobId,
+                'failed',
+                `redirect_bounce: the apply URL bounced off the ATS host and the rebuilt form (${rebuilt}) did not render`
+              );
+              this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+              return;
+            }
+          }
+        } catch {
+          // the rebuild is best-effort — fall through to the normal failure
+        }
+      }
       if (!ready.ok) {
         // Issue #551: when NO Apply candidate was ever seen the posting
         // itself is the likely problem — the copy names that instead of the
