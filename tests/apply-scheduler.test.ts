@@ -3,7 +3,8 @@ import { ApplyScheduler, SchedulerDeps } from '../src/main/apply-scheduler';
 
 /**
  * PR-J §Scheduling: per-domain concurrency 1, jittered 2–8 min gaps between
- * jobs, daily cap ~15–25, local-time window 8:00–22:00. Clock/RNG injected.
+ * jobs, daily cap ~15–25. Issue #557: no time-of-day window — a run fires
+ * any hour. Clock/RNG injected.
  */
 
 function fixedClock(start = Date.UTC(2026, 11, 21, 12, 0, 0)): { now: () => number; advance: (ms: number) => void } {
@@ -16,7 +17,6 @@ function makeDeps(over: Partial<SchedulerDeps> = {}): SchedulerDeps {
     now: Date.now,
     rng: () => 0.5,
     dayKeyOf: (t: number) => new Date(t).toISOString().slice(0, 10),
-    hourOf: (t: number) => new Date(t).getHours(),
     ...over
   };
 }
@@ -100,14 +100,10 @@ describe('apply scheduler', () => {
     expect(s.canStart({ url: 'https://x.io/job/26' }).ok).toBe(true);
   });
 
-  it('jobs outside 8:00–22:00 local wait for the next window', () => {
-    const clock = fixedClock(Date.UTC(2026, 11, 21, 23, 0, 0)); // 23:00 UTC → hour 23 local for hourOf=23
-    const s = new ApplyScheduler(makeDeps({ now: clock.now, hourOf: () => 23 }));
-    const v = s.canStart(A);
-    expect(v.ok).toBe(false);
-    expect(v).toMatchObject({ reason: 'window' });
-    // In-window works.
-    const s2 = new ApplyScheduler(makeDeps({ hourOf: () => 9 }));
-    expect(s2.canStart(A).ok).toBe(true);
+  it('a run started at 01:00 fires at 01:00 — the clock is not a gate (issue #557)', () => {
+    // Night timestamp; the scheduler has no hour-of-day input left to consult.
+    const clock = fixedClock(Date.UTC(2026, 11, 21, 23, 0, 0));
+    const s = new ApplyScheduler(makeDeps({ now: clock.now }));
+    expect(s.canStart(A)).toEqual({ ok: true });
   });
 });

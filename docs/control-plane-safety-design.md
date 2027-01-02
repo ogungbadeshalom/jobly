@@ -465,7 +465,7 @@ ATS credentials via Electron `safeStorage` (OS-level encryption), never plaintex
 - **Per-domain concurrency: 1.** One apply per ATS domain at a time (subsumed by global=1 today, but encode it so global can be raised later without domain pileups).
 - **Jittered gaps: 2–8 minutes** between applies (uniform random in band).
 - **Daily cap: ~15–25 applies/user/day** (configurable in that band; default midpoint).
-- **Local-time window: 8:00–22:00** — scheduling never fires outside it; queued work waits for the window.
+- **No local-time window (issue #557).** The original design's 8:00–22:00 "quiet hours" window was removed: the owner never requested it and it stalled user-started runs overnight (r38 defect; a 47-minute re-drive delay). A run started by the user fires immediately, any hour — the clock is not a gate. Gaps, the daily cap, and per-domain serialization still hold.
 - **No bursts:** nothing may batch-dispatch; the scheduler emits one item at a time through the gap.
 - **NEVER route through proxies.** Non-goal, encoded as an assertion: any future proxy config fails loudly.
 

@@ -8,14 +8,14 @@ import type { ApplicationRow, QueueState } from './apply-queue';
 import { formatUnansweredRequired } from './field-mapping';
 import type { ApplyScheduler, ScheduledJob } from './apply-scheduler';
 
-/** Delay cap: re-check at most hourly (window/cap waits re-poll). */
+/** Delay cap: re-check at most hourly (cap waits re-poll). */
 const MAX_WAIT_MS = 60 * 60_000;
 
 /**
  * PR-J §Scheduling: the run loop's gate before starting the next job.
  * Consults the scheduler; on `ok` records the start and runs `start()`.
- * Otherwise re-polls after the required wait (gap) or, for window/cap holds,
- * after an hour — the row simply stays queued. Returns the decision so tests
+ * Otherwise re-polls after the required wait (gap) or, for cap holds, after
+ * an hour — the row simply stays queued. Returns the decision so tests
  * (and the caller) can see why nothing fired.
  */
 export function scheduleNextApply(

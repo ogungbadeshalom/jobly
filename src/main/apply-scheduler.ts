@@ -3,7 +3,10 @@
  * - per-domain concurrency 1 (global concurrency 1 already holds upstream)
  * - jittered 2–8 min gaps between applies
  * - daily cap (default 20, band 15–25)
- * - local-time window 8:00–22:00
+ * Issue #557: the local-time "quiet hours" window (8:00–22:00) was REMOVED —
+ * the owner never asked for it and it stalled user-started runs overnight
+ * (r38 defect, the 47-minute #551 re-drive delay). A run fires any time of
+ * day; the clock is not a gate.
  * Clock and RNG are injected so tests are deterministic.
  */
 import { hostnameOf } from './apply-queue';
@@ -13,22 +16,18 @@ export interface SchedulerDeps {
   rng: () => number;
   /** Local calendar day key for the persisted-cap reset. */
   dayKeyOf: (t: number) => string;
-  /** Local hour-of-day for the window check. */
-  hourOf: (t: number) => number;
 }
 
 export const GAP_MIN_MS = 2 * 60_000;
 export const GAP_MAX_MS = 8 * 60_000;
 export const DAILY_CAP_DEFAULT = 20;
-export const WINDOW_START_HOUR = 8;
-export const WINDOW_END_HOUR = 22;
 
 export type SchedulerDecision =
   | { ok: true }
   | {
       ok: false;
       waitMs: number;
-      reason: 'gap' | 'domain-busy' | 'daily-cap' | 'window' | 'license';
+      reason: 'gap' | 'domain-busy' | 'daily-cap' | 'license';
     };
 
 export interface ScheduledJob {
@@ -49,7 +48,7 @@ export class ApplyScheduler {
   /**
    * v1.0 licensing gate (docs/DESIGN-auth-and-licensing.md §4.1): consulted
    * FIRST in canStart — a license refusal is not time-waitable, so it must
-   * win over gap/window/cap waits. Returns the CURRENT validity (the flag is
+   * win over gap/cap waits. Returns the CURRENT validity (the flag is
    * off → always true, keeping the gate inert until the owner flips it).
    */
   private licenseOk?: () => boolean;
@@ -99,11 +98,6 @@ export class ApplyScheduler {
       return { ok: false, waitMs: 0, reason: 'license' };
     }
     const t = this.deps.now();
-    // Window first — never fire outside 8:00–22:00 local.
-    const hour = this.deps.hourOf(t);
-    if (hour < WINDOW_START_HOUR || hour >= WINDOW_END_HOUR) {
-      return { ok: false, waitMs: 0, reason: 'window' };
-    }
     this.rollDay();
     if (this.dayCount >= this.dailyCap) {
       return { ok: false, waitMs: 0, reason: 'daily-cap' };
