@@ -843,6 +843,60 @@ export async function attachResume(
   return { attached: resumeAttached || coverAttached, resumeInputPresent };
 }
 
+/**
+ * Issue #558 §3 (PR-3) — PRE-SUBMIT VERIFY. Pure decision the submit path
+ * consults before any click: does the captured form page title match the row's
+ * expected job title? A mismatch is a `form_mismatch` skip (never a blind
+ * click onto the wrong posting). Lenient: a generic/company-only/short title
+ * is NOT a mismatch — this only fires on a substantial title naming a
+ * DIFFERENT role. The RESUME check is deliberately NON-blocking here: resume
+ * correctness is enforced by the attachment step (attachResume uses the
+ * store's resumePath and reports a missing/wrong file), and the established
+ * #434 invariant is that the submit gate never double-refuses on a resume.
+ */
+export function preSubmitVerify(input: {
+  formTitle: string;
+  rowTitle: string;
+  resumePath: string | null;
+  resumeExists: boolean;
+}): { ok: true } | { ok: false; reason: string } {
+  // Resume-missing is surfaced by the attachment step, not a pre-submit skip.
+  void input.resumePath;
+  void input.resumeExists;
+  const formTitle = (input.formTitle ?? '').trim();
+  const rowTitle = (input.rowTitle ?? '').trim();
+  if (!formTitle || !rowTitle) return { ok: true }; // no basis — never false-mismatch
+  // Extract the significant tokens (len >= 3) from both titles.
+  const tokens = (s: string): string[] =>
+    s
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3);
+  const rowTokens = tokens(rowTitle);
+  const formTokens = tokens(formTitle);
+  // Lenient: a generic/short form title ('Apply', or one naming only a
+  // company like 'Apply — Joko') is never grounds for a mismatch — the page
+  // title is not a reliable role signal. A hard mismatch requires the form
+  // title to name a RECOGNIZABLE ROLE that the row title does not.
+  const ROLE_TOKENS = new Set([
+    'engineer','developer','dev','manager','senior','junior','lead','analyst','designer',
+    'accountant','barista','receptionist','associate','specialist','consultant','architect',
+    'scientist','researcher','coordinator','administrator','recruiter','sales','support','test'
+  ]);
+  const formRoles = formTokens.filter((t) => ROLE_TOKENS.has(t));
+  if (formRoles.length === 0) return { ok: true }; // no recognizable role named → no mismatch
+  // A role token present in the form title but absent from the row title = a
+  // DIFFERENT job (skip as form_mismatch).
+  const conflictingRole = formRoles.find((r) => !rowTokens.includes(r));
+  if (conflictingRole) {
+    return {
+      ok: false,
+      reason: `form_mismatch: the form is for a different job (form title "${formTitle.slice(0, 80)}" names ${conflictingRole}, not "${rowTitle}")`
+    };
+  }
+  return { ok: true };
+}
+
 /** Click the form's submit button. */
 export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: string }> {
   const form = page.locator('form');
@@ -948,7 +1002,15 @@ export type SubmitEvidenceVerdict = {
 };
 
 /** Pure verdict over the post-click evidence. `preUrl` is the page URL the
- * click was issued on. */
+ * click was issued on.
+ *
+ * Issue #558 §3 (PR-1, confirmation-or-unknown): no submission is `submitted`
+ * without a CAPTURED confirmation — confirmation text on the page (`success`),
+ * or the authenticated submit outcome (the SAME submitting URL, form gone,
+ * no validation errors). A bare navigation to a *different* URL with no
+ * confirmation text is NOT acceptance evidence — it is `unknown` (never
+ * `applied`; never fabricated). A captured submit POST rides beside the DOM
+ * verdict but a POST alone never confirms (extends #505). */
 export function submitEvidenceVerdict(
   preUrl: string,
   ev: PostSubmitEvidence | null | undefined
@@ -961,8 +1023,22 @@ export function submitEvidenceVerdict(
   }
   const sameUrl =
     ev.url.replace(/\/+$/, '') === preUrl.replace(/\/+$/, '');
-  if (!sameUrl || ev.success) return { kind: 'submitted' };
-  if (!ev.formPresent && ev.errors.length === 0) return { kind: 'submitted' };
+  // Captured confirmation TEXT is the primary signal (any navigation or not).
+  if (ev.success) return { kind: 'submitted', reason: 'confirmation text captured' };
+  // The SAME submitting URL, form gone, no validation errors = accepted.
+  if (sameUrl && !ev.formPresent && ev.errors.length === 0) return { kind: 'submitted' };
+  // Navigated OFF the form. Only a destination that SIGNALS confirmation
+  // (confirmation/thanks/success/applied in the path) is acceptance evidence;
+  // any other navigation is unconfirmed (issue #558 §3 — never fabricated).
+  if (!sameUrl) {
+    if (/confirmation|thank|thanks|applied|success|received/i.test(ev.url)) {
+      return { kind: 'submitted', reason: 'navigated to a confirmation URL' };
+    }
+    return {
+      kind: 'unknown',
+      reason: 'navigated away from the form but no confirmation text captured — acceptance unverified'
+    };
+  }
   if (ev.formPresent && ev.errors.length > 0) {
     return {
       kind: 'failed',

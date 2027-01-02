@@ -310,6 +310,25 @@ export const ATS_CAPTCHA_CLASS_OVERRIDES: Record<
 };
 
 /**
+ * Issue #558 §3 (PR-4) — an HONEST captcha skip reason. On any captcha/OTP
+ * failure the skip must name HOST + SITEKEY + ACTION so an operator / the
+ * analytics axis sees which captcha on which site was skipped — never a bare
+ * "unsolvable". A real cause is always present (never fabricate).
+ */
+export function formatCaptchaSkipReason(input: {
+  host: string;
+  widget: { kind: string; sitekey?: string; action?: string } | null;
+  cause: string;
+}): string {
+  const host = input.host
+    ? String(input.host).replace(/^https?:\/\//, '').split('/')[0]
+    : 'unknown-host';
+  const sitekey = input.widget?.sitekey ? `, sitekey=${input.widget.sitekey}` : '';
+  const action = input.widget?.action ? `, action=${input.widget.action}` : '';
+  return `captcha: ${host}${sitekey}${action} — ${input.cause || 'unsolvable'}`;
+}
+
+/**
  * r32: whether the widget's response field already holds a token on the LIVE
  * page. The solve is skipped when one sits there — a fill-time solve must
  * not be repeated at submit time (the second 2Captcha job would stall the

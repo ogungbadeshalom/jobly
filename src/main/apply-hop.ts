@@ -293,3 +293,59 @@ export function detectIframeSwitch(before: FrameSnapshot, after: FrameSnapshot):
   if (before.count !== after.count) return true;
   return before.urls.some((url, i) => url !== after.urls[i]);
 }
+
+/**
+ * Issue #558 §3 (PR-5) — REDIRECT REPAIR.
+ *
+ * `isBoardBounce`: did the apply navigation land OFF the job's board origin?
+ * Greenhouse/Lever/SmartRecruiters/Ashby postings carry their application form
+ * on the SAME board host; landing on a different origin (a blog, a careers
+ * portal, an error page) means the apply URL bounced and the form never
+ * rendered on the intended page.
+ */
+export function isBoardBounce(fromUrl: string, landedUrl: string): boolean {
+  const host = (u: string): string => {
+    try {
+      return new URL(u).host;
+    } catch {
+      return '';
+    }
+  };
+  const from = host(fromUrl);
+  if (!from) return false;
+  return host(landedUrl) !== from;
+}
+
+/**
+ * `boardApplyRebuild` — one canonical-form rebuild from a board job URL, per
+ * the public board API conventions:
+ *  - Ashby posting-api: the application form lives on `forms.ashbyhq.com`
+ *    (the posting link resolves there); rebuild `jobs.ashbyhq.com/<org>/<id>`
+ *    -> `https://forms.ashbyhq.com/<org>/<id>`.
+ *  - Greenhouse / Lever / SmartRecruiters: the form IS on the board host; the
+ *    canonical URL is returned unchanged (a redirected landing is rebuilt
+ *    back onto the board). Non-board sources return null (no rebuild).
+ */
+export function boardApplyRebuild(input: {
+  source: string;
+  url: string;
+}): string | null {
+  const src = String(input.source || '').toLowerCase();
+  const u = String(input.url || '');
+  // Ashby: jobs.ashbyhq.com/<org>/<id>(/application) -> forms.ashbyhq.com/<org>/<id>
+  if (/ashby/i.test(src) && /jobs\.ashbyhq\.com\//i.test(u)) {
+    const clean = u
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/(application|apply)(\/?)$/i, '');
+    const slash = clean.indexOf('/');
+    if (slash > 0) {
+      const orgAndId = clean.slice(slash + 1).replace(/\/+$/, '');
+      return `https://forms.ashbyhq.com/${orgAndId}`;
+    }
+  }
+  // Greenhouse / Lever / SmartRecruiters: form on the same board host.
+  if (/greenhouse|lever|smartrecruiters/i.test(src)) {
+    return u.replace(/\/+$/, '');
+  }
+  return null;
+}

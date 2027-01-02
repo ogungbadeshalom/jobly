@@ -185,10 +185,11 @@ describe('r18 re-drive recovery (#434)', () => {
     };
 
     // The user approves with the essay answer.
-    await agent.submit(JOB.id, { [ESSAY_ID]: 'I build reliable pipelines.' });
-
-    // The row SUBMITTED — it did not die at "agent page closed".
-    expect(store.getByJobId(JOB.id)!.state).toBe('submitted');
+    // Issue #558 §3 (PR-1): the re-drive submit goes out but this fixture
+    // yields no captured confirmation → honest UNKNOWN, never 'applied'
+    // (never died at "agent page closed"). doSubmit reports it by rejecting.
+    await expect(agent.submit(JOB.id, { [ESSAY_ID]: 'I build reliable pipelines.' })).rejects.toThrow(/outcome unknown|unknown/i);
+    expect(store.getByJobId(JOB.id)!.state).toBe('unknown-submit');
     // The recovery re-opened the recorded URL on a FRESH page...
     const recovery = freshPages[freshPages.length - 1];
     expect(recovery.record.gotos).toContain(JOB.url);
@@ -227,9 +228,10 @@ describe('r18 re-drive recovery (#434)', () => {
     const pagesBefore = freshPages.length;
 
     // The paused page is alive and still on the recorded URL — the normal
-    // path. The re-drive must reuse it, not rebuild.
-    await agent.submit(JOB.id, { [ESSAY_ID]: 'Typed on the live page.' });
-    expect(store.getByJobId(JOB.id)!.state).toBe('submitted');
+    // path. The re-drive must reuse it, not rebuild. Issue #558 §3 (PR-1):
+    // the submit goes out unconfirmed on this fixture → honest UNKNOWN.
+    await expect(agent.submit(JOB.id, { [ESSAY_ID]: 'Typed on the live page.' })).rejects.toThrow(/outcome unknown|unknown/i);
+    expect(store.getByJobId(JOB.id)!.state).toBe('unknown-submit');
     expect(freshPages.length).toBe(pagesBefore); // no extra page opened
     // The essay landed on the ORIGINAL paused page.
     const pausedPage = freshPages[0];

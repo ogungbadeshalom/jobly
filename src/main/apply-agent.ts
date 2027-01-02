@@ -32,6 +32,7 @@ import {
   POST_SUBMIT_EVIDENCE_SCRIPT,
   submitEvidenceVerdict,
   formatSubmitPosts,
+  preSubmitVerify,
   REQUIRED_EMPTY_SCRIPT
 } from './driver';
 import {
@@ -477,7 +478,9 @@ import {
   MAX_APPLY_HOPS,
   nextApplyHopAction,
   detectIframeSwitch,
-  extendDeadlineAfterContinue
+  extendDeadlineAfterContinue,
+  boardApplyRebuild,
+  isBoardBounce
 } from './apply-hop';
 import {
   detectCaptchaField,
@@ -491,7 +494,8 @@ import {
   hasInjectedCaptchaToken,
   injectCaptchaToken,
   isSitekeylessHCaptchaEnclave,
-  solveCaptcha
+  solveCaptcha,
+  formatCaptchaSkipReason
 } from './captcha-solver';
 import { redactCaptchaSecrets } from './captcha-secrets';
 import {
@@ -1552,7 +1556,7 @@ export class ApplyAgent {
       // fails with "no form found on page". Wait for selector-based form
       // readiness (poll with backoff) before scraping. Progress goes to the
       // modal run feed via onActivity (issue #102), never to chat via onStatus.
-      const ready = await waitForFormReady(page, {
+      let ready = await waitForFormReady(page, {
         url: row.url,
         // Issue #248: the wait AND its Workday rechecks must fit INSIDE the
         // 60s OPENING deadline — expiry still fails the row with the guide
@@ -1582,6 +1586,71 @@ export class ApplyAgent {
           return { form: true, fields: s.fields.length };
         }
       }).catch(() => ({ ok: false as const, error: 'no form found on page' }));
+      // Issue #558 §3 (PR-5) — REDIRECT REPAIR: a board job whose apply URL
+      // bounced off the board host with no form gets ONE rebuild via the
+      // public board API conventions (Ashby -> forms.ashbyhq.com direct;
+      // Greenhouse/Lever/SmartRecruiters -> the same board host), re-navigated
+      // and re-readiness-checked. Only if that still renders no form does the
+      // row fail as `redirect_bounce`.
+      if (!ready.ok && row) {
+        try {
+          const rebuilt = boardApplyRebuild({ source: row.source, url: row.url });
+          const bounced = isBoardBounce(row.url, page.url());
+          if (
+            rebuilt &&
+            bounced &&
+            rebuilt !== this.destinationUrl(jobId) &&
+            rebuilt !== page.url() &&
+            /^https?:\/\//i.test(rebuilt)
+          ) {
+            this.deps.onActivity?.({
+              executionId: jobId,
+              type: 'tool_call',
+              operation: 'redirectRepair',
+              detail: `rebuilding the board apply URL -> ${rebuilt}`
+            });
+            let rebuiltOk: { ok: boolean; fields: number } | null = null;
+            try {
+              await page.goto(rebuilt, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+              await page.waitForTimeout(2_000);
+              rebuiltOk = await waitForFormReady(page, {
+                url: rebuilt,
+                deadlineAtMs: openingDeadlineAt,
+                onWaiting: () => {},
+                probe: async () => {
+                  const s = await scrapeFields(page);
+                  if (!s.ok) return { form: false, fields: 0 };
+                  return { form: true, fields: s.fields.length };
+                }
+              }).catch(() => ({ ok: false as const, error: 'no form found on rebuilt page' }));
+            } catch {
+              rebuiltOk = null;
+            }
+            if (rebuiltOk?.ok) {
+              this.destinationUrls.set(jobId, page.url());
+              ready = rebuiltOk;
+            } else {
+              // One rebuild failed → fail as redirect_bounce (never a blind
+              // retry loop; never fabricated as any other cause).
+              this.deps.onActivity?.({
+                executionId: jobId,
+                type: 'tool_failed',
+                operation: 'redirectRepair',
+                detail: `redirect_bounce: rebuilt to ${rebuilt} but still no form`
+              });
+              applyStore.setState(
+                jobId,
+                'failed',
+                `redirect_bounce: the apply URL bounced off the ATS host and the rebuilt form (${rebuilt}) did not render`
+              );
+              this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+              return;
+            }
+          }
+        } catch {
+          // the rebuild is best-effort — fall through to the normal failure
+        }
+      }
       if (!ready.ok) {
         // Issue #551: when NO Apply candidate was ever seen the posting
         // itself is the likely problem — the copy names that instead of the
@@ -2542,7 +2611,11 @@ export class ApplyAgent {
       if (!apiKey) {
         return {
           solved: false,
-          skipReason: 'captcha detected — unsolvable: no solver key configured and no widget class extractable'
+          skipReason: formatCaptchaSkipReason({
+            host: page.url(),
+            widget: null,
+            cause: 'unsolvable: no solver key configured and no widget class extractable'
+          })
         };
       }
       return { solved: false, skipReason: null };
@@ -2635,7 +2708,14 @@ export class ApplyAgent {
       this.deps.onCaptchaSolved?.(chain.solver as 'local' | '2captcha', jobId);
       return { solved: true, skipReason: null };
     }
-    return { solved: false, skipReason: chain.skipReason };
+    return {
+      solved: false,
+      skipReason: formatCaptchaSkipReason({
+        host: page.url(),
+        widget: pinned,
+        cause: chain.skipReason ?? 'captcha unsolvable'
+      })
+    };
   }
 
   /** User clicked Continue in the blocker modal — release the paused run. */
@@ -2731,6 +2811,12 @@ export class ApplyAgent {
 
   private async doSubmit(jobId: string, answers: Record<string, string>): Promise<void> {
     const { applyStore } = this.deps;
+    // Issue #558 §3 (PR-2): the stop-latch is checked BEFORE every submit —
+    // a run stopped after the review gate (post-line-2068 safe point) but
+    // before the click must NOT fire the submit. Refuse without clicking.
+    if (this.runStopped) {
+      throw new Error(`run stopped — submit refused for ${jobId} without clicking`);
+    }
     const row = applyStore.getByJobId(jobId);
     // PR-A §5: pre-submit CAS — the last gate before the submit click, checked
     // BEFORE the awaiting-review guard: on an epoch mismatch (a stop raced the
@@ -2999,6 +3085,40 @@ export class ApplyAgent {
           detail: solve.skipReason
         });
         applyStore.setState(jobId, 'skipped', solve.skipReason);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+    }
+    // Issue #558 §3 (PR-3) — PRE-SUBMIT VERIFY: the configured resume must be
+    // present AND the live form's page title must match the row's job title.
+    // A mismatch → skip as `form_mismatch` (never a blind click onto the wrong
+    // posting). Lenient: a generic/unknown page title is not a mismatch.
+    {
+      // Guard: some test doubles expose no evaluate — default to a blank title
+      // (never a false form_mismatch).
+      const formTitle =
+        typeof (page as { evaluate?: unknown }).evaluate === 'function'
+          ? await page
+              .evaluate(() => document.title)
+              .then((t) => String(t ?? ''))
+              .catch(() => '')
+          : '';
+      const resumePath = this.lastFillPlan?.resumePath ?? null;
+      const resumeExists = resumePath ? fs.existsSync(resumePath) : true;
+      const verify = preSubmitVerify({
+        formTitle,
+        rowTitle: row?.title ?? '',
+        resumePath,
+        resumeExists
+      });
+      if (!verify.ok) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'preSubmitVerify',
+          detail: verify.reason
+        });
+        applyStore.setState(jobId, 'skipped', verify.reason);
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
