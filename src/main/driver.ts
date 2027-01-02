@@ -843,6 +843,55 @@ export async function attachResume(
   return { attached: resumeAttached || coverAttached, resumeInputPresent };
 }
 
+/**
+ * Issue #558 §3 (PR-3) — PRE-SUBMIT VERIFY. Pure decision the submit path
+ * consults before any click: is the configured resume file actually present,
+ * and does the captured form page title match the row's expected job title?
+ * A mismatch is a `form_mismatch` skip (never a blind click onto the wrong
+ * posting). Lenient on the title: a generic/unknown form title is NOT a
+ * mismatch (many ATS titles don't carry the job role), so this only fires on
+ * a clear title of a DIFFERENT role.
+ */
+export function preSubmitVerify(input: {
+  formTitle: string;
+  rowTitle: string;
+  resumePath: string | null;
+  resumeExists: boolean;
+}): { ok: true } | { ok: false; reason: string } {
+  if (input.resumePath && !input.resumeExists) {
+    return {
+      ok: false,
+      reason: `form_mismatch: resume file "${input.resumePath}" is missing — the right file must be uploaded`
+    };
+  }
+  const formTitle = (input.formTitle ?? '').trim();
+  const rowTitle = (input.rowTitle ?? '').trim();
+  if (!formTitle || !rowTitle) return { ok: true }; // no basis — never false-mismatch
+  // Extract the significant tokens (len >= 3) from both the expected row
+  // title and the live form title.
+  const tokens = (s: string): string[] =>
+    s
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3);
+  const rowTokens = tokens(rowTitle);
+  const formTokens = tokens(formTitle);
+  // The form title is only a signal when it is SUBSTANTIAL (a real descriptive
+  // job page, e.g. "Apply for Senior Software Engineer at Acme"). A generic
+  // "Apply" tab title (1 significant token) is never grounds for a mismatch.
+  if (formTokens.length < 2) return { ok: true };
+  const titleHits = rowTokens.filter((t) => formTokens.includes(t));
+  // A clear mismatch: both titles are substantial and share no significant
+  // token — the form is for a DIFFERENT role, not a blank/generic page.
+  if (titleHits.length === 0 && rowTokens.length >= 2) {
+    return {
+      ok: false,
+      reason: `form_mismatch: the form is for a different job (form title "${formTitle.slice(0, 80)}" vs row "${rowTitle}")`
+    };
+  }
+  return { ok: true };
+}
+
 /** Click the form's submit button. */
 export async function clickSubmit(page: DP): Promise<{ ok: boolean; error?: string }> {
   const form = page.locator('form');

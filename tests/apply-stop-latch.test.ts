@@ -47,12 +47,12 @@ function clickRecordingPage(clicks: string[]): Page {
       evaluate: async () => 'input',
       getAttribute: async () => 'text'
     }) as never,
-    evaluate: async () => ({
-      url: 'https://ats.example/j1/apply',
-      formPresent: false,
-      success: true,
-      errors: []
-    }),
+    evaluate: async (fn: unknown) => {
+      // The pre-submit verify reads document.title — a blank title (generic
+      // or unset) must never trip a form_mismatch.
+      if (typeof fn === 'function' && String(fn).includes('document.title')) return '';
+      return { url: 'https://ats.example/j1/apply', formPresent: false, success: true, errors: [] };
+    },
     waitForLoadState: async () => {},
     on: () => {},
     off: () => {}

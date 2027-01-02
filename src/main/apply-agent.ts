@@ -32,6 +32,7 @@ import {
   POST_SUBMIT_EVIDENCE_SCRIPT,
   submitEvidenceVerdict,
   formatSubmitPosts,
+  preSubmitVerify,
   REQUIRED_EMPTY_SCRIPT
 } from './driver';
 import {
@@ -2976,6 +2977,40 @@ export class ApplyAgent {
           detail: solve.skipReason
         });
         applyStore.setState(jobId, 'skipped', solve.skipReason);
+        this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
+        return;
+      }
+    }
+    // Issue #558 §3 (PR-3) — PRE-SUBMIT VERIFY: the configured resume must be
+    // present AND the live form's page title must match the row's job title.
+    // A mismatch → skip as `form_mismatch` (never a blind click onto the wrong
+    // posting). Lenient: a generic/unknown page title is not a mismatch.
+    {
+      // Guard: some test doubles expose no evaluate — default to a blank title
+      // (never a false form_mismatch).
+      const formTitle =
+        typeof (page as { evaluate?: unknown }).evaluate === 'function'
+          ? await page
+              .evaluate(() => document.title)
+              .then((t) => String(t ?? ''))
+              .catch(() => '')
+          : '';
+      const resumePath = this.lastFillPlan?.resumePath ?? null;
+      const resumeExists = resumePath ? fs.existsSync(resumePath) : true;
+      const verify = preSubmitVerify({
+        formTitle,
+        rowTitle: row?.title ?? '',
+        resumePath,
+        resumeExists
+      });
+      if (!verify.ok) {
+        this.deps.onActivity?.({
+          executionId: jobId,
+          type: 'tool_failed',
+          operation: 'preSubmitVerify',
+          detail: verify.reason
+        });
+        applyStore.setState(jobId, 'skipped', verify.reason);
         this.deps.onStateChange(jobId, applyStore.getByJobId(jobId)?.state ?? 'unknown', applyStore.getByJobId(jobId));
         return;
       }
