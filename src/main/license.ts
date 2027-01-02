@@ -17,6 +17,13 @@
 import { timingSafeEqual, verify as cryptoVerify } from 'node:crypto';
 
 export const LICENSE_SCHEMA = 'jobly-license-v1';
+/**
+ * Issue #560: the quota-era payload schema. A v2 key CARRIES an applications
+ * allowance (a non-negative integer); a v1 key has no such field and reads as
+ * UNLIMITED (applications: null) — the documented testing semantics that keep
+ * existing keys (JL-TESTER-001) working unchanged.
+ */
+export const LICENSE_SCHEMA_V2 = 'jobly-license-v2';
 export const LICENSE_PRODUCT = 'jobly';
 /** `machine` payload value that skips the machine binding check. */
 export const MACHINE_ANY = 'any';
@@ -37,6 +44,11 @@ export interface LicensePayload {
   expires: string | null;
   features: string[];
   licenseId: string;
+  /**
+   * Issue #560: the applications allowance. A non-negative integer on v2
+   * keys; null = unlimited (v1 keys, and the documented testing semantics).
+   */
+  applications: number | null;
 }
 
 export type LicenseVerifyError =
@@ -125,7 +137,7 @@ export function verifyLicense(
     return { ok: false, error: 'malformed', message: 'license payload is not an object' };
   }
   const lic = payload as Record<string, unknown>;
-  if (lic.schema !== LICENSE_SCHEMA) {
+  if (lic.schema !== LICENSE_SCHEMA && lic.schema !== LICENSE_SCHEMA_V2) {
     return { ok: false, error: 'schema', message: `unsupported license schema: ${String(lic.schema)}` };
   }
 
@@ -182,18 +194,30 @@ export function verifyLicense(
   if (!Array.isArray(lic.features)) {
     return { ok: false, error: 'malformed', message: 'license features field is invalid' };
   }
+  // Issue #560: the applications allowance. v1 keys have no field → null
+  // (unlimited, the documented testing semantics). v2 keys must carry a
+  // non-negative integer — anything else is a malformed payload, not a quota.
+  const isV2 = lic.schema === LICENSE_SCHEMA_V2;
+  let applications: number | null = null;
+  if (isV2) {
+    if (!Number.isInteger(lic.applications) || (lic.applications as number) < 0) {
+      return { ok: false, error: 'malformed', message: 'license applications allowance is missing or invalid' };
+    }
+    applications = lic.applications as number;
+  }
 
   return {
     ok: true,
     license: {
-      schema: LICENSE_SCHEMA,
+      schema: isV2 ? LICENSE_SCHEMA_V2 : LICENSE_SCHEMA,
       licensee: lic.licensee,
       product: LICENSE_PRODUCT,
       machine: lic.machine,
       issued: lic.issued,
       expires: lic.expires,
       features: lic.features as string[],
-      licenseId: lic.licenseId
+      licenseId: lic.licenseId,
+      applications
     }
   };
 }

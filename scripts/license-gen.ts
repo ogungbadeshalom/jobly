@@ -29,6 +29,8 @@
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 const SCHEMA = 'jobly-license-v1';
+/** Issue #560: the quota-era schema — emitted when --applications is passed. */
+const SCHEMA_V2 = 'jobly-license-v2';
 const PRODUCT = 'jobly';
 
 function fail(message: string): never {
@@ -106,15 +108,26 @@ function main(): void {
       fail('--expires must be YYYY-MM-DD or "never"');
     }
     const issued = new Date().toISOString().slice(0, 10);
+    // Issue #560: --applications <n> issues a v2 (quota) key. Omitted → the
+    // v1 payload, unchanged: no allowance field = unlimited (testing keys).
+    let applications: number | undefined;
+    if (args.applications !== undefined) {
+      const n = Number(args.applications);
+      if (!Number.isInteger(n) || n < 0) {
+        fail('--applications must be a non-negative integer (e.g. --applications 100)');
+      }
+      applications = n;
+    }
     const payload = {
-      schema: SCHEMA,
+      schema: applications === undefined ? SCHEMA : SCHEMA_V2,
       licensee,
       product: PRODUCT,
       machine,
       issued,
       expires,
       features: ['apply-automation'],
-      licenseId: args['license-id'] ?? `JL-${randomUUID().slice(0, 8)}`
+      licenseId: args['license-id'] ?? `JL-${randomUUID().slice(0, 8)}`,
+      ...(applications === undefined ? {} : { applications })
     };
     const bytes = Buffer.from(JSON.stringify(payload), 'utf8');
     const signature = sign(null, bytes, pem);
@@ -126,6 +139,7 @@ function main(): void {
   console.log('  --generate-keypair                       once, offline: mint the Ed25519 keypair');
   console.log('  --licensee "Name <email>" [--expires YYYY-MM-DD|never]');
   console.log('       [--machine <sha256-hex|any>] [--license-id JL-0001]');
+  console.log('       [--applications <n>]                    quota: N applications (v2 key; omit = unlimited v1)');
   console.log('       (private key via JOBLY_LICENSE_PRIVATE_KEY or --private-key-file)');
   console.log('  --machine-hash-of <machine-id>           hash a customer machine id for binding');
 }

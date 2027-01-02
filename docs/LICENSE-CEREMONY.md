@@ -214,6 +214,15 @@ node --experimental-strip-types scripts/license-gen.ts --licensee "Ada Lovelace 
 | `--expires never` / `perpetual` | Either word issues a perpetual license (`expires: null`). Both accepted; identical. | — |
 | `--machine <sha256-hex>` | Bind to ONE machine: the 64-hex-char sha256 of the customer's per-install machine id. See the binding note below. | `any` (unbound — works on any machine) |
 | `--license-id JL-0001` | Your own order/reference number, shown in the app. | auto: `JL-` + 8 random hex chars |
+| `--applications <n>` | Issue #560: the applications allowance — the key covers N completed applications, then the app refuses with a refill message (the chip in the composer and Settings → Billing show the count). Emits a `jobly-license-v2` payload. | omitted → `jobly-license-v1` = **unlimited** |
+
+**The quota rule (issue #560):** a key WITHOUT the allowance field (v1) is
+UNLIMITED — that is the documented testing semantics, which is why the
+existing tester key JL-TESTER-001 keeps working unchanged. New keys can carry
+a quota by passing `--applications` (must be a non-negative integer; `0`
+issues an exhausted-at-issue key). The pricing model decides the real numbers
+later; for testing, issue generous quotas (e.g. `--applications 100`) or omit
+the flag entirely.
 
 Two things the CLI does **not** take flags for: the **product** is always
 `jobly`, and the **features** are always `["apply-automation"]` — the license
