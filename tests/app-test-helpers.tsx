@@ -30,6 +30,8 @@ const baseApi: Api = {
   // Issue #367: main broadcasts the stop epoch transaction; App finalizes
   // still-running chat activity rows on it.
   onRunStopped: () => () => {},
+  // Issue #560: main-initiated assistant messages (the plain-words run report).
+  onAssistantMessage: () => () => {},
   onApplyQueue: () => () => {},
   onApplyReview: () => () => {},
   onDelta: () => () => {},
