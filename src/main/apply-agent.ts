@@ -2702,6 +2702,12 @@ export class ApplyAgent {
 
   private async doSubmit(jobId: string, answers: Record<string, string>): Promise<void> {
     const { applyStore } = this.deps;
+    // Issue #558 §3 (PR-2): the stop-latch is checked BEFORE every submit —
+    // a run stopped after the review gate (post-line-2068 safe point) but
+    // before the click must NOT fire the submit. Refuse without clicking.
+    if (this.runStopped) {
+      throw new Error(`run stopped — submit refused for ${jobId} without clicking`);
+    }
     const row = applyStore.getByJobId(jobId);
     // PR-A §5: pre-submit CAS — the last gate before the submit click, checked
     // BEFORE the awaiting-review guard: on an epoch mismatch (a stop raced the
