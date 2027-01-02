@@ -34,6 +34,13 @@ export interface FreshSweepResult {
   allIds: string[];
   error?: string;
   noResume?: boolean;
+  /**
+   * Issue #558: true when the feed served a CACHED snapshot during an outage.
+   * The UI badges it ("stale feed") — stale results are never presented as live.
+   */
+  stale?: boolean;
+  /** Response `cached_age_s` (seconds old) when stale; null otherwise. */
+  cachedAgeS?: number | null;
 }
 
 /** Sweep window: jobs added in the last N days (JobPond's own default). */
@@ -72,6 +79,12 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
   // quarantined/contract_version attached as extra non-breaking properties;
   // the sweep consumes the valid jobs (quarantined rows are warn-logged upstream).
   const jobs = fetched as unknown[];
+  // Issue #558: the feed's stale snapshot flag rides through so the UI can
+  // badge a cached feed — never present stale results as live.
+  const stale = (fetched as { stale?: boolean }).stale === true;
+  const cachedAgeS = typeof (fetched as { cachedAgeS?: unknown }).cachedAgeS === 'number'
+    ? ((fetched as { cachedAgeS: number }).cachedAgeS)
+    : null;
 
   const { fresh, seen } = splitNewAndSeen(jobs, seenIds);
   const allIds = jobs.map((j) => String((j as { id?: unknown }).id ?? '')).filter(Boolean);
@@ -84,7 +97,9 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
       jobs: fresh.map((j) => ({ ...j, fit: null })).sort(byCeFallback),
       seenSkipped: seen.length,
       allIds,
-      noResume: true
+      noResume: true,
+      stale,
+      cachedAgeS
     };
   }
 
@@ -92,5 +107,5 @@ export async function runFreshMatchSweep(deps: FreshSweepDeps): Promise<FreshSwe
   // between equal local scores with the server's cross-encoder fit — local
   // always wins; ce never overrides a local score.
   const ranked = rankJobs(resume, fresh.map((j) => ({ ...j, fit: undefined })).sort(byCeFallback) as never);
-  return { jobs: ranked, seenSkipped: seen.length, allIds };
+  return { jobs: ranked, seenSkipped: seen.length, allIds, stale, cachedAgeS };
 }

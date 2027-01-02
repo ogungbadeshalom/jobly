@@ -141,7 +141,7 @@ let learned: LearnedAnswerStore | null = null;
 let settings: SettingsStore | null = null;
 let agent: ApplyAgent | null = null;
 let mockPond: MockJobPond | null = null;
-let lastJobs: { jobs: unknown[] } | null = null;
+let lastJobs: { jobs: unknown[]; stale?: boolean; cachedAgeS?: number | null } | null = null;
 let lastReview: ReviewPayload | null = null;
 const plans = new Map<string, PlanCard>();
 let lastSearchKeywords: string[] | null = null;
@@ -439,11 +439,15 @@ async function runFreshSweepForChat(opts?: { silent?: boolean }): Promise<{
       jobs: result.jobs,
       freshSweep: true,
       seenSkipped: result.seenSkipped,
+      // Issue #558: the stale-feed badge rides the sweep payload too.
+      ...(result.stale ? { stale: true, cachedAgeS: result.cachedAgeS ?? null } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(result.noResume ? { noResume: true } : {})
     };
     // Snapshot the sweep result so panel reopen (jobs:latest) shows it too.
-    if (freshCount > 0 && !result.error) lastJobs = clearSearchError(result.jobs);
+    if (freshCount > 0 && !result.error) {
+      lastJobs = clearSearchError(result.jobs, { stale: result.stale, cachedAgeS: result.cachedAgeS });
+    }
     for (const win of BrowserWindow.getAllWindows()) {
       safeSend(BrowserWindow.getAllWindows(), 'jobs:results', payload);
     }
@@ -1436,7 +1440,11 @@ function registerIpc(): void {
       // user confirms through the plan/proceed flow (the apply-intent path).
       (r as { chatInitiated?: boolean }).chatInitiated = true;
       lastJobs = {
-        ...clearSearchError((r as { jobs: unknown[] }).jobs ?? []),
+        // Issue #558: stale flag + cache age ride the reopen snapshot.
+        ...clearSearchError((r as { jobs: unknown[] }).jobs ?? [], {
+          stale: (r as { stale?: boolean }).stale,
+          cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS
+        }),
         chatInitiated: true
       } as { jobs: unknown[] };
       clearPersistedSearchError(searchErrorStateDir);
@@ -1940,7 +1948,10 @@ function registerIpc(): void {
     const result = searchJobPond({ keywords })
       .then((r) => {
         lastJobs = 'jobs' in (r as { jobs?: unknown[] })
-          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [])
+          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [], {
+              stale: (r as { stale?: boolean }).stale,
+              cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS
+            })
           : lastJobs; // non-jobs payloads shouldn't wipe an error snapshot
         if ('jobs' in (lastJobs as { jobs?: unknown[] })) {
           clearPersistedSearchError(searchErrorStateDir);
@@ -1954,7 +1965,10 @@ function registerIpc(): void {
         // Issue #234: a retried search that fails again keeps the failed-search
         // snapshot (error + keywords) so panel reopen still shows Try again.
         lastJobs = 'jobs' in (r as { jobs?: unknown[] })
-          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [])
+          ? clearSearchError(((r as { jobs: unknown[] }).jobs as unknown[]) ?? [], {
+              stale: (r as { stale?: boolean }).stale,
+              cachedAgeS: (r as { cachedAgeS?: number | null }).cachedAgeS
+            })
           : failedSearchSnapshot(
               String((r as { error?: string }).error ?? 'search failed'),
               keywords

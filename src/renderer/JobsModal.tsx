@@ -32,6 +32,20 @@ export function matchLabel(score: number): string {
   return 'Worth a look';
 }
 
+/**
+ * Issue #558 slice 1: human age for the "stale feed" badge. 900 → "15 min",
+ * 3600 → "1 h", 7200 → "2 h"; under a minute reads "<1 min". Null/invalid → null.
+ */
+export function staleAgeLabel(cachedAgeS: number | null | undefined): string | null {
+  const s = typeof cachedAgeS === 'number' && Number.isFinite(cachedAgeS) ? cachedAgeS : null;
+  if (s === null || s < 0) return null;
+  if (s < 60) return '<1 min';
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  const hours = Math.floor(s / 3600);
+  const mins = Math.round((s % 3600) / 60);
+  return mins > 0 ? `${hours} h ${mins} min` : `${hours} h`;
+}
+
 interface Props {
   open: boolean;
   jobs: Job[];
@@ -51,6 +65,13 @@ interface Props {
   chatInitiated?: boolean;
   /** Fresh sweep: jobs skipped because earlier sweeps already showed them. */
   seenSkipped?: number;
+  /**
+   * Issue #558 slice 1: the feed served a CACHED snapshot during an outage
+   * (response stale:true + cached_age_s). The modal must badge it — stale
+   * results are never presented as live.
+   */
+  stale?: boolean;
+  cachedAgeS?: number | null;
   onClose: () => void;
   /** Toggle the "don't apply" exclusion flag (same model as ApplyPanel). */
   onToggleExcluded?: (jobId: string, excluded: boolean) => void;
@@ -64,7 +85,7 @@ interface Props {
  * default; each row shows Queued / Excluded with the same Don't-apply /
  * Re-include toggle used in ApplyPanel.
  */
-export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, chatInitiated, seenSkipped, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
+export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue, freshSweep, chatInitiated, seenSkipped, stale, cachedAgeS, onClose, onToggleExcluded, onRetry }: Props): React.ReactElement | null {
   const dialogRef = useDialogA11y(open, onClose);
 
   if (!open) return null;
@@ -100,6 +121,20 @@ export function JobsModal({ open, jobs, busy, searchError, searchKeywords, queue
             <strong>Nothing queued yet</strong>
             <span className="jobs-fresh-note">
               {' '}— review these results, then say "apply to the best ones" in chat to build a plan for your confirmation
+            </span>
+          </div>
+        )}
+        {/* Issue #558 slice 1: the feed served a cached snapshot during an
+            outage — badge it visibly; stale results are never presented as
+            live. Shown even alongside an error state (a stale snapshot is
+            exactly what the user must know about). */}
+        {stale === true && !busy && (
+          <div className="jobs-stale-badge" role="status">
+            <strong>⚠️ Stale feed</strong>
+            <span>
+              {cachedAgeS != null
+                ? ` — showing a cached snapshot (${staleAgeLabel(cachedAgeS) ?? 'cached'} old) because the live feed is unreachable`
+                : ' — showing a cached snapshot because the live feed is unreachable'}
             </span>
           </div>
         )}

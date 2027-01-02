@@ -183,6 +183,10 @@ export default function App(): React.ReactElement {
   // display-only until the user confirms (plan/proceed), never auto-enqueued.
   const [isChatInitiated, setIsChatInitiated] = useState(false);
   const [seenSkipped, setSeenSkipped] = useState(0);
+  // Issue #558: the feed served a cached snapshot during an outage — the
+  // modal badges it ("stale feed"); stale results are never presented as live.
+  const [jobsStale, setJobsStale] = useState(false);
+  const [jobsStaleAgeS, setJobsStaleAgeS] = useState<number | null>(null);
   const [jobsError, setJobsError] = useState<string | null>(null);
   /** Issue #234: keywords kept from the failed search — shown on the panel's
    * error state so "I kept your keywords" points at real, visible state. */
@@ -513,7 +517,7 @@ export default function App(): React.ReactElement {
   const openJobsPanel = async () => {
     try {
       const latest = (await window.jobly.getLatestJobs()) as
-        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number; stale?: boolean; cachedAgeS?: number | null }
         | null;
       setJobsError(latest?.error ?? null);
       setJobsErrorKeywords(latest?.keywords ?? []);
@@ -525,6 +529,9 @@ export default function App(): React.ReactElement {
       // display-only semantics across reopen.
       setIsChatInitiated(latest?.chatInitiated === true);
       setSeenSkipped(typeof latest?.seenSkipped === 'number' ? latest.seenSkipped : 0);
+      // Issue #558: the reopen badge — a stale snapshot stays badged on reopen.
+      setJobsStale(latest?.stale === true);
+      setJobsStaleAgeS(typeof latest?.cachedAgeS === 'number' ? latest.cachedAgeS : null);
     } catch {
       setJobs([]);
       setJobsErrorKeywords([]);
@@ -794,7 +801,7 @@ export default function App(): React.ReactElement {
       .catch(() => setOnboarding('done'));
     const unsubJobs = window.jobly.onJobResults((results) => {
       const r = results as
-        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number }
+        | { jobs?: Job[]; error?: string; keywords?: string[]; freshSweep?: boolean; chatInitiated?: boolean; seenSkipped?: number; stale?: boolean; cachedAgeS?: number | null }
         | null;
       // Modal opens only AFTER the status lines have narrated the work.
       setStatusLines([]);
@@ -808,6 +815,9 @@ export default function App(): React.ReactElement {
       setIsFreshSweep(isFresh);
       setIsChatInitiated(isChatInitiated);
       setSeenSkipped(typeof r?.seenSkipped === 'number' ? r.seenSkipped : 0);
+      // Issue #558: carry the feed's stale flag + cache age to the modal badge.
+      setJobsStale(r?.stale === true);
+      setJobsStaleAgeS(typeof r?.cachedAgeS === 'number' ? r.cachedAgeS : null);
       if (r?.error) {
         setJobsError(r.error);
         // Issue #234: the failure payload carries the kept keywords.
@@ -1696,6 +1706,8 @@ export default function App(): React.ReactElement {
         freshSweep={isFreshSweep}
         chatInitiated={isChatInitiated}
         seenSkipped={seenSkipped}
+        stale={jobsStale}
+        cachedAgeS={jobsStaleAgeS}
         onClose={() => setJobsOpen(false)}
         onToggleExcluded={toggleExcluded}
         onRetry={async () => {
@@ -1704,6 +1716,8 @@ export default function App(): React.ReactElement {
           setJobsErrorKeywords([]);
           setIsFreshSweep(false);
           setSeenSkipped(0);
+          setJobsStale(false);
+          setJobsStaleAgeS(null);
           await window.jobly.retryJobSearch();
         }}
       />

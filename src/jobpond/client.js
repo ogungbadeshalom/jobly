@@ -9,7 +9,7 @@
 /**
  * JobPond HTTP client.
  *
- * Dec 2026 live contract (probed against http://167.233.41.251:3120):
+ * Live contract (issue #558, probed against https://jobpond-jobly.pitchr.com.ng):
  *   GET /pool/fresh?limit=&days=&source=&applyable=1  -> { days, count, jobs: [...] }
  *     - `source` filters exactly, e.g. "stapply:workday", "greenhouse:anthropic"
  *     - `applyable=1` (issue #423) returns only direct-ATS jobs — LinkedIn
@@ -35,15 +35,15 @@
  * ranking HINT only; the local fit-score (src/jobpond/fit-score.js) is the
  * real ranking and the privacy boundary.
  *
- * :8787 is the local mock only (see src/main/jobpond-url.ts); the live VPS
- * listens on :3120.
+ * :8787 is the local mock only (see src/main/jobpond-url.ts); the live pond is
+ * https://jobpond-jobly.pitchr.com.ng — HTTPS only, no plaintext fallback.
  */
 
 /**
  * Fetch fresh jobs from /pool/fresh (Dec 2026 preferred endpoint for
  * ranked/match flows — the VPS pre-sorts by fit when a daemon profile is set).
  *
- * @param {string} baseUrl JobPond base URL, e.g. "http://167.233.41.251:3120"
+ * @param {string} baseUrl JobPond base URL, e.g. "https://jobpond-jobly.pitchr.com.ng"
  * @param {{limit?: number, days?: number, source?: string, location?: string}} [params] whitelisted search parameters only
  * @param {typeof fetch} [fetchImpl] injectable fetch (defaults to globalThis.fetch)
  * @returns {Promise<Array<{id: string, title: string, company: string, location: string, url: string, source: string, description: string, fit_score: number|null}>>}
@@ -63,7 +63,7 @@ export async function fetchFreshJobs(baseUrl, params = {}, fetchImpl = globalThi
   // every row handed to the apply flows is actually applyable.
   query.set('applyable', '1');
   const payload = await jobPondRequest(baseUrl, '/pool/fresh', query, fetchImpl);
-  return validatePage(payload.jobs, payload.contract_version);
+  return validatePage(payload.jobs, payload.contract_version, staleMetaOf(payload));
 }
 
 /**
@@ -81,6 +81,11 @@ export async function fetchFreshJobs(baseUrl, params = {}, fetchImpl = globalThi
 export async function fetchFreshJobsBySource(baseUrl, sources, params = {}, onProgress, fetchImpl = globalThis.fetch) {
   const list = Array.isArray(sources) ? sources.filter((s) => typeof s === 'string' && s.length > 0) : [];
   const jobs = [];
+  // Issue #558: if ANY fetched page served a cached snapshot, the aggregate is
+  // stale too — stale is sticky across the per-source walk, and cached_age_s
+  // reports the OLDEST snapshot seen (worst case, never understate).
+  let anyStale = false;
+  let oldestAgeS = null;
   if (list.length === 0) {
     const fetched = await fetchFreshJobs(baseUrl, params, fetchImpl);
     onProgress?.(null, fetched.length);
@@ -89,12 +94,18 @@ export async function fetchFreshJobsBySource(baseUrl, sources, params = {}, onPr
   for (const source of list) {
     try {
       const fetched = await fetchFreshJobs(baseUrl, { ...params, source }, fetchImpl);
+      if (fetched.stale === true) anyStale = true;
+      if (typeof fetched.cachedAgeS === 'number' && (oldestAgeS === null || fetched.cachedAgeS > oldestAgeS)) {
+        oldestAgeS = fetched.cachedAgeS;
+      }
       jobs.push(...fetched);
     } catch {
       // one dead source must not kill the whole search — keep going
     }
     onProgress?.(source, jobs.length);
   }
+  jobs.stale = anyStale;
+  jobs.cachedAgeS = oldestAgeS;
   return jobs;
 }
 
@@ -124,7 +135,7 @@ export async function searchJobs(baseUrl, params = {}, fetchImpl = globalThis.fe
   // must never surface a login-wall listing either.
   query.set('applyable', '1');
   const payload = await jobPondRequest(baseUrl, '/pool/search', query, fetchImpl);
-  return validatePage(payload.jobs, payload.contract_version);
+  return validatePage(payload.jobs, payload.contract_version, staleMetaOf(payload));
 }
 
 /**
@@ -341,9 +352,13 @@ export function assertHttpUrl(url) {
  *
  * @param {object[]} rows raw page entries
  * @param {unknown} [contractVersion] response-level contract_version if present
- * @returns {object[] & {quarantined: {reason: string, raw: string}[], contract_version: string|null}}
+ * @param {{stale?: unknown, cachedAgeS?: unknown}} [meta] response-level stale
+ *   flag + cache age (issue #558): a `stale:true` response served a cached
+ *   snapshot during an outage — surfaced so the UI can badge it and never
+ *   present stale results as live.
+ * @returns {object[] & {quarantined: {reason: string, raw: string}[], contract_version: string|null, stale: boolean, cachedAgeS: number|null}}
  */
-function validatePage(rows, contractVersion) {
+function validatePage(rows, contractVersion, meta) {
   const jobs = [];
   const quarantined = [];
   for (const row of rows) {
@@ -369,7 +384,31 @@ function validatePage(rows, contractVersion) {
   // as extra properties (invisible to array consumers, `jobs.map(...)` works).
   jobs.quarantined = quarantined;
   jobs.contract_version = typeof contractVersion === 'string' ? contractVersion : null;
+  // Issue #558: stale feed surfacing — attached as extra properties on the
+  // page, same pattern as quarantined/contract_version. `meta` arrives
+  // pre-normalized from staleMetaOf().
+  jobs.stale = meta?.stale === true;
+  jobs.cachedAgeS = typeof meta?.cachedAgeS === 'number' && Number.isFinite(meta.cachedAgeS)
+    ? meta.cachedAgeS
+    : null;
   return jobs;
+}
+
+/**
+ * Issue #558: read the response-level stale snapshot metadata. `stale:true` +
+ * `cached_age_s` (seconds) mean the feed served a CACHED snapshot during an
+ * outage. Garbage/absent fields normalize to a live page (stale=false, age
+ * null) — stale is never inferred, only reported by the server.
+ * @param {{stale?: unknown, cached_age_s?: unknown}} payload full JSON payload
+ * @returns {{stale: boolean, cachedAgeS: number|null}}
+ */
+function staleMetaOf(payload) {
+  return {
+    stale: payload?.stale === true,
+    cachedAgeS: typeof payload?.cached_age_s === 'number' && Number.isFinite(payload.cached_age_s)
+      ? payload.cached_age_s
+      : null,
+  };
 }
 
 /**

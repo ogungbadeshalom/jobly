@@ -100,4 +100,21 @@ describe('JobsModal', () => {
     render(<JobsModal open={true} jobs={[]} busy={false} onClose={() => {}} queue={[]} />);
     expect(screen.getByText(/No jobs yet/)).toBeTruthy();
   });
+
+  // Issue #558 slice 1: a stale:true feed (cached snapshot served during an
+  // outage) must be BADGED — stale results are never presented as live.
+  it('shows a visible "stale feed" badge when the payload is stale', () => {
+    setup({ stale: true, cachedAgeS: 900 });
+    const badge = document.querySelector<HTMLElement>('.jobs-stale-badge');
+    expect(badge).toBeTruthy();
+    expect(badge!.textContent.toLowerCase()).toContain('stale feed');
+    expect(badge!.textContent).toContain('15 min'); // 900s → human age
+  });
+
+  it('shows no stale badge on a live feed (stale absent/false)', () => {
+    setup({});
+    expect(document.querySelector('.jobs-stale-badge')).toBeNull();
+    setup({ stale: false, cachedAgeS: null });
+    expect(document.querySelector('.jobs-stale-badge')).toBeNull();
+  });
 });
